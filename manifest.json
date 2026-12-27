@@ -1,0 +1,15 @@
+{
+  "name": "SONIC GALAXY — 全曲感情マップ＆ライブタイムマシン",
+  "short_name": "SONIC GALAXY",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#050714",
+  "theme_color": "#050714",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050714" />
+  <title>SONIC GALAXY — 全曲感情マップ＆ライブ会場タイムマシン</title>
+  <meta name="description" content="全アーティスト・全曲を星図に展開。指でなぞる感情マップ、一筆書き星座メドレー、夢の2組対バン衝突、年代タイムワープ、インタラクティブ・ライブ会場タイムマシン。" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="cosmic-bg" aria-hidden="true">
+    <div class="nebula nebula-1"></div>
+    <div class="nebula nebula-2"></div>
+    <div class="nebula nebula-3"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header & Global Search -->
+    <header class="app-header">
+      <div class="brand-row">
+        <div class="brand-title-wrap">
+          <span class="brand-orb" aria-hidden="true"></span>
+          <div>
+            <h1 class="brand-title">SONIC GALAXY</h1>
+            <p class="brand-sub">全アーティスト・全曲 感情星図 ＆ ライブタイムマシン</p>
+          </div>
+        </div>
+        <div class="header-stats">
+          <span id="starCountBadge" class="stat-pill">読込中...</span>
+        </div>
+      </div>
+
+      <form id="globalSearchForm" class="search-bar" autocomplete="off">
+        <input
+          id="globalSearchInput"
+          type="search"
+          placeholder="全アーティスト・全曲を検索（例: 米津玄師, Ado, Taylor Swift）"
+          aria-label="アーティストや曲名を検索"
+        />
+        <button type="submit" class="btn-search" aria-label="検索">検索</button>
+        <button type="button" id="rouletteBtn" class="btn-icon-accent" title="運命の1曲ワープ" aria-label="運命の1曲ワープ">🎲</button>
+      </form>
+
+      <div class="universe-chips" id="universeChips" role="tablist" aria-label="ユニバース切替">
+        <button type="button" class="chip active" data-universe="allstar">🌌 オールスター宇宙</button>
+        <button type="button" class="chip" data-universe="jpop">🔥 最新J-POP</button>
+        <button type="button" class="chip" data-universe="rock">🎸 邦ロック</button>
+        <button type="button" class="chip" data-universe="anime">✨ アニソン</button>
+        <button type="button" class="chip" data-universe="western">🌍 洋楽ヒット</button>
+        <button type="button" class="chip" data-universe="kpop">🇰🇷 K-POP</button>
+        <button type="button" class="chip" data-universe="classic">🌙 90s-00s名曲</button>
+      </div>
+
+      <div id="artistExpandBanner" class="expand-banner hidden">
+        <span id="artistExpandText"></span>
+        <div class="expand-banner-btns">
+          <button type="button" id="artistExpandBtn" class="btn-mini-glow">全曲展開</button>
+          <button type="button" id="artistAutoSetlistBtn" class="btn-mini-outline">🎤 定番セトリ</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Tab Views -->
+    <main class="main-content">
+      <!-- VIEW 1: EMOTION GALAXY & CONSTELLATION MEDLEY -->
+      <section id="view-galaxy" class="tab-view active" aria-label="感情マップ">
+        <div class="galaxy-toolbar">
+          <div class="mode-switch" role="group" aria-label="マップ操作モード">
+            <button type="button" id="modeTraceBtn" class="mode-btn active">👆 なぞって発見</button>
+            <button type="button" id="modeDrawBtn" class="mode-btn">✨ 星座メドレーを描く</button>
+          </div>
+          <button type="button" id="autoAuditionBtn" class="toggle-pill" aria-pressed="false" title="指でなぞると自動で試聴">
+            <span class="dot"></span>なぞり試聴
+          </button>
+        </div>
+
+        <div class="galaxy-stage-wrap">
+          <canvas id="galaxyCanvas" aria-label="感情マップ星図"></canvas>
+
+          <!-- Emotion Quadrant Labels -->
+          <div class="quad-label quad-tl">🔥 情熱・エモロック</div>
+          <div class="quad-label quad-tr">⚡ 爆発・ライブアンセム</div>
+          <div class="quad-label quad-bl">💧 深夜・切ないチル</div>
+          <div class="quad-label quad-br">🌤 爽快・ハッピーグルーヴ</div>
+
+          <!-- Top HUD Status inside Galaxy -->
+          <div id="galaxyHud" class="galaxy-hud">指で星図をなぞると、今の気分に響く曲が浮かび上がります</div>
+
+          <!-- Loading Overlay -->
+          <div id="galaxyLoader" class="galaxy-loader hidden">
+            <div class="spinner"></div>
+            <p id="galaxyLoaderText">銀河の星々を召喚中...</p>
+          </div>
+
+          <!-- Quick Mood Warp Pills -->
+          <div class="mood-warp-bar">
+            <button type="button" class="mood-pill" data-mood="hype">⚡ ブチ上げ</button>
+            <button type="button" class="mood-pill" data-mood="emo">💧 深夜エモ</button>
+            <button type="button" class="mood-pill" data-mood="drive">🌤 爽快ドライブ</button>
+            <button type="button" class="mood-pill" data-mood="passion">🔥 魂の叫び</button>
+          </div>
+        </div>
+
+        <!-- Constellation Path / One-Stroke Medley Panel -->
+        <div id="constellationPanel" class="glass-card constellation-card hidden">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">✨ 一筆書き・星座メドレー</h2>
+              <p id="constellationSubtitle" class="card-desc">星をなぞって繋ぐと、順番に自動リレー再生されます</p>
+            </div>
+            <div class="relay-duration-group" aria-label="リレー秒数">
+              <button type="button" class="dur-btn active" data-sec="12">12秒</button>
+              <button type="button" class="dur-btn" data-sec="20">20秒</button>
+              <button type="button" class="dur-btn" data-sec="30">30秒</button>
+            </div>
+          </div>
+
+          <div id="constellationTrail" class="constellation-trail"></div>
+
+          <div class="constellation-actions">
+            <button type="button" id="playConstellationBtn" class="btn-primary-glow">▶ 星座メドレー再生</button>
+            <button type="button" id="sendConstellationToLiveBtn" class="btn-secondary-glow">🏟️ ライブセトリへ</button>
+            <button type="button" id="saveConstellationBtn" class="btn-outline">🎫 保存</button>
+            <button type="button" id="clearConstellationBtn" class="btn-ghost">クリア</button>
+          </div>
+        </div>
+
+        <!-- Era Time-Warp Slider -->
+        <div class="glass-card era-card">
+          <div class="card-head-row">
+            <div class="era-title-group">
+              <h2 class="card-title">⏳ 年代タイムワープ</h2>
+              <span id="eraReadout" class="era-badge">全年代を表示中</span>
+            </div>
+            <div class="era-controls-right">
+              <button type="button" id="eraAutoBtn" class="btn-mini-outline" title="年代を自動タイムトラベル">▶ 自動ワープ</button>
+              <button type="button" id="eraResetBtn" class="btn-mini-ghost">全年代</button>
+            </div>
+          </div>
+
+          <div class="era-slider-row">
+            <span id="eraMinLabel" class="era-year-end">1990</span>
+            <input id="eraSlider" type="range" min="1990" max="2026" value="2026" step="1" aria-label="リリース年代スライダー" />
+            <span id="eraMaxLabel" class="era-year-end">2026</span>
+          </div>
+
+          <div class="era-window-row">
+            <span class="era-hint">点灯範囲:</span>
+            <div class="window-pills">
+              <button type="button" class="win-btn" data-win="0">単年</button>
+              <button type="button" class="win-btn active" data-win="2">±2年</button>
+              <button type="button" class="win-btn" data-win="5">±5年</button>
+            </div>
+            <span id="eraMatchCount" class="era-match-count"></span>
+          </div>
+        </div>
+
+        <!-- Active Song Spotlight Card -->
+        <div id="spotlightCard" class="glass-card spotlight-card">
+          <div class="spotlight-main">
+            <img id="spotArt" class="spot-art" src="" alt="ジャケット画像" />
+            <div class="spot-info">
+              <div class="spot-badges">
+                <span id="spotMoodBadge" class="badge-mood">✨ 星を選択</span>
+                <span id="spotYearBadge" class="badge-year">----</span>
+                <span id="spotTeamBadge" class="badge-team hidden"></span>
+              </div>
+              <h3 id="spotTitle" class="spot-title">星をタップして音楽を召喚</h3>
+              <p id="spotArtist" class="spot-artist">世界中の全アーティストに対応</p>
+              <p id="spotAlbum" class="spot-album"></p>
+            </div>
+          </div>
+
+          <div class="spotlight-actions">
+            <button type="button" id="spotPlayBtn" class="btn-primary-glow">▶ 30秒試聴</button>
+            <button type="button" id="spotAddStarBtn" class="btn-outline">＋ 星座に追加</button>
+            <button type="button" id="spotLiveBtn" class="btn-secondary-glow">🏟️ ライブ体験</button>
+          </div>
+
+          <div class="external-links-row">
+            <a id="spotYtMusicLink" class="ext-link ext-ytm" href="#" target="_blank" rel="noopener noreferrer">YouTube Musicでフル再生 ↗</a>
+            <a id="spotYtLink" class="ext-link ext-yt" href="#" target="_blank" rel="noopener noreferrer">YouTube ↗</a>
+            <a id="spotYtLiveLink" class="ext-link ext-live" href="#" target="_blank" rel="noopener noreferrer">LIVE映像 ↗</a>
+          </div>
+        </div>
+
+        <!-- Nearby / Filtered Stars List -->
+        <div class="glass-card tracklist-card">
+          <div class="card-head-row">
+            <h2 id="nearbyListTitle" class="card-title">🌟 銀河の注目トラック</h2>
+            <span id="nearbyListCount" class="muted-count"></span>
+          </div>
+          <div id="nearbyTrackList" class="track-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: TWO-ARTIST DREAM FES / TAIBAN COLLISION -->
+      <section id="view-taiban" class="tab-view" aria-label="夢の対バン衝突モード">
+        <div class="glass-card taiban-hero-card">
+          <h2 class="section-heading">⚡ 夢の2組対バン・フェス衝突モード</h2>
+          <p class="section-sub">好きな2組のアーティストを同じ銀河に同時召喚！感情の相性リンクを検出し、夢の合同フェス・セトリを自動生成します。</p>
+
+          <form id="taibanForm" class="taiban-form" autocomplete="off">
+            <div class="taiban-inputs">
+              <div class="taiban-input-box team-a">
+                <label for="taibanInputA"><span class="team-dot dot-a"></span>ARTIST A（シアン星群）</label>
+                <input id="taibanInputA" type="text" placeholder="例: 優里 / 米津玄師 / Taylor Swift" value="優里" required />
+              </div>
+              <div class="vs-badge" aria-hidden="true">VS</div>
+              <div class="taiban-input-box team-b">
+                <label for="taibanInputB"><span class="team-dot dot-b"></span>ARTIST B（マゼンタ星群）</label>
+                <input id="taibanInputB" type="text" placeholder="例: Novelbright / Vaundy / Ado" value="Novelbright" required />
+              </div>
+            </div>
+            <button type="submit" id="taibanCollideBtn" class="btn-collide">⚡ 2組の銀河を衝突させる！</button>
+          </form>
+
+          <div class="preset-matchups">
+            <span class="preset-label">ワンタップ夢のカード:</span>
+            <div class="matchup-chips" id="matchupChips">
+              <button type="button" class="matchup-chip" data-a="優里" data-b="Novelbright">優里 × Novelbright</button>
+              <button type="button" class="matchup-chip" data-a="乃木坂46" data-b="Mrs. GREEN APPLE">乃木坂46 × ミセス</button>
+              <button type="button" class="matchup-chip" data-a="米津玄師" data-b="Vaundy">米津玄師 × Vaundy</button>
+              <button type="button" class="matchup-chip" data-a="YOASOBI" data-b="Ado">YOASOBI × Ado</button>
+              <button type="button" class="matchup-chip" data-a="Official髭男dism" data-b="King Gnu">ヒゲダン × King Gnu</button>
+              <button type="button" class="matchup-chip" data-a="Taylor Swift" data-b="Billie Eilish">Taylor × Billie</button>
+              <button type="button" class="matchup-chip random" data-random="true">🎲 ランダム対バン</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="taibanResultWrap" class="taiban-result-wrap hidden">
+          <!-- Collision Overview & Bridges -->
+          <div class="glass-card collision-stats-card">
+            <div class="collision-banner">
+              <div class="team-summary team-a">
+                <span id="taibanNameA" class="team-name">Artist A</span>
+                <span id="taibanCountA" class="team-count">0曲</span>
+              </div>
+              <div class="sync-meter">
+                <span class="sync-label">感情シンクロ度</span>
+                <strong id="taibanSyncScore" class="sync-val">--%</strong>
+              </div>
+              <div class="team-summary team-b">
+                <span id="taibanNameB" class="team-name">Artist B</span>
+                <span id="taibanCountB" class="team-count">0曲</span>
+              </div>
+            </div>
+
+            <button type="button" id="viewCollisionOnMapBtn" class="btn-secondary-glow full-width">
+              🌌 衝突した2色の銀河＆引力ブリッジをマップで見る
+            </button>
+
+            <div class="bridge-section">
+              <h3 class="sub-title">✨ 感情座標が最接近した「運命のシンクロペア」</h3>
+              <div id="bridgeList" class="bridge-list"></div>
+            </div>
+          </div>
+
+          <!-- Joint Fes Setlist -->
+          <div class="glass-card taiban-setlist-card">
+            <div class="card-head-row">
+              <div>
+                <h3 class="card-title">🎪 夢の合同フェス・自動セトリ</h3>
+                <p class="card-desc">構成スタイルを切り替えてライブ会場へ一発転送</p>
+              </div>
+            </div>
+
+            <div class="setlist-style-pills" id="taibanStylePills">
+              <button type="button" class="style-pill active" data-style="clash">🔥 交互ブチ上げ対バン</button>
+              <button type="button" class="style-pill" data-style="twoact">🎪 前半A→後半B→合同アンコール</button>
+              <button type="button" class="style-pill" data-style="harmony">✨ 感情シンクロ・グラデーション</button>
+            </div>
+
+            <div id="taibanSetlistList" class="setlist-items"></div>
+
+            <div class="setlist-footer-actions">
+              <button type="button" id="launchTaibanLiveBtn" class="btn-primary-glow">🏟️ この対バンをライブ会場で開幕！</button>
+              <button type="button" id="saveTaibanTicketBtn" class="btn-outline">🎫 チケット保存</button>
+              <button type="button" id="copyTaibanBtn" class="btn-ghost">📋 コピー</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: LIVE VENUE TIME MACHINE & ACOUSTICS/LIGHT PAD -->
+      <section id="view-live" class="tab-view" aria-label="ライブ会場タイムマシン">
+        <div class="stage-container">
+          <canvas id="stageCanvas" aria-label="インタラクティブ・ライブステージ"></canvas>
+
+          <div class="stage-overlay-top">
+            <span id="stageVenueBadge" class="venue-live-badge">🏟️ TOKYO DOME</span>
+            <span id="dspStatusBadge" class="dsp-badge">DSP 待機中</span>
+          </div>
+
+          <div class="stage-overlay-bottom">
+            <div class="stage-now-playing">
+              <img id="stageArt" class="stage-art" src="" alt="" />
+              <div class="stage-track-meta">
+                <div id="stageTrackTitle" class="stage-title">曲を選んでライブを開幕</div>
+                <div id="stageTrackArtist" class="stage-artist">会場プリセットとライト演出をリアルタイム操作</div>
+              </div>
+            </div>
+            <div class="stage-progress-wrap">
+              <div class="stage-progress-bar">
+                <div id="stageProgressFill" class="stage-progress-fill"></div>
+              </div>
+              <div class="stage-time-row">
+                <span id="stageTimeCur">0:00</span>
+                <span id="stageSwipeHint">👆 ステージをスワイプしてペンライトを振ろう</span>
+                <span id="stageTimeDur">0:30</span>
+              </div>
+            </div>
+            <div class="stage-transport">
+              <button type="button" id="stagePrevBtn" class="transport-btn" aria-label="前の曲">⏮</button>
+              <button type="button" id="stagePlayBtn" class="transport-play-btn" aria-label="再生/一時停止">▶</button>
+              <button type="button" id="stageNextBtn" class="transport-btn" aria-label="次の曲">⏭</button>
+              <button type="button" id="stageAutoRelayBtn" class="relay-toggle active" aria-pressed="true">連続リレー ON</button>
+              <a id="stageYtMusicBtn" class="stage-ytm-btn" href="#" target="_blank" rel="noopener noreferrer">YT Music ↗</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Venue Acoustic & Lighting Presets -->
+        <div class="glass-card venue-presets-card">
+          <div class="card-head-row">
+            <h2 class="card-title">🎛️ 会場アコースティック ＆ ライティング</h2>
+            <span id="venueAcousticDesc" class="muted-count">広大ホール残響 + 重低音ブースト</span>
+          </div>
+          <div class="venue-grid" id="venuePresetGrid">
+            <button type="button" class="venue-btn active" data-venue="dome">
+              <span class="v-icon">🏟️</span>
+              <span class="v-name">ドーム</span>
+              <span class="v-sub">超残響・レーザー</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="arena">
+              <span class="v-icon">🎤</span>
+              <span class="v-name">アリーナ</span>
+              <span class="v-sub">迫力音圧・スポット</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="livehouse">
+              <span class="v-icon">🎸</span>
+              <span class="v-name">ライブハウス</span>
+              <span class="v-sub">至近熱気・ストロボ</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="drive">
+              <span class="v-icon">🚗</span>
+              <span class="v-name">深夜ドライブ</span>
+              <span class="v-sub">車内音場・ネオン</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Interactive Crowd & Light Triggers -->
+        <div class="glass-card stage-pad-card">
+          <h2 class="card-title">⚡ インタラクティブ演出 ＆ 歓声パッド</h2>
+          <div class="sfx-pad-grid">
+            <button type="button" class="sfx-pad pad-cheer" data-sfx="cheer">
+              <span class="pad-emoji">🙌</span>
+              <span class="pad-label">大歓声</span>
+              <span class="pad-en">CHEER</span>
+            </button>
+            <button type="button" class="sfx-pad pad-clap" data-sfx="clap">
+              <span class="pad-emoji">👏</span>
+              <span class="pad-label">クラップ</span>
+              <span class="pad-en">CLAP</span>
+            </button>
+            <button type="button" class="sfx-pad pad-spot" data-sfx="spotlight">
+              <span class="pad-emoji">⚡</span>
+              <span class="pad-label">スポット</span>
+              <span class="pad-en">FLASH</span>
+            </button>
+            <button type="button" class="sfx-pad pad-cannon" data-sfx="cannon">
+              <span class="pad-emoji">🎊</span>
+              <span class="pad-label">銀テ発射</span>
+              <span class="pad-en">CANNON</span>
+            </button>
+          </div>
+
+          <div class="penlight-bar">
+            <span class="penlight-label">🔦 ペンライト色:</span>
+            <div class="color-swatches" id="penlightSwatches">
+              <button type="button" class="swatch active" data-color="auto" title="曲のオーラ自動連動">AUTO</button>
+              <button type="button" class="swatch" data-color="#38bdf8" style="--sw:#38bdf8" aria-label="シアン"></button>
+              <button type="button" class="swatch" data-color="#a855f7" style="--sw:#a855f7" aria-label="パープル"></button>
+              <button type="button" class="swatch" data-color="#f43f5e" style="--sw:#f43f5e" aria-label="ピンクレッド"></button>
+              <button type="button" class="swatch" data-color="#fbbf24" style="--sw:#fbbf24" aria-label="ゴールド"></button>
+              <button type="button" class="swatch" data-color="#34d399" style="--sw:#34d399" aria-label="エメラルド"></button>
+              <button type="button" class="swatch" data-color="#ffffff" style="--sw:#ffffff" aria-label="ホワイト"></button>
+              <button type="button" class="swatch swatch-dual" data-color="dual" title="対バン2色モード">2色</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Setlist Presets & All-Artist Setlist Importer -->
+        <div class="glass-card setlist-hub-card">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">🎤 LIVEセトリ再生 ＆ 全アーティスト取り込み</h2>
+              <p class="card-desc">本編＋ENCOREの連続リレー試聴 ＆ YouTube Musicフル再生に対応</p>
+            </div>
+          </div>
+
+          <div class="preset-setlist-scroll" id="liveSetlistPresets" aria-label="定番LIVEセトリプリセット">
+            <button type="button" class="setlist-preset-chip" data-preset="yuuri">🎤 優里 アリーナ定番</button>
+            <button type="button" class="setlist-preset-chip" data-preset="nogizaka">💜 乃木坂46 ドーム定番</button>
+            <button type="button" class="setlist-preset-chip" data-preset="novelbright">🎸 Novelbright 熱狂</button>
+            <button type="button" class="setlist-preset-chip" data-preset="mrs">🍏 ミセス ドーム定番</button>
+            <button type="button" class="setlist-preset-chip" data-preset="yoasobi">🌃 YOASOBI ドーム</button>
+            <button type="button" class="setlist-preset-chip" data-preset="yonezu">⚡ 米津玄師 アリーナ</button>
+            <button type="button" class="setlist-preset-chip" data-preset="oor">🔥 ONE OK ROCK</button>
+            <button type="button" class="setlist-preset-chip" data-preset="taylor">✨ Taylor Swift ERAS</button>
+          </div>
+
+          <div class="setlist-importer-box">
+            <div class="importer-top-row">
+              <input
+                id="setlistArtistInput"
+                type="text"
+                placeholder="任意アーティスト名（例: 髭男, Ado, BUMP, BTS...）"
+                aria-label="セトリ用アーティスト名"
+              />
+              <button type="button" id="autoGenSetlistBtn" class="btn-mini-glow">⚡ 定番セトリ生成</button>
+            </div>
+
+            <div class="setlist-source-links">
+              <span class="source-hint">最新セトリを探す:</span>
+              <a id="liveFansSearchLink" class="src-pill" href="https://www.livefans.jp/search" target="_blank" rel="noopener noreferrer">LiveFans ↗</a>
+              <a id="setlistFmSearchLink" class="src-pill" href="https://www.setlist.fm/search?query=live" target="_blank" rel="noopener noreferrer">setlist.fm ↗</a>
+              <a id="xSetlistSearchLink" class="src-pill" href="https://x.com/search?q=%E3%82%BB%E3%83%88%E3%83%AA" target="_blank" rel="noopener noreferrer">Xで検索 ↗</a>
+            </div>
+
+            <textarea
+              id="setlistPasteInput"
+              class="setlist-textarea"
+              rows="4"
+              placeholder="ここにLIVEセトリをコピペ（1行1曲・番号や「アンコール」見出しも自動認識）&#10;例:&#10;1. Walking with you&#10;2. ツキミソウ&#10;--- ENCORE ---&#10;EN1. Morning Light"
+              aria-label="LIVEセトリのテキスト入力"
+            ></textarea>
+
+            <div class="importer-actions">
+              <button type="button" id="importSetlistBtn" class="btn-primary-glow">🚀 セトリを自動マッチング＆開演！</button>
+              <button type="button" id="clearPasteBtn" class="btn-ghost">クリア</button>
+            </div>
+            <p id="importStatusText" class="import-status hidden"></p>
+          </div>
+        </div>
+
+        <!-- Active Live Queue -->
+        <div class="glass-card live-queue-card">
+          <div class="card-head-row">
+            <div>
+              <h2 id="liveQueueTitle" class="card-title">🎵 現在のライブ・セットリスト</h2>
+              <p id="liveQueueSubtitle" class="card-desc">タップで即時ステージ切替</p>
+            </div>
+            <button type="button" id="saveCurrentQueueBtn" class="btn-mini-outline">🎫 チケット保存</button>
+          </div>
+          <div id="liveQueueList" class="track-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SAVED CONSTELLATIONS & HOLOGRAPHIC TICKETS -->
+      <section id="view-tickets" class="tab-view" aria-label="マイセトリ・チケット帳">
+        <div class="glass-card tickets-intro-card">
+          <div class="card-head-row">
+            <div>
+              <h2 class="section-heading">🎫 マイ星座 ＆ ライブチケット帳</h2>
+              <p class="section-sub">一筆書きで描いた星座メドレーや夢の対バンセトリを、いつでも再演・シェアできます。</p>
+            </div>
+          </div>
+          <button type="button" id="mintNowTicketBtn" class="btn-secondary-glow full-width">
+            ✨ 現在のセットリストをライブチケット化
+          </button>
+        </div>
+
+        <div id="ticketsContainer" class="tickets-grid"></div>
+      </section>
+    </main>
+
+    <!-- Sticky Mini Player (visible when playing on non-Live tabs) -->
+    <div id="miniPlayer" class="mini-player hidden" role="region" aria-label="再生中のトラック">
+      <div class="mini-progress-bar"><div id="miniProgressFill" class="mini-progress-fill"></div></div>
+      <div class="mini-inner">
+        <img id="miniArt" class="mini-art" src="" alt="" />
+        <div class="mini-meta" id="miniOpenLiveArea">
+          <div id="miniTitle" class="mini-title">---</div>
+          <div id="miniArtist" class="mini-artist">---</div>
+        </div>
+        <button type="button" id="miniPlayBtn" class="mini-btn" aria-label="再生/一時停止">▶</button>
+        <button type="button" id="miniNextBtn" class="mini-btn" aria-label="次の曲">⏭</button>
+        <button type="button" id="miniStageBtn" class="mini-stage-pill">🏟️</button>
+      </div>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="メインメニュー">
+      <button type="button" class="nav-item active" data-tab="galaxy">
+        <span class="nav-icon">🌌</span>
+        <span class="nav-label">感情マップ</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="taiban">
+        <span class="nav-icon">⚡</span>
+        <span class="nav-label">夢の対バン</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="live">
+        <span class="nav-icon">🏟️</span>
+        <span class="nav-label">ライブ会場</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tickets">
+        <span class="nav-icon">🎫</span>
+        <span class="nav-label">マイセトリ</span>
+        <span id="ticketCountBadge" class="nav-badge hidden">0</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
