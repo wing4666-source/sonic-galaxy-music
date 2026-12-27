@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227f" />
+  <link rel="stylesheet" href="styles.css?v=20261227g" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -312,8 +312,9 @@
               </div>
             </div>
             <div class="stage-progress-wrap">
-              <div class="stage-progress-bar">
+              <div class="stage-progress-bar" role="slider" aria-label="再生位置（タップ・ドラッグでシーク）">
                 <div id="stageProgressFill" class="stage-progress-fill"></div>
+                <div id="stageProgressThumb" class="stage-progress-thumb"></div>
               </div>
               <div class="stage-time-row">
                 <span id="stageTimeCur">0:00</span>
@@ -559,6 +560,32 @@
           </div>
         </div>
 
+        <!-- Local Audio Library (Device Files: MP3 / M4A / Opus / WebM / FLAC) -->
+        <div class="glass-card local-library-card" id="localLibraryCard">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">📂 ローカル音源ライブラリ（フル尺再生）</h2>
+              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、8会場の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。ファイルはこの端末内（IndexedDB）に保存され、次回起動時も使えます。</p>
+            </div>
+            <span id="localLibraryCount" class="muted-count">0曲</span>
+          </div>
+          <div class="local-import-actions">
+            <button type="button" id="localImportFilesBtn" class="btn-primary-glow">📁 音源ファイルを選ぶ（複数可）</button>
+            <button type="button" id="localImportFolderBtn" class="btn-mini-outline">🗂 フォルダ一括インポート</button>
+            <input id="localFileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.opus,.webm,.flac,.wav,.ogg" multiple hidden />
+            <input id="localFolderInput" type="file" webkitdirectory directory multiple hidden />
+          </div>
+          <p id="localImportStatus" class="import-status hidden"></p>
+          <div class="local-library-toolbar" id="localLibraryToolbar">
+            <button type="button" id="localAddAllToQueueBtn" class="btn-mini-glow">＋ 全曲をLIVEセトリへ</button>
+            <button type="button" id="localPlayAllBtn" class="btn-mini-outline">▶ ローカル全曲を開演</button>
+            <button type="button" id="localConstellationBtn" class="btn-mini-outline">✨ 星座メドレー</button>
+            <button type="button" id="localGalaxyBtn" class="btn-mini-outline">🌌 感情マップに展開</button>
+            <button type="button" id="localClearLibraryBtn" class="btn-ghost">🗑 ライブラリを空にする</button>
+          </div>
+          <div id="localLibraryList" class="track-list local-library-list"></div>
+        </div>
+
         <!-- Active Live Queue -->
         <div class="glass-card live-queue-card">
           <div class="card-head-row">
@@ -770,7 +797,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227f"></script>
-  <script src="app.js?v=20261227f"></script>
+  <script src="favorites-data.js?v=20261227g"></script>
+  <script src="app.js?v=20261227g"></script>
 </body>
 </html>

@@ -738,6 +738,14 @@
     ytFavoritesTracks: null,
     ytItunesCache: {},
 
+    // Local Audio Library (device files via IndexedDB)
+    localLibrary: [],
+    localBlobUrls: new Map(),
+    localDb: null,
+    localDbAvailable: true,
+    localImportBusy: false,
+    pendingLocalReselectId: null,
+
     // Saved Holographic Tickets
     tickets: [],
 
@@ -891,6 +899,24 @@
     importSetlistBtn: $('importSetlistBtn'),
     clearPasteBtn: $('clearPasteBtn'),
     importStatusText: $('importStatusText'),
+
+    // Local Audio Library
+    localLibraryCount: $('localLibraryCount'),
+    localImportFilesBtn: $('localImportFilesBtn'),
+    localImportFolderBtn: $('localImportFolderBtn'),
+    localFileInput: $('localFileInput'),
+    localFolderInput: $('localFolderInput'),
+    localImportStatus: $('localImportStatus'),
+    localLibraryToolbar: $('localLibraryToolbar'),
+    localLibraryList: $('localLibraryList'),
+    localAddAllToQueueBtn: $('localAddAllToQueueBtn'),
+    localPlayAllBtn: $('localPlayAllBtn'),
+    localConstellationBtn: $('localConstellationBtn'),
+    localGalaxyBtn: $('localGalaxyBtn'),
+    localClearLibraryBtn: $('localClearLibraryBtn'),
+    stageProgressBar: document.querySelector('.stage-progress-bar'),
+    miniProgressBar: document.querySelector('.mini-progress-bar'),
+    stageProgressThumb: $('stageProgressThumb'),
 
     // Tickets
     mintNowTicketBtn: $('mintNowTicketBtn'),
@@ -2413,7 +2439,15 @@
         dualPenlightOpen: state.dualPenlightOpen,
         dualLeftColor: state.dualLeftColor,
         dualRightColor: state.dualRightColor,
-        ticketStubsCount: state.ticketStubs.length
+        ticketStubsCount: state.ticketStubs.length,
+        localLibraryCount: state.localLibrary.length,
+        localBlobUrlCount: state.localBlobUrls.size,
+        localQueueCount: state.liveQueue.filter((t) => t && t.source === 'local_file').length,
+        localDbAvailable: state.localDbAvailable,
+        currentTrackSource: state.currentTrack ? (state.currentTrack.source || 'itunes') : null,
+        currentTrackId: state.currentTrack ? state.currentTrack.id : null,
+        currentDurationSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.duration) ? el.duration : 0; })(),
+        currentTimeSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.currentTime) ? el.currentTime : 0; })()
       };
     }
 
@@ -2966,6 +3000,7 @@
       const pct = clamp((cur / targetDur) * 100, 0, 100);
       if (!state.isDocumentHidden) {
         dom.stageProgressFill.style.width = `${pct}%`;
+        if (dom.stageProgressThumb) dom.stageProgressThumb.style.left = `${pct}%`;
         dom.miniProgressFill.style.width = `${pct}%`;
         dom.stageTimeCur.textContent = formatTime(cur);
         dom.stageTimeDur.textContent = formatTime(targetDur);
@@ -3003,6 +3038,11 @@
   // Android / Lock-Screen Media Session API
   // -----------------------------
   function buildMediaSessionArtwork(artworkUrl) {
+    if (artworkUrl && (artworkUrl.startsWith('data:') || artworkUrl.startsWith('blob:'))) {
+      const isSvg = artworkUrl.startsWith('data:image/svg');
+      const isPng = artworkUrl.startsWith('data:image/png');
+      return [{ src: artworkUrl, sizes: isSvg ? 'any' : '300x300', type: isSvg ? 'image/svg+xml' : (isPng ? 'image/png' : 'image/jpeg') }];
+    }
     if (artworkUrl && artworkUrl.startsWith('http')) {
       const base = artworkUrl.replace(/\/\d+x\d+bb\./, '/SIZEbb.');
       if (base.includes('SIZEbb.')) {
@@ -3104,6 +3144,852 @@
   setupMediaSessionHandlers();
 
   // -----------------------------
+  // Local Audio Library (Device Files: MP3 / M4A / Opus / WebM / FLAC)
+  // -----------------------------
+  const LOCAL_DB_NAME = 'sonic_galaxy_local_audio_v1';
+  const LOCAL_DB_VERSION = 1;
+  const LOCAL_AUDIO_EXT = /\.(mp3|m4a|mp4|aac|opus|ogg|oga|webm|weba|flac|wav|mka)$/i;
+
+  function getSpotPlayLabel(track) {
+    if (!track) return '▶ 30秒試聴';
+    if (state.currentTrack && state.currentTrack.id === track.id && state.isPlaying) return '⏸ 一時停止';
+    if (track.source === 'yt_favorites' && track.itunesMatchState === 'none') return '🎵 試聴未対応';
+    if (track.source === 'local_file') return '▶ フル再生';
+    return '▶ 30秒試聴';
+  }
+
+  function isAudioFile(file) {
+    if (!file) return false;
+    if (LOCAL_AUDIO_EXT.test(file.name || '')) return true;
+    return typeof file.type === 'string' && file.type.startsWith('audio/');
+  }
+
+  function formatBytes(n) {
+    if (!isFinite(n) || n <= 0) return '';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))}KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+  }
+
+  function openLocalDb() {
+    if (state.localDb) return Promise.resolve(state.localDb);
+    return new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) { reject(new Error('IndexedDB unavailable')); return; }
+      let req;
+      try { req = indexedDB.open(LOCAL_DB_NAME, LOCAL_DB_VERSION); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
+      };
+      req.onsuccess = () => { state.localDb = req.result; resolve(req.result); };
+      req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+      req.onblocked = () => reject(new Error('IndexedDB blocked'));
+    });
+  }
+
+  function idbTx(storeName, mode, work) {
+    return openLocalDb().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction(storeName, mode); } catch (e) { reject(e); return; }
+      const store = tx.objectStore(storeName);
+      let result;
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+      try { result = work(store); } catch (e) { try { tx.abort(); } catch (_) {} reject(e); }
+    }));
+  }
+
+  function idbPut(storeName, value) {
+    return idbTx(storeName, 'readwrite', (store) => { store.put(value); });
+  }
+
+  function idbDelete(storeName, key) {
+    return idbTx(storeName, 'readwrite', (store) => { store.delete(key); });
+  }
+
+  function idbClear(storeName) {
+    return idbTx(storeName, 'readwrite', (store) => { store.clear(); });
+  }
+
+  function idbGet(storeName, key) {
+    return openLocalDb().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction(storeName, 'readonly'); } catch (e) { reject(e); return; }
+      const req = tx.objectStore(storeName).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error || new Error('IndexedDB get failed'));
+    }));
+  }
+
+  function idbGetAll(storeName) {
+    return openLocalDb().then((db) => new Promise((resolve, reject) => {
+      let tx;
+      try { tx = db.transaction(storeName, 'readonly'); } catch (e) { reject(e); return; }
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error || new Error('IndexedDB read failed'));
+    }));
+  }
+
+  function serializeLocalTrackForStorage(track) {
+    const copy = {};
+    Object.keys(track).forEach((k) => {
+      if (k === 'previewUrl') return;
+      copy[k] = track[k];
+    });
+    copy.previewUrl = '';
+    return copy;
+  }
+
+  function decodeTagText(bytes, encoding) {
+    try {
+      if (encoding === 0) {
+        // ID3v2.3 tags often store Japanese text in Shift_JIS despite the ISO-8859-1 spec
+        try { return new TextDecoder('shift_jis').decode(bytes).replace(/\u0000+$/g, ''); } catch (_) {}
+        return new TextDecoder('iso-8859-1').decode(bytes).replace(/\u0000+$/g, '');
+      }
+      if (encoding === 1) {
+        if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(bytes.subarray(2)).replace(/\u0000+$/g, '');
+        if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder('utf-16be').decode(bytes.subarray(2)).replace(/\u0000+$/g, '');
+        return new TextDecoder('utf-16le').decode(bytes).replace(/\u0000+$/g, '');
+      }
+      if (encoding === 2) return new TextDecoder('utf-16be').decode(bytes).replace(/\u0000+$/g, '');
+      return new TextDecoder('utf-8').decode(bytes).replace(/\u0000+$/g, '');
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function parseId3v2Tags(buffer) {
+    const out = {};
+    try {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+      if (bytes.length < 10 || bytes[0] !== 0x49 || bytes[1] !== 0x44 || bytes[2] !== 0x33) return out; // 'ID3'
+      const verMajor = bytes[3];
+      const flags = bytes[5];
+      const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14) | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+      let offset = 10;
+      if (flags & 0x40) {
+        if (verMajor === 4) {
+          const extSize = ((bytes[offset] & 0x7f) << 21) | ((bytes[offset + 1] & 0x7f) << 14) | ((bytes[offset + 2] & 0x7f) << 7) | (bytes[offset + 3] & 0x7f);
+          offset += extSize;
+        } else {
+          offset += 4 + view.getUint32(offset, false);
+        }
+      }
+      const end = Math.min(bytes.length, 10 + tagSize);
+      const readText = (start, len) => {
+        const enc = bytes[start];
+        return decodeTagText(bytes.subarray(start + 1, start + len), enc).replace(/\u0000+$/g, '').trim();
+      };
+      while (offset + 6 <= end) {
+        if (bytes[offset] === 0) break;
+        let id = '';
+        let frameSize = 0;
+        if (verMajor === 2) {
+          id = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2]);
+          frameSize = (bytes[offset + 3] << 16) | (bytes[offset + 4] << 8) | bytes[offset + 5];
+          offset += 6;
+        } else {
+          id = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+          frameSize = verMajor === 4
+            ? ((bytes[offset + 4] & 0x7f) << 21) | ((bytes[offset + 5] & 0x7f) << 14) | ((bytes[offset + 6] & 0x7f) << 7) | (bytes[offset + 7] & 0x7f)
+            : view.getUint32(offset + 4, false);
+          offset += 10;
+        }
+        if (!/^[A-Z0-9]{2,4}$/.test(id) || frameSize <= 0 || offset + frameSize > end) break;
+        if (id === 'TIT2' || id === 'TT2') out.title = out.title || readText(offset, frameSize);
+        else if (id === 'TPE1' || id === 'TP1') out.artist = out.artist || readText(offset, frameSize);
+        else if (id === 'TALB' || id === 'TAL') out.album = out.album || readText(offset, frameSize);
+        else if ((id === 'APIC' || id === 'PIC') && !out.picture) {
+          const enc = bytes[offset];
+          let p = offset + 1;
+          let mime = '';
+          if (id === 'APIC') {
+            const mStart = p;
+            while (p < offset + frameSize && bytes[p] !== 0) p++;
+            for (let k = mStart; k < p; k++) mime += String.fromCharCode(bytes[k]);
+            mime = mime.toLowerCase();
+            p++;
+          } else {
+            mime = 'image/' + String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2]).toLowerCase();
+            p += 3;
+          }
+          p++; // picture type
+          if (enc === 1 || enc === 2) {
+            while (p + 1 < offset + frameSize && !(bytes[p] === 0 && bytes[p + 1] === 0)) p += 2;
+            p += 2;
+          } else {
+            while (p < offset + frameSize && bytes[p] !== 0) p++;
+            p++;
+          }
+          if (p < offset + frameSize) {
+            out.picture = { mime, bytes: bytes.subarray(p, offset + frameSize) };
+          }
+        }
+        offset += frameSize;
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function parseM4aTags(buffer) {
+    const out = {};
+    try {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+      let ilstStart = -1;
+      for (let i = 4; i + 8 < bytes.length; i++) {
+        if (bytes[i] === 0x69 && bytes[i + 1] === 0x6c && bytes[i + 2] === 0x73 && bytes[i + 3] === 0x74) { ilstStart = i - 4; break; }
+      }
+      if (ilstStart < 0) return out;
+      const ilstSize = view.getUint32(ilstStart, false);
+      let p = ilstStart + 8;
+      const end = Math.min(bytes.length, ilstStart + Math.max(8, ilstSize));
+      while (p + 8 <= end) {
+        const atomSize = view.getUint32(p, false);
+        const atomType = String.fromCharCode(bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]);
+        if (atomSize < 8 || p + atomSize > end) break;
+        let q = p + 8;
+        while (q + 8 <= p + atomSize) {
+          const subSize = view.getUint32(q, false);
+          const subType = String.fromCharCode(bytes[q + 4], bytes[q + 5], bytes[q + 6], bytes[q + 7]);
+          if (subSize < 8) break;
+          if (subType === 'data' && q + 16 <= p + atomSize) {
+            const dataType = view.getUint32(q + 8, false);
+            const payload = bytes.subarray(q + 16, Math.min(q + subSize, p + atomSize));
+            if (atomType === '\u00A9nam') out.title = out.title || new TextDecoder('utf-8').decode(payload).trim();
+            else if (atomType === '\u00A9ART') out.artist = out.artist || new TextDecoder('utf-8').decode(payload).trim();
+            else if (atomType === '\u00A9alb') out.album = out.album || new TextDecoder('utf-8').decode(payload).trim();
+            else if (atomType === 'covr' && !out.picture) out.picture = { mime: dataType === 14 ? 'image/png' : 'image/jpeg', bytes: payload };
+            break;
+          }
+          q += subSize;
+        }
+        p += atomSize;
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  function parseFlacTags(buffer) {
+    const out = {};
+    try {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+      if (bytes.length < 4 || bytes[0] !== 0x66 || bytes[1] !== 0x4c || bytes[2] !== 0x61 || bytes[3] !== 0x43) return out; // 'fLaC'
+      let p = 4;
+      while (p + 4 <= bytes.length) {
+        const header = bytes[p];
+        const isLast = (header & 0x80) !== 0;
+        const type = header & 0x7f;
+        const len = (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3];
+        p += 4;
+        if (p + len > bytes.length) break;
+        if (type === 4) {
+          let q = p;
+          const vLen = view.getUint32(q, true); q += 4 + vLen;
+          if (q + 4 <= p + len) {
+            const count = view.getUint32(q, true); q += 4;
+            for (let i = 0; i < count && q + 4 <= p + len; i++) {
+              const cLen = view.getUint32(q, true); q += 4;
+              if (q + cLen > p + len) break;
+              const entry = new TextDecoder('utf-8').decode(bytes.subarray(q, q + cLen));
+              q += cLen;
+              const eq = entry.indexOf('=');
+              if (eq < 0) continue;
+              const key = entry.slice(0, eq).toUpperCase();
+              const val = entry.slice(eq + 1).trim();
+              if (key === 'TITLE' && !out.title) out.title = val;
+              else if (key === 'ARTIST' && !out.artist) out.artist = val;
+              else if (key === 'ALBUM' && !out.album) out.album = val;
+            }
+          }
+        } else if (type === 6 && !out.picture) {
+          let q = p + 4;
+          const mimeLen = view.getUint32(q, false); q += 4;
+          const mime = new TextDecoder('ascii').decode(bytes.subarray(q, q + mimeLen)); q += mimeLen;
+          const descLen = view.getUint32(q, false); q += 4 + descLen;
+          q += 16;
+          const picLen = view.getUint32(q, false); q += 4;
+          if (q + picLen <= p + len) out.picture = { mime: mime || 'image/jpeg', bytes: bytes.subarray(q, q + picLen) };
+        }
+        p += len;
+        if (isLast) break;
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  async function pictureToDataUrl(picture) {
+    if (!picture || !picture.bytes || picture.bytes.length < 100) return '';
+    let url = '';
+    try {
+      const blob = new Blob([picture.bytes], { type: picture.mime || 'image/jpeg' });
+      url = URL.createObjectURL(blob);
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        const timer = setTimeout(() => reject(new Error('timeout')), 2500);
+        im.onload = () => { clearTimeout(timer); resolve(im); };
+        im.onerror = () => { clearTimeout(timer); reject(new Error('img error')); };
+        im.src = url;
+      });
+      const max = 320;
+      const iw = img.naturalWidth || max;
+      const ih = img.naturalHeight || max;
+      const scale = Math.min(1, max / Math.max(iw, ih));
+      const w = Math.max(1, Math.round(iw * scale));
+      const h = Math.max(1, Math.round(ih * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      ctx.drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL('image/jpeg', 0.82);
+    } catch (_) {
+      return '';
+    } finally {
+      if (url) { try { URL.revokeObjectURL(url); } catch (_) {} }
+    }
+  }
+
+  function generateLocalArtwork(title, seed) {
+    const palettes = [
+      ['#0ea5e9', '#7c3aed'], ['#f43f5e', '#f59e0b'], ['#10b981', '#0ea5e9'],
+      ['#a855f7', '#ec4899'], ['#f59e0b', '#ef4444'], ['#38bdf8', '#34d399']
+    ];
+    const h = hashStr(seed || title || 'local');
+    const pal = palettes[Math.floor(h * palettes.length) % palettes.length];
+    const ch = Array.from(String(title || '♪').trim())[0] || '♪';
+    const safe = ch.replace(/[<>&"']/g, '');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${pal[0]}"/><stop offset="1" stop-color="${pal[1]}"/></linearGradient></defs><rect width="300" height="300" rx="36" fill="url(#g)"/><circle cx="150" cy="150" r="108" fill="rgba(2,6,23,0.28)"/><text x="150" y="188" font-size="128" font-family="'Noto Sans JP',sans-serif" font-weight="900" fill="#ffffff" text-anchor="middle">${safe}</text><text x="150" y="272" font-size="20" font-family="sans-serif" font-weight="700" fill="rgba(255,255,255,0.85)" text-anchor="middle">LOCAL AUDIO</text></svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
+  function parseLocalFileName(fileName) {
+    let base = String(fileName || '').replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim();
+    base = base.replace(/^\s*\d{1,3}\s*[-._．、)\]]+\s*/, '').trim();
+    let artist = '';
+    let title = base;
+    const sep = base.match(/\s+[-–—]\s+|\s*[–—]\s*/);
+    if (sep && sep.index > 0) {
+      const left = base.slice(0, sep.index).trim();
+      const right = base.slice(sep.index + sep[0].length).trim();
+      if (left && right) {
+        artist = left;
+        title = right;
+      }
+    }
+    if (!title) title = base || '名称未設定トラック';
+    return { trackName: title, artistName: artist || 'ローカル音源' };
+  }
+
+  function probeAudioDuration(url) {
+    return new Promise((resolve) => {
+      let done = false;
+      const a = new Audio();
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        try { a.removeAttribute('src'); a.load(); } catch (_) {}
+        resolve(v);
+      };
+      const timer = setTimeout(() => finish(0), 4000);
+      a.preload = 'metadata';
+      a.addEventListener('loadedmetadata', () => { clearTimeout(timer); finish(isFinite(a.duration) ? a.duration : 0); }, { once: true });
+      a.addEventListener('error', () => { clearTimeout(timer); finish(0); }, { once: true });
+      try { a.src = url; } catch (_) { clearTimeout(timer); finish(0); }
+    });
+  }
+
+  function buildLocalTrack(file, meta, id, artwork, blobUrl) {
+    const parsed = parseLocalFileName(file.name);
+    const trackName = (meta && meta.title) || parsed.trackName;
+    const artistName = (meta && meta.artist) || parsed.artistName;
+    const collectionName = (meta && meta.album) || 'ローカルライブラリ';
+    const mood = computeMoodCoords({ trackId: id, trackName, collectionName, primaryGenreName: 'Local Audio' });
+    return {
+      id,
+      source: 'local_file',
+      localAudioId: id,
+      fileName: file.name || `${trackName}.audio`,
+      fileSize: file.size || 0,
+      blobStored: true,
+      artistId: null,
+      artistName,
+      trackName,
+      collectionName,
+      genre: 'ローカル音源',
+      year: null,
+      previewUrl: blobUrl || '',
+      artwork: artwork || generateLocalArtwork(trackName, id),
+      durationMs: 0,
+      x: mood.x,
+      y: mood.y,
+      moodLabel: mood.moodLabel,
+      moodKey: mood.moodKey,
+      color: mood.color,
+      baseColor: mood.color,
+      team: null,
+      twinkleOffset: hashStr(id) * Math.PI * 2,
+      size: 5.2,
+      section: 'MAIN',
+      addedAt: Date.now()
+    };
+  }
+
+  function setLocalImportBusyUI(busy) {
+    if (dom.localImportFilesBtn) {
+      dom.localImportFilesBtn.disabled = busy;
+      dom.localImportFilesBtn.textContent = busy ? '📥 読み込み中...' : '📁 音源ファイルを選ぶ（複数可）';
+    }
+    if (dom.localImportFolderBtn) dom.localImportFolderBtn.disabled = busy;
+  }
+
+  async function importLocalFiles(fileList) {
+    if (state.localImportBusy) {
+      showToast('インポート中です。少しお待ちください');
+      return;
+    }
+    const files = Array.from(fileList || []).filter(isAudioFile);
+    if (!files.length) {
+      showToast('対応する音源ファイルが見つかりませんでした（mp3 / m4a / opus / webm / flac 等）');
+      return;
+    }
+    files.sort((a, b) => String(a.webkitRelativePath || a.name).localeCompare(String(b.webkitRelativePath || b.name), 'ja', { numeric: true }));
+
+    state.localImportBusy = true;
+    if (dom.localImportStatus) {
+      dom.localImportStatus.classList.remove('hidden');
+      dom.localImportStatus.textContent = `📥 インポート中 (0/${files.length})...`;
+    }
+    setLocalImportBusyUI(true);
+
+    let added = 0;
+    let updated = 0;
+    let failed = 0;
+    let quotaSkipped = 0;
+    try {
+      try {
+        await openLocalDb();
+        state.localDbAvailable = true;
+      } catch (_) {
+        state.localDbAvailable = false;
+      }
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (dom.localImportStatus) dom.localImportStatus.textContent = `📥 インポート中 (${i + 1}/${files.length}) ${file.name}`;
+        try {
+          const id = `local_${hashStr(`${file.name}|${file.size}|${file.lastModified || 0}`).toString(36)}`;
+          const existing = state.localLibrary.find((t) => t.id === id) || null;
+
+          let meta = {};
+          try {
+            const headLen = Math.min(file.size || 0, 2 * 1024 * 1024);
+            if (headLen > 0) {
+              const headBuf = await file.slice(0, headLen).arrayBuffer();
+              const hb = new Uint8Array(headBuf);
+              if (hb[0] === 0x49 && hb[1] === 0x44 && hb[2] === 0x33) {
+                meta = parseId3v2Tags(headBuf);
+              } else if (hb[0] === 0x66 && hb[1] === 0x4c && hb[2] === 0x61 && hb[3] === 0x43) {
+                meta = parseFlacTags(headBuf);
+              } else {
+                meta = parseM4aTags(headBuf);
+                if ((!meta.title || !meta.artist) && (file.size || 0) > headLen) {
+                  const tailLen = Math.min(file.size, 1536 * 1024);
+                  const tailBuf = await file.slice(file.size - tailLen).arrayBuffer();
+                  const tailMeta = parseM4aTags(tailBuf);
+                  meta = {
+                    title: meta.title || tailMeta.title,
+                    artist: meta.artist || tailMeta.artist,
+                    album: meta.album || tailMeta.album,
+                    picture: meta.picture || tailMeta.picture
+                  };
+                }
+              }
+            }
+          } catch (_) {}
+
+          const cover = meta.picture ? await pictureToDataUrl(meta.picture) : '';
+          const blobUrl = URL.createObjectURL(file);
+          const keepArt = cover || (existing && existing.artwork && existing.artwork.startsWith('data:') ? existing.artwork : '');
+          const track = buildLocalTrack(file, meta, id, keepArt, blobUrl);
+          track.addedAt = existing ? existing.addedAt : Date.now();
+
+          if (state.localDbAvailable) {
+            try {
+              await idbPut('files', { id, blob: file, name: file.name, type: file.type || '', size: file.size || 0, savedAt: Date.now() });
+              track.blobStored = true;
+            } catch (_) {
+              track.blobStored = false;
+              quotaSkipped += 1;
+            }
+            try { await idbPut('tracks', serializeLocalTrackForStorage(track)); } catch (_) {}
+          } else {
+            track.blobStored = false;
+          }
+
+          try {
+            const durSec = await probeAudioDuration(blobUrl);
+            if (durSec > 0) track.durationMs = Math.round(durSec * 1000);
+          } catch (_) {}
+
+          if (existing) {
+            const oldUrl = state.localBlobUrls.get(id);
+            if (oldUrl && oldUrl !== blobUrl) { try { URL.revokeObjectURL(oldUrl); } catch (_) {} }
+            state.localBlobUrls.set(id, blobUrl);
+            Object.assign(existing, track);
+            updated += 1;
+          } else {
+            state.localBlobUrls.set(id, blobUrl);
+            state.localLibrary.push(track);
+            added += 1;
+          }
+        } catch (_) {
+          failed += 1;
+        }
+      }
+    } finally {
+      state.localImportBusy = false;
+      setLocalImportBusyUI(false);
+    }
+
+    state.localLibrary.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    renderLocalLibrary();
+    renderLiveQueue();
+    const total = added + updated;
+    const msg = `✅ ローカル音源 ${total}曲を読み込みました${updated ? `（更新${updated}曲）` : ''}${quotaSkipped ? ` ・ 容量不足のため${quotaSkipped}曲はメタデータのみ保存（再選択で再生可）` : ''}${failed ? ` ・ ${failed}曲は読み込み失敗` : ''}`;
+    if (dom.localImportStatus) {
+      dom.localImportStatus.textContent = msg;
+      dom.localImportStatus.classList.remove('hidden');
+    }
+    showToast(`📂 ローカル音源 ${total}曲をライブラリに追加しました！`);
+    audioEngine.publishDebugState();
+  }
+
+  async function ensureLocalTrackUrl(track) {
+    if (!track) return '';
+    if (track.previewUrl && track.previewUrl.startsWith('blob:')) return track.previewUrl;
+    const cached = state.localBlobUrls.get(track.id);
+    if (cached) {
+      track.previewUrl = cached;
+      return cached;
+    }
+    try {
+      const fileRec = await idbGet('files', track.localAudioId || track.id);
+      if (fileRec && fileRec.blob) {
+        const url = URL.createObjectURL(fileRec.blob);
+        state.localBlobUrls.set(track.id, url);
+        track.previewUrl = url;
+        track.blobStored = true;
+        return url;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  async function initLocalLibrary() {
+    renderLocalLibrary();
+    try {
+      await openLocalDb();
+      state.localDbAvailable = true;
+    } catch (_) {
+      state.localDbAvailable = false;
+      renderLocalLibrary();
+      return;
+    }
+    let records = [];
+    try { records = await idbGetAll('tracks'); } catch (_) { records = []; }
+    records.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    for (const rec of records) {
+      if (!rec || !rec.id) continue;
+      const track = Object.assign({}, rec, { source: 'local_file', previewUrl: '', blobStored: Boolean(rec.blobStored) });
+      if (track.blobStored) {
+        try {
+          const fileRec = await idbGet('files', rec.id);
+          if (fileRec && fileRec.blob) {
+            const url = URL.createObjectURL(fileRec.blob);
+            state.localBlobUrls.set(rec.id, url);
+            track.previewUrl = url;
+          } else {
+            track.blobStored = false;
+          }
+        } catch (_) {
+          track.blobStored = false;
+        }
+      }
+      if (!track.artwork) track.artwork = generateLocalArtwork(track.trackName, track.id);
+      state.localLibrary.push(track);
+    }
+    renderLocalLibrary();
+    renderLiveQueue();
+    audioEngine.publishDebugState();
+  }
+
+  function renderLocalLibrary() {
+    const list = state.localLibrary;
+    if (dom.localLibraryCount) dom.localLibraryCount.textContent = `${list.length}曲`;
+    if (dom.localLibraryToolbar) {
+      const has = list.length > 0;
+      [dom.localAddAllToQueueBtn, dom.localPlayAllBtn, dom.localGalaxyBtn, dom.localClearLibraryBtn].forEach((b) => {
+        if (b) b.disabled = !has;
+      });
+      if (dom.localConstellationBtn) dom.localConstellationBtn.disabled = list.length < 2;
+    }
+    if (!dom.localLibraryList) return;
+    if (!list.length) {
+      dom.localLibraryList.innerHTML = `<p class="local-empty-hint">まだローカル音源がありません。「音源ファイルを選ぶ」から端末の MP3 / M4A などを選択してください。読み込んだ曲はこの端末内（IndexedDB）に保存され、次回起動時もそのまま使えます。</p>`;
+      audioEngine.publishDebugState();
+      return;
+    }
+    dom.localLibraryList.innerHTML = list.map((t) => {
+      const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
+      const dur = t.durationMs ? formatTime(t.durationMs / 1000) : '';
+      const sizeLabel = formatBytes(t.fileSize || 0);
+      const badge = t.previewUrl
+        ? '<span class="badge-local">フル尺</span>'
+        : '<span class="badge-local missing">要再選択</span>';
+      const subBits = [t.artistName, dur, sizeLabel, t.collectionName && t.collectionName !== 'ローカルライブラリ' ? t.collectionName : ''].filter(Boolean).join(' ・ ');
+      return `
+        <div class="track-row ${active}" data-local-id="${escapeHtml(t.id)}">
+          <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
+          <div class="track-row-meta">
+            <div class="track-row-title">${escapeHtml(t.trackName)}</div>
+            <div class="track-row-sub">${badge}<span>${escapeHtml(subBits)}</span></div>
+          </div>
+          <div class="track-row-btns">
+            <button type="button" class="row-icon-btn play" data-local-play="${escapeHtml(t.id)}" title="フル再生">▶</button>
+            <button type="button" class="row-icon-btn" data-local-add="${escapeHtml(t.id)}" title="LIVEセトリに追加">＋</button>
+            <button type="button" class="row-icon-btn danger" data-local-del="${escapeHtml(t.id)}" title="ライブラリから削除">✕</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    audioEngine.publishDebugState();
+  }
+
+  async function deleteLocalTrack(id) {
+    const idx = state.localLibrary.findIndex((t) => t.id === id);
+    if (idx < 0) return;
+    const [track] = state.localLibrary.splice(idx, 1);
+    const url = state.localBlobUrls.get(id);
+    if (url) {
+      try { URL.revokeObjectURL(url); } catch (_) {}
+      state.localBlobUrls.delete(id);
+    }
+    const qIdx = state.liveQueue.findIndex((t) => t.id === id);
+    if (qIdx >= 0) {
+      state.liveQueue.splice(qIdx, 1);
+      if (state.liveQueueIndex > qIdx) state.liveQueueIndex -= 1;
+      else if (state.liveQueueIndex === qIdx) state.liveQueueIndex = Math.min(qIdx, state.liveQueue.length - 1);
+    }
+    if (state.localDbAvailable) {
+      try { await idbDelete('files', id); } catch (_) {}
+      try { await idbDelete('tracks', id); } catch (_) {}
+    }
+    renderLocalLibrary();
+    renderLiveQueue();
+    showToast(`🗑 「${track.trackName}」をローカルライブラリから削除しました`);
+    audioEngine.publishDebugState();
+  }
+
+  async function clearLocalLibrary() {
+    if (!state.localLibrary.length) return;
+    const count = state.localLibrary.length;
+    state.localBlobUrls.forEach((url) => { try { URL.revokeObjectURL(url); } catch (_) {} });
+    state.localBlobUrls.clear();
+    state.localLibrary = [];
+    state.liveQueue = state.liveQueue.filter((t) => t.source !== 'local_file');
+    state.liveQueueIndex = Math.min(state.liveQueueIndex, state.liveQueue.length - 1);
+    if (state.localDbAvailable) {
+      try { await idbClear('files'); } catch (_) {}
+      try { await idbClear('tracks'); } catch (_) {}
+    }
+    renderLocalLibrary();
+    renderLiveQueue();
+    showToast(`🗑 ローカル音源 ${count}曲を削除しました`);
+    audioEngine.publishDebugState();
+  }
+
+  function addLocalTracksToQueue(tracks, options = {}) {
+    const list = (tracks || []).filter(Boolean);
+    if (!list.length) {
+      showToast('追加するローカル音源がありません');
+      return;
+    }
+    if (options.replace || state.liveQueue.length === 0) {
+      state.liveQueue = list.map((t) => { t.section = 'MAIN'; return t; });
+      state.liveQueueTitle = options.title || `📂 ローカル音源ライブセトリ (${list.length}曲)`;
+      state.liveQueueIndex = 0;
+      renderLiveQueue();
+      showToast(`📂 ローカル音源 ${list.length}曲をLIVEセトリにセットしました！`);
+      return;
+    }
+    const existing = new Set(state.liveQueue.map((t) => t.id));
+    const fresh = list.filter((t) => !existing.has(t.id));
+    if (!fresh.length) {
+      showToast('選んだ曲はすでにLIVEセトリに入っています');
+      return;
+    }
+    fresh.forEach((t) => { if (!t.section) t.section = 'MAIN'; state.liveQueue.push(t); });
+    renderLiveQueue();
+    showToast(`📂 ローカル音源 ${fresh.length}曲をLIVEセトリに追加しました（全${state.liveQueue.length}曲）`);
+  }
+
+  function moveQueueItem(idx, delta) {
+    const q = state.liveQueue;
+    const to = idx + delta;
+    if (idx < 0 || idx >= q.length || to < 0 || to >= q.length) return;
+    const tmp = q[idx];
+    q[idx] = q[to];
+    q[to] = tmp;
+    if (state.liveQueueIndex === idx) state.liveQueueIndex = to;
+    else if (state.liveQueueIndex === to) state.liveQueueIndex = idx;
+    renderLiveQueue();
+  }
+
+  function removeQueueItem(idx) {
+    const q = state.liveQueue;
+    if (idx < 0 || idx >= q.length) return;
+    const [removed] = q.splice(idx, 1);
+    if (state.liveQueueIndex > idx) state.liveQueueIndex -= 1;
+    else if (state.liveQueueIndex === idx) state.liveQueueIndex = Math.min(idx, q.length - 1);
+    if (!q.length) state.liveQueueTitle = '銀河のおすすめセットリスト';
+    renderLiveQueue();
+    showToast(`セトリから「${removed.trackName}」を外しました`);
+  }
+
+  function rehydrateLocalTracks(tracks) {
+    return (tracks || []).map((t) => {
+      if (!t || t.source !== 'local_file') return t;
+      const live = state.localLibrary.find((l) => l.id === t.id || (t.localAudioId && l.localAudioId === t.localAudioId) || (t.fileName && l.fileName === t.fileName));
+      if (live) return Object.assign({}, t, live, { section: t.section || live.section || 'MAIN' });
+      return Object.assign({}, t, { previewUrl: '' });
+    });
+  }
+
+  function requestLocalReselect(trackId) {
+    state.pendingLocalReselectId = trackId;
+    if (dom.localImportStatus) {
+      dom.localImportStatus.classList.remove('hidden');
+      dom.localImportStatus.textContent = '🔁 再選択する音源ファイルを選んでください（同じファイル名を推奨）';
+    }
+    if (dom.localFileInput) {
+      dom.localFileInput.value = '';
+      dom.localFileInput.click();
+    }
+  }
+
+  async function handleLocalFileInputChange(input) {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) {
+      state.pendingLocalReselectId = null;
+      return;
+    }
+    if (state.pendingLocalReselectId) {
+      const pendingId = state.pendingLocalReselectId;
+      state.pendingLocalReselectId = null;
+      const pendingTrack = state.localLibrary.find((t) => t.id === pendingId);
+      if (pendingTrack) {
+        const match = files.find((f) => f.name === pendingTrack.fileName) || files[0];
+        if (match && isAudioFile(match)) {
+          try {
+            await openLocalDb();
+            await idbPut('files', { id: pendingTrack.id, blob: match, name: match.name, type: match.type || '', size: match.size || 0, savedAt: Date.now() });
+            const url = URL.createObjectURL(match);
+            const old = state.localBlobUrls.get(pendingTrack.id);
+            if (old) { try { URL.revokeObjectURL(old); } catch (_) {} }
+            state.localBlobUrls.set(pendingTrack.id, url);
+            pendingTrack.previewUrl = url;
+            pendingTrack.blobStored = true;
+            pendingTrack.fileName = match.name;
+            pendingTrack.fileSize = match.size || 0;
+            try { await idbPut('tracks', serializeLocalTrackForStorage(pendingTrack)); } catch (_) {}
+            const durSec = await probeAudioDuration(url);
+            if (durSec > 0) pendingTrack.durationMs = Math.round(durSec * 1000);
+            renderLocalLibrary();
+            renderLiveQueue();
+            showToast(`🔁 「${pendingTrack.trackName}」の音源を再リンクしました`);
+            return;
+          } catch (_) {}
+        }
+      }
+    }
+    await importLocalFiles(files);
+  }
+
+  function playLocalLibraryFromStart() {
+    if (!state.localLibrary.length) return;
+    addLocalTracksToQueue(state.localLibrary, { replace: true, title: `📂 ローカル音源ライブセトリ (${state.localLibrary.length}曲)` });
+    switchTab('live');
+    playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+  }
+
+  function startLocalConstellationMedley() {
+    if (state.localLibrary.length < 2) {
+      showToast('星座メドレーには2曲以上必要です');
+      return;
+    }
+    state.constellation = [...state.localLibrary];
+    state.mode = 'draw';
+    if (dom.modeDrawBtn) dom.modeDrawBtn.classList.add('active');
+    if (dom.modeTraceBtn) dom.modeTraceBtn.classList.remove('active');
+    renderConstellationPanel();
+    startConstellationMedley();
+    switchTab('live');
+  }
+
+  function showLocalLibraryOnGalaxy() {
+    if (!state.localLibrary.length) return;
+    dom.universeChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+    state.universeKey = 'local_library';
+    setGalaxyTracks([...state.localLibrary], `📂 ローカル音源ライブラリ（${state.localLibrary.length}曲）`, { replaceQueue: false });
+    switchTab('galaxy');
+    showToast('📂 ローカル音源を感情マップに展開しました');
+  }
+
+  function bindSeekBar(barEl) {
+    if (!barEl) return;
+    let dragging = false;
+    const applySeek = (e) => {
+      const rect = barEl.getBoundingClientRect();
+      if (!rect.width) return;
+      const pct = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+      const el = audioEngine.activeEl();
+      const fallbackDur = state.currentTrack && state.currentTrack.durationMs ? state.currentTrack.durationMs / 1000 : 0;
+      const dur = el && isFinite(el.duration) && el.duration > 0 ? el.duration : fallbackDur;
+      if (!dur) return;
+      dom.stageProgressFill.style.width = `${pct * 100}%`;
+      if (dom.stageProgressThumb) dom.stageProgressThumb.style.left = `${pct * 100}%`;
+      dom.stageTimeCur.textContent = formatTime(pct * dur);
+      audioEngine.seekTo(pct * dur);
+    };
+    barEl.addEventListener('pointerdown', (e) => {
+      if (!state.currentTrack) return;
+      dragging = true;
+      try { barEl.setPointerCapture(e.pointerId); } catch (_) {}
+      applySeek(e);
+      e.preventDefault();
+    });
+    barEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      applySeek(e);
+    });
+    const end = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      applySeek(e);
+    };
+    barEl.addEventListener('pointerup', end);
+    barEl.addEventListener('pointercancel', () => { dragging = false; });
+  }
+
+  // -----------------------------
   // Playback & Queue Management
   // -----------------------------
   async function playTrack(track, options = {}) {
@@ -3123,6 +4009,27 @@
     state.currentTrack = track;
     state.selectedTrack = track;
     hydrateTrackFromCache(track);
+
+    // Local device track: resolve its Blob URL from IndexedDB if not yet attached (e.g. after reload or quota fallback)
+    if (track.source === 'local_file' && !track.previewUrl) {
+      const localUrl = await ensureLocalTrackUrl(track);
+      if (seq !== state.playSeq) return false;
+      if (!localUrl) {
+        showToast(`「${track.trackName}」の音源ファイルが見つかりません。ローカルライブラリで再選択してください`);
+        if (autoAdvanceOnMissing) {
+          if (fromMedley && state.isMedleyPlaying && skipAttempts < state.constellation.length) {
+            advanceConstellationMedley(skipAttempts + 1);
+            return false;
+          }
+          if (fromQueue && state.autoRelay && state.liveQueue.length > 1 && skipAttempts + 1 < state.liveQueue.length) {
+            playNextInQueue({ auto: true, skipAttempts: skipAttempts + 1 });
+            return false;
+          }
+        }
+        audioEngine.pause();
+        return false;
+      }
+    }
 
     if (!fromQueue) {
       const idx = state.liveQueue.findIndex((t) => t.id === track.id);
@@ -3239,7 +4146,7 @@
       const nextIdx = ((rawIdx % state.liveQueue.length) + state.liveQueue.length) % state.liveQueue.length;
       const cand = state.liveQueue[nextIdx];
       hydrateTrackFromCache(cand);
-      const canTry = Boolean(cand.previewUrl) || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
+      const canTry = Boolean(cand.previewUrl) || cand.source === 'local_file' || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
       if (canTry) {
         state.liveQueueIndex = nextIdx;
         // Non-blocking LIVE inter-track applause / ENCORE call (never delays synchronous el.play())
@@ -3268,7 +4175,7 @@
     for (let step = 1; step < state.liveQueue.length; step++) {
       const prevIdx = (state.liveQueueIndex - step + state.liveQueue.length) % state.liveQueue.length;
       const cand = state.liveQueue[prevIdx];
-      const canTry = Boolean(cand.previewUrl) || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
+      const canTry = Boolean(cand.previewUrl) || cand.source === 'local_file' || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
       if (canTry) {
         state.liveQueueIndex = prevIdx;
         playTrack(cand, { fromQueue: true, autoAdvanceOnMissing: false });
@@ -3336,7 +4243,8 @@
       const ytHint = t.source === 'yt_favorites'
         ? (t.itunesMatchState === 'none' ? ' ・ 試聴未対応（YT直接再生）' : t.itunesMatchState === 'matching' ? ' ・ 試聴確認中' : '')
         : '';
-      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year}年 ・ ${t.moodLabel}${ytHint}`;
+      const localHint = t.source === 'local_file' ? ' ・ フル尺' : '';
+      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year ? `${t.year}年` : 'ローカル音源'} ・ ${t.moodLabel}${ytHint}${localHint}`;
       const links = buildExternalLinks(t);
       dom.stageYtMusicBtn.href = links.ytMusic;
       dom.stageYtMusicBtn.textContent = links.isDirect ? 'YT Musicで直接再生 ↗' : 'YT Musicで検索 ↗';
@@ -3352,15 +4260,7 @@
         dom.miniPlayer.classList.add('hidden');
       }
 
-      if (state.selectedTrack && state.selectedTrack.id === t.id) {
-        dom.spotPlayBtn.textContent = state.isPlaying
-          ? '⏸ 一時停止'
-          : (t.source === 'yt_favorites' && t.itunesMatchState === 'none' ? '🎵 試聴未対応' : '▶ 30秒試聴');
-      } else {
-        dom.spotPlayBtn.textContent = (state.selectedTrack && state.selectedTrack.source === 'yt_favorites' && state.selectedTrack.itunesMatchState === 'none')
-          ? '🎵 試聴未対応'
-          : '▶ 30秒試聴';
-      }
+      dom.spotPlayBtn.textContent = getSpotPlayLabel(state.selectedTrack);
     } else {
       dom.miniPlayer.classList.add('hidden');
     }
@@ -3371,7 +4271,7 @@
 
     if (dom.dpPlayBtn) dom.dpPlayBtn.textContent = playIcon;
     if (dom.dpTrackTitle) dom.dpTrackTitle.textContent = t ? t.trackName : '曲を選んでライブ再生';
-    if (dom.dpTrackArtist) dom.dpTrackArtist.textContent = t ? `${t.artistName} ・ ${t.year}年` : 'SONIC GALAXY';
+    if (dom.dpTrackArtist) dom.dpTrackArtist.textContent = t ? `${t.artistName} ・ ${t.year ? `${t.year}年` : 'ローカル音源'}` : 'SONIC GALAXY';
     if (dom.dpVenueBadge) {
       dom.dpVenueBadge.textContent = state.bgSafeMode
         ? '🔋 画面オフ安定'
@@ -3398,7 +4298,7 @@
     }
 
     // Calibrate Era Time-Warp Slider to loaded tracks
-    const years = tracks.map((t) => t.year).filter((y) => isFinite(y));
+    const years = tracks.map((t) => t.year).filter((y) => typeof y === 'number' && isFinite(y) && y >= 1900);
     const minY = years.length ? Math.min(...years) : 1995;
     const maxY = years.length ? Math.max(...years) : 2026;
     state.eraMin = minY;
@@ -3581,7 +4481,7 @@
     if (!track) return;
     dom.spotArt.src = track.artwork || 'favicon.svg';
     dom.spotMoodBadge.textContent = track.moodLabel;
-    dom.spotYearBadge.textContent = `${track.year}年`;
+    dom.spotYearBadge.textContent = track.year ? `${track.year}年` : '📂 ローカル';
 
     if (track.team === 'A') {
       dom.spotTeamBadge.textContent = `A: ${state.taibanA.name}`;
@@ -3597,9 +4497,7 @@
     dom.spotArtist.textContent = track.artistName;
     dom.spotAlbum.textContent = track.collectionName ? `${track.collectionName} ・ ${track.genre}` : track.genre;
 
-    const isThisPlaying = state.currentTrack && state.currentTrack.id === track.id && state.isPlaying;
-    const isYtOnly = track.source === 'yt_favorites' && track.itunesMatchState === 'none';
-    dom.spotPlayBtn.textContent = isThisPlaying ? '⏸ 一時停止' : (isYtOnly ? '🎵 試聴未対応' : '▶ 30秒試聴');
+    dom.spotPlayBtn.textContent = getSpotPlayLabel(track);
 
     const links = buildExternalLinks(track);
     dom.spotYtMusicLink.href = links.ytMusic;
@@ -3638,14 +4536,14 @@
           : t.itunesMatchState === 'none'
             ? '<span class="badge-yt-direct">試聴未対応</span>'
             : '<span class="badge-yt-direct">YT直接</span>')
-        : '';
+        : (t.source === 'local_file' ? '<span class="badge-local">ローカル</span>' : '');
       return `
         <div class="track-row ${active}" data-id="${escapeHtml(t.id)}">
           <span class="track-row-idx">${i + 1}</span>
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}${ytTag}<span>${escapeHtml(t.artistName)} ・ ${t.year}年 ・ ${escapeHtml(t.moodLabel)}</span></div>
+            <div class="track-row-sub">${dot}${ytTag}<span>${escapeHtml(t.artistName)} ・ ${t.year ? `${t.year}年` : 'ローカル'} ・ ${escapeHtml(t.moodLabel)}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-action="play" title="試聴">▶</button>
@@ -4523,14 +5421,13 @@
     dom.liveQueueSubtitle.textContent = encCount > 0
       ? `全${state.liveQueue.length}曲（本編${mainCount}曲 ＋ ENCORE ${encCount}曲） ・ 連続リレー対応`
       : `${state.liveQueue.length}曲 ・ タップで即時ステージ切替`;
-
     if (!state.liveQueue.length) {
-      dom.liveQueueList.innerHTML = `<p class="card-desc">プリセットやコピペ取り込み、感情マップから曲を選ぶとここに並びます。</p>`;
+      dom.liveQueueList.innerHTML = `<p class="card-desc">プリセットやコピペ取り込み、ローカル音源ライブラリから曲を追加するとここに並びます。</p>`;
       audioEngine.publishDebugState();
       return;
     }
-
     let encoreDividerShown = false;
+    const total = state.liveQueue.length;
     dom.liveQueueList.innerHTML = state.liveQueue.map((t, idx) => {
       let divider = '';
       if (t.section === 'ENCORE' && !encoreDividerShown) {
@@ -4541,7 +5438,11 @@
       const dot = t.team === 'A' ? '<span class="team-pill-sm a"></span>' : t.team === 'B' ? '<span class="team-pill-sm b"></span>' : '';
       const encTag = t.section === 'ENCORE' ? '<span class="badge-encore">EN</span>' : '';
       let ytOnlyTag = '';
-      if (t.source === 'yt_favorites') {
+      if (t.source === 'local_file') {
+        ytOnlyTag = t.previewUrl
+          ? '<span class="badge-local">ローカル</span>'
+          : '<span class="badge-local missing">要再選択</span>';
+      } else if (t.source === 'yt_favorites') {
         if (t.previewUrl) ytOnlyTag = '<span class="badge-yt-matched">試聴OK</span>';
         else if (t.itunesMatchState === 'none') ytOnlyTag = '<span class="badge-yt-direct">試聴未対応・YT直接</span>';
         else ytOnlyTag = '<span class="badge-yt-direct">YT直接</span>';
@@ -4549,26 +5450,37 @@
         ytOnlyTag = '<span class="badge-yt-only">YTフル再生</span>';
       }
       const links = buildExternalLinks(t);
+      const yearLabel = t.year ? `${t.year}年` : 'ローカル';
+      const durationLabel = t.source === 'local_file' && t.durationMs ? ` ・ ${formatTime(t.durationMs / 1000)}` : '';
+      const externalLinksHtml = t.source === 'local_file'
+        ? ''
+        : `<a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube Musicで直接再生' : 'YouTube Musicで検索'}">🎵</a>
+              <a class="row-icon-btn" href="${links.youtube}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube動画を開く' : 'YouTubeで検索'}">▶︎</a>`;
       return `
         ${divider}
-        <div class="track-row ${active}" data-qidx="${idx}">
-          <span class="track-row-idx">${idx + 1}</span>
-          <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
-          <div class="track-row-meta">
-            <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}${encTag}${ytOnlyTag}<span>${escapeHtml(t.artistName)} ・ ${t.year}年</span></div>
+        <div class="queue-item ${active}">
+          <div class="track-row ${active}" data-qidx="${idx}">
+            <span class="track-row-idx">${idx + 1}</span>
+            <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
+            <div class="track-row-meta">
+              <div class="track-row-title">${escapeHtml(t.trackName)}</div>
+              <div class="track-row-sub">${dot}${encTag}${ytOnlyTag}<span>${escapeHtml(t.artistName)} ・ ${yearLabel}${durationLabel}</span></div>
+            </div>
+            <div class="track-row-btns">
+              <button type="button" class="row-icon-btn play" data-qplay="${idx}" title="ライブ再生">▶</button>
+              ${externalLinksHtml}
+            </div>
           </div>
-          <div class="track-row-btns">
-            <button type="button" class="row-icon-btn play" data-qplay="${idx}" title="ライブ再生">▶</button>
-            <a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube Musicで直接再生' : 'YouTube Musicで検索'}">🎵</a>
-            <a class="row-icon-btn" href="${links.youtube}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube動画を開く' : 'YouTubeで検索'}">▶︎</a>
+          <div class="queue-item-actions">
+            <button type="button" class="queue-action-btn" data-qmove="-1" data-qidx2="${idx}" ${idx === 0 ? 'disabled' : ''} aria-label="1つ上へ移動">↑ 上へ</button>
+            <button type="button" class="queue-action-btn" data-qmove="1" data-qidx2="${idx}" ${idx === total - 1 ? 'disabled' : ''} aria-label="1つ下へ移動">↓ 下へ</button>
+            <button type="button" class="queue-action-btn danger" data-qdel="${idx}" aria-label="セトリから削除">✕ 削除</button>
           </div>
         </div>
       `;
     }).join('');
     audioEngine.publishDebugState();
   }
-
   function loadTickets() {
     try {
       const saved = JSON.parse(localStorage.getItem('sonic_galaxy_tickets_v1') || '[]');
@@ -4595,6 +5507,8 @@
       tracks: tracks.map((t) => ({
         id: t.id,
         source: t.source || null,
+        localAudioId: t.localAudioId || null,
+        fileName: t.fileName || null,
         videoId: t.videoId || null,
         playlistId: t.playlistId || null,
         itunesMatchState: t.itunesMatchState || null,
@@ -4604,7 +5518,7 @@
         collectionName: t.collectionName,
         genre: t.genre,
         year: t.year,
-        previewUrl: t.previewUrl,
+        previewUrl: t.source === 'local_file' ? '' : t.previewUrl,
         artwork: t.artwork,
         x: t.x,
         y: t.y,
@@ -7021,7 +7935,7 @@
   dom.stagePlayBtn.addEventListener('click', () => {
     if (!state.currentTrack && state.liveQueue.length) {
       playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
-    } else if (state.currentTrack && !state.currentTrack.previewUrl && state.currentTrack.source === 'yt_favorites') {
+    } else if (state.currentTrack && !state.currentTrack.previewUrl && (state.currentTrack.source === 'yt_favorites' || state.currentTrack.source === 'local_file')) {
       playTrack(state.currentTrack, { fromQueue: true, autoAdvanceOnMissing: false });
     } else {
       audioEngine.togglePlay();
@@ -7039,6 +7953,17 @@
 
   dom.liveQueueList.addEventListener('click', (e) => {
     if (e.target.closest('a')) return;
+    const moveBtn = e.target.closest('[data-qmove]');
+    if (moveBtn) {
+      const mIdx = parseInt(moveBtn.dataset.qidx2, 10);
+      moveQueueItem(mIdx, parseInt(moveBtn.dataset.qmove, 10));
+      return;
+    }
+    const delBtn = e.target.closest('[data-qdel]');
+    if (delBtn) {
+      removeQueueItem(parseInt(delBtn.dataset.qdel, 10));
+      return;
+    }
     const row = e.target.closest('[data-qidx]');
     if (!row) return;
     const idx = parseInt(row.dataset.qidx, 10);
@@ -7076,20 +8001,22 @@
     if (liveBtn) {
       const tk = state.tickets.find((x) => x.id === liveBtn.dataset.tkLive);
       if (!tk) return;
-      state.liveQueue = [...tk.tracks];
+      const restoredTracks = rehydrateLocalTracks(tk.tracks);
+      state.liveQueue = [...restoredTracks];
       state.liveQueueTitle = tk.title;
       state.liveQueueIndex = 0;
       renderLiveQueue();
       switchTab('live');
-      playTrack(tk.tracks[0], { fromQueue: true });
+      playTrack(state.liveQueue[0], { fromQueue: true });
       return;
     }
 
     if (mapBtn) {
       const tk = state.tickets.find((x) => x.id === mapBtn.dataset.tkMap);
       if (!tk) return;
-      setGalaxyTracks([...tk.tracks], `🎫 チケット復元: ${tk.title}`, { keepConstellation: true });
-      state.constellation = [...tk.tracks];
+      const restoredTracks = rehydrateLocalTracks(tk.tracks);
+      setGalaxyTracks([...restoredTracks], `🎫 チケット復元: ${tk.title}`, { keepConstellation: true });
+      state.constellation = [...restoredTracks];
       state.mode = 'draw';
       dom.modeDrawBtn.classList.add('active');
       dom.modeTraceBtn.classList.remove('active');
@@ -7127,5 +8054,70 @@
   loadTickets();
   loadTicketStubs();
   ensureRenderLoop();
+  // Local Audio Library bindings (device files → IndexedDB → full-length playback)
+  if (dom.localImportFilesBtn && dom.localFileInput) {
+    dom.localImportFilesBtn.addEventListener('click', () => {
+      state.pendingLocalReselectId = null;
+      dom.localFileInput.value = '';
+      dom.localFileInput.click();
+    });
+  }
+  if (dom.localImportFolderBtn && dom.localFolderInput) {
+    dom.localImportFolderBtn.addEventListener('click', () => {
+      state.pendingLocalReselectId = null;
+      dom.localFolderInput.value = '';
+      dom.localFolderInput.click();
+    });
+  }
+  if (dom.localFileInput) {
+    dom.localFileInput.addEventListener('change', () => handleLocalFileInputChange(dom.localFileInput));
+  }
+  if (dom.localFolderInput) {
+    dom.localFolderInput.addEventListener('change', () => handleLocalFileInputChange(dom.localFolderInput));
+  }
+  if (dom.localLibraryList) {
+    dom.localLibraryList.addEventListener('click', (e) => {
+      const playBtn = e.target.closest('[data-local-play]');
+      const addBtn = e.target.closest('[data-local-add]');
+      const delBtn = e.target.closest('[data-local-del]');
+      if (delBtn) {
+        deleteLocalTrack(delBtn.dataset.localDel);
+        return;
+      }
+      if (addBtn) {
+        const t = state.localLibrary.find((x) => x.id === addBtn.dataset.localAdd);
+        if (t) addLocalTracksToQueue([t]);
+        return;
+      }
+      const row = e.target.closest('[data-local-id]');
+      const id = playBtn ? playBtn.dataset.localPlay : (row ? row.dataset.localId : '');
+      if (!id) return;
+      const t = state.localLibrary.find((x) => x.id === id);
+      if (!t) return;
+      if (!t.previewUrl) {
+        requestLocalReselect(t.id);
+        return;
+      }
+      if (!state.liveQueue.some((x) => x.id === t.id)) {
+        addLocalTracksToQueue([t], { replace: state.liveQueue.length === 0 });
+      }
+      const qIdx = state.liveQueue.findIndex((x) => x.id === t.id);
+      if (qIdx >= 0) state.liveQueueIndex = qIdx;
+      playTrack(t, { fromQueue: true });
+    });
+  }
+  if (dom.localAddAllToQueueBtn) dom.localAddAllToQueueBtn.addEventListener('click', () => addLocalTracksToQueue(state.localLibrary));
+  if (dom.localPlayAllBtn) dom.localPlayAllBtn.addEventListener('click', playLocalLibraryFromStart);
+  if (dom.localConstellationBtn) dom.localConstellationBtn.addEventListener('click', startLocalConstellationMedley);
+  if (dom.localGalaxyBtn) dom.localGalaxyBtn.addEventListener('click', showLocalLibraryOnGalaxy);
+  if (dom.localClearLibraryBtn) {
+    dom.localClearLibraryBtn.addEventListener('click', () => {
+      if (!state.localLibrary.length) return;
+      if (window.confirm('ローカルライブラリの全曲を削除しますか？（端末の元ファイルは消えません）')) clearLocalLibrary();
+    });
+  }
+  bindSeekBar(dom.stageProgressBar);
+  bindSeekBar(dom.miniProgressBar);
+  initLocalLibrary();
   loadUniverse('allstar');
 })();
