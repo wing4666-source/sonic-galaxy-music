@@ -1071,6 +1071,12 @@
   // -----------------------------
   async function playTrack(track, options = {}) {
     if (!track) return;
+    if (!track.previewUrl) {
+      state.selectedTrack = track;
+      updateSpotlight(track);
+      showToast('この曲はアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
+      return;
+    }
     const { fromMedley = false, fromQueue = false } = options;
     if (!fromMedley) {
       state.isMedleyPlaying = false;
@@ -1104,26 +1110,28 @@
 
   function playNextInQueue() {
     if (!state.liveQueue.length) return;
-    for (let step = 1; step <= state.liveQueue.length; step++) {
+    for (let step = 1; step < state.liveQueue.length; step++) {
       const nextIdx = (state.liveQueueIndex + step) % state.liveQueue.length;
-      if (state.liveQueue[nextIdx].previewUrl || step === state.liveQueue.length) {
+      if (state.liveQueue[nextIdx].previewUrl) {
         state.liveQueueIndex = nextIdx;
         playTrack(state.liveQueue[nextIdx], { fromQueue: true });
         return;
       }
     }
+    showToast('次の曲にアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
   }
 
   function playPrevInQueue() {
     if (!state.liveQueue.length) return;
-    for (let step = 1; step <= state.liveQueue.length; step++) {
+    for (let step = 1; step < state.liveQueue.length; step++) {
       const prevIdx = (state.liveQueueIndex - step + state.liveQueue.length) % state.liveQueue.length;
-      if (state.liveQueue[prevIdx].previewUrl || step === state.liveQueue.length) {
+      if (state.liveQueue[prevIdx].previewUrl) {
         state.liveQueueIndex = prevIdx;
         playTrack(state.liveQueue[prevIdx], { fromQueue: true });
         return;
       }
     }
+    showToast('前の曲にアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
   }
 
   function startConstellationMedley() {
@@ -1621,7 +1629,7 @@
     if (!A.length || !B.length) return;
 
     const byHype = (arr) => [...arr].sort((x, y) => x.y - y.y);
-    const byEmo = (arr) => [...arr].sort((x, y) => (y.y - x.x) - (x.y - y.x));
+    const byEmo = (arr) => [...arr].sort((x, y) => y.y - x.y);
 
     const hypeA = byHype(A);
     const hypeB = byHype(B);
@@ -1789,18 +1797,22 @@
         .filter((t) => t && t.previewUrl);
       if (!normalized.length) return null;
 
-      const normTitle = songTitle.toLowerCase().replace(/\s+/g, '');
-      const normArtist = artistQ.toLowerCase().replace(/\s+/g, '');
+      const normTitle = songTitle.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
+      const normArtist = artistQ.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
 
       let best = normalized[0];
       let bestScore = -1;
       for (const t of normalized) {
         const tn = t.trackName.toLowerCase().replace(/\s+/g, '');
-        const an = t.artistName.toLowerCase().replace(/\s+/g, '');
+        const an = t.artistName.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
+        // Never accept a title-only hit for an artist-specific setlist: broad
+        // iTunes fallback searches otherwise silently import another artist's song.
+        if (normArtist && !(an === normArtist || an.includes(normArtist) || normArtist.includes(an))) continue;
         let score = 0;
         if (tn === normTitle) score += 6;
         else if (tn.includes(normTitle) || normTitle.includes(tn)) score += 3;
-        if (normArtist && (an.includes(normArtist) || normArtist.includes(an))) score += 4;
+        if (normArtist) score += 4;
+        if (score < 3) continue;
         if (score > bestScore) {
           bestScore = score;
           best = t;
