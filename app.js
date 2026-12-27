@@ -126,47 +126,104 @@
     'Taylor Swift', 'Billie Eilish', 'Bruno Mars', 'Coldplay', 'BTS', 'NewJeans'
   ];
 
+  const ACOUSTIC_PRINCIPLE_SOURCES = [
+    {
+      label: 'RT60原理 (Larson Davis)',
+      url: 'https://www.larsondavis.com/learn/building-acoustics/Reverberation-Time-in-Room-Acoustics'
+    },
+    {
+      label: '鏡像音源モデル (Wayverb)',
+      url: 'https://reuk.github.io/wayverb/image_source.html'
+    }
+  ];
+
   const VENUES = {
     tokyo_dome: {
       name: '🏟️ 東京ドーム',
       shortName: '東京ドーム',
-      desc: '膜屋根ドームの広がりある2.8秒残響・深く巡る重低音・45msプリディレイ・柔らかな高域減衰',
+      isRealVenue: true,
+      desc: '二重空気膜屋根・公称容積約124万m³の大空間。1991年論文の満員時計算推計（500Hz約3秒）を参照した3帯域・鏡像反射モデル（仮定値を含む）',
+      evidenceFacts: '公式容積約1,240,000m³（純音響容積との区別は未公表）。最高部は地上56.190m／グラウンド面61.690m（均一天井高ではない）。屋根はフッ素樹脂被覆ガラス繊維の二重空気膜（内幕0.35mm・外膜0.8mm）、壁面・リングビームに吸音処理。日建設計1991年論文：500Hz空席時実測5.6秒、空席実測からの56,000人収容時計算推計約3秒（満員実測ではない）。',
+      modelNote: '現在の改修後実測・低/高帯域の満員RT60・舞台→各席実測距離・精密断面は未公表。アプリ内では仮定の代理ジオメトリ（幅170×奥行170×平均高46m相当）とモデルRT60（低3.7s／中3.0s／高1.9s）を使用。',
+      sources: [
+        { label: '東京ドーム公式 (構造)', url: 'https://www.tokyo-dome.co.jp/dome/about?lang=en' },
+        { label: '東京ドーム公式 (高さ)', url: 'https://www.tokyo-dome.co.jp/business/event-space/dome' },
+        { label: '日建設計 1991論文 (PDF)', url: 'https://www.jstage.jst.go.jp/article/souonseigyo1977/15/3/15_3_142/_pdf' },
+        { label: '日建連 建築資料 (PDF)', url: 'https://www.nikkenren.com/kenchiku/pdf/430/0430.pdf' }
+      ],
       irProfile: 'tokyo_dome',
-      reverbSec: 2.8,
-      reverbDecay: 2.35,
-      preDelaySec: 0.045,
-      wet: 0.48,
-      dry: 0.84,
-      wetLpFreq: 5400,
-      subGain: 5.2,
-      bodyGain: 1.4,
-      vocalGain: -0.6,
-      highGain: -1.4,
-      airFreq: 12600,
-      slapSec: 0.115,
-      slapGain: 0.05,
+      rt60Model: { low: 3.7, mid: 3.0, high: 1.9 },
+      proxyGeometry: {
+        width: 170,
+        depth: 170,
+        height: 46,
+        source: [0, 22, 6],
+        seats: {
+          front: [0, 44, 1.5],
+          center: [0, 82, 2.0],
+          back: [0, 134, 18.0]
+        },
+        wallRefl: 0.56,
+        ceilRefl: 0.44,
+        rearRefl: 0.50,
+        floorRefl: 0.34,
+        earlyGain: 0.46,
+        lateBalance: [1.18, 1.0, 0.64]
+      },
+      wet: 0.46,
+      dry: 0.85,
+      wetLpFreq: 5800,
+      subGain: 4.8,
+      bodyGain: 1.2,
+      vocalGain: -0.4,
+      highGain: -1.2,
+      airFreq: 13200,
+      slapSec: 0.12,
+      slapGain: 0.04,
       warmDrive: 0.14,
-      warmMix: 0.15,
+      warmMix: 0.14,
       ambience: 'dome'
     },
     vantelin_dome: {
       name: '🏟️ バンテリンドーム ナゴヤ',
       shortName: 'バンテリンドーム',
-      desc: '硬質な屋根・構造による長く明るい3.4秒ドーム残響・存在感ある高域反射テール',
+      isRealVenue: true,
+      desc: '公式アリーナ容積170万m³・天井最高64.3mの単層ラチス屋根ドーム。公開RT60未確認のため建築規模に基づく3帯域・鏡像モデル（仮定値）',
+      evidenceFacts: '公式アリーナ容積1,700,000m³（フィールド＋スタンド）、天井最高64.3m（外部地上高66.9m）、屋根外径230m・ラチス径183.6m・内側径約190m。鋼管の単層ラチス屋根（中央は二重ガラス）、天井・壁に吸音材、スタンド手すり壁に傾斜を設置。',
+      modelNote: '公開一次資料で条件付き実測RT60・材種別吸音率・舞台→各席距離は未確認。アプリ内では大容積（170万m³）と吸音処理を踏まえた仮定代理ジオメトリ（幅190×奥行190×平均高48m相当）とモデルRT60（低3.9s／中3.2s／高2.1s）を使用。',
+      sources: [
+        { label: 'バンテリンドーム公式 (概要)', url: 'https://www.nagoya-dome.co.jp/aboutus/gaiyo.php' },
+        { label: 'バンテリンドーム公式 (屋根構造)', url: 'https://www.nagoya-dome.co.jp/aboutus/zatsugaku/page2.php' }
+      ],
       irProfile: 'vantelin_dome',
-      reverbSec: 3.45,
-      reverbDecay: 2.05,
-      preDelaySec: 0.052,
-      wet: 0.56,
-      dry: 0.80,
-      wetLpFreq: 9600,
+      rt60Model: { low: 3.9, mid: 3.2, high: 2.1 },
+      proxyGeometry: {
+        width: 190,
+        depth: 190,
+        height: 48,
+        source: [0, 24, 6],
+        seats: {
+          front: [0, 48, 1.5],
+          center: [0, 92, 2.0],
+          back: [0, 148, 20.0]
+        },
+        wallRefl: 0.54,
+        ceilRefl: 0.52,
+        rearRefl: 0.48,
+        floorRefl: 0.34,
+        earlyGain: 0.48,
+        lateBalance: [1.14, 1.0, 0.78]
+      },
+      wet: 0.50,
+      dry: 0.82,
+      wetLpFreq: 7600,
       subGain: 4.4,
-      bodyGain: 0.6,
-      vocalGain: 0.8,
-      highGain: 2.4,
-      airFreq: 16200,
-      slapSec: 0.138,
-      slapGain: 0.10,
+      bodyGain: 0.7,
+      vocalGain: 0.4,
+      highGain: 1.2,
+      airFreq: 14800,
+      slapSec: 0.14,
+      slapGain: 0.06,
       warmDrive: 0.10,
       warmMix: 0.10,
       ambience: 'dome'
@@ -174,20 +231,43 @@
     ariake_arena: {
       name: '🎤 有明アリーナ',
       shortName: '有明アリーナ',
-      desc: '現代的な吸音バランスの1.3秒クリーン残響・濁りのない透明感あふれるボーカル',
+      isRealVenue: true,
+      desc: 'メインアリーナ床約76×54m・高さ約23m。木材＋グラスウール吸音・ALC遮音天井の建築仕様に基づくアリーナ仮定モデル',
+      evidenceFacts: '公式施設案内：メインアリーナ床面積約4,100m²（長辺約76m×短辺約54m）、高さ約23m。整形床面・四方観客席で、屋根トラス下部・壁面に木材を採用。屋根はALC＋吸音グラスウール＋複数層金属屋根・遮音天井。',
+      modelNote: '竣工建物の満席/空席RT60・純室内容積・舞台→客席距離は未確認（独立した学生設計シミュレーションのT30 2.15–2.24秒は実在建物の値として採用していません）。アプリ内では代理ジオメトリ（幅76×奥行92×平均高23m相当）とモデルRT60（低1.75s／中1.45s／高1.05s）を仮定。',
+      sources: [
+        { label: '有明アリーナ利用案内 (PDF)', url: 'https://reserve.ariake-arena.tokyo/%E5%88%A9%E7%94%A8%E6%A1%88%E5%86%85%E3%81%AB%E3%81%A4%E3%81%84%E3%81%A6.pdf' },
+        { label: '久米設計 プロジェクト', url: 'https://www.kumesekkei.co.jp/project/0127.html' },
+        { label: '東京都 建築論文 (PDF)', url: 'https://www.zaimu.metro.tokyo.lg.jp/documents/d/zaimu/R3_ronbun09' }
+      ],
       irProfile: 'ariake_arena',
-      reverbSec: 1.32,
-      reverbDecay: 2.65,
-      preDelaySec: 0.024,
-      wet: 0.28,
+      rt60Model: { low: 1.75, mid: 1.45, high: 1.05 },
+      proxyGeometry: {
+        width: 76,
+        depth: 92,
+        height: 23,
+        source: [0, 12, 4.5],
+        seats: {
+          front: [0, 24, 1.5],
+          center: [0, 46, 2.0],
+          back: [0, 74, 11.0]
+        },
+        wallRefl: 0.44,
+        ceilRefl: 0.38,
+        rearRefl: 0.40,
+        floorRefl: 0.30,
+        earlyGain: 0.40,
+        lateBalance: [1.02, 1.0, 0.76]
+      },
+      wet: 0.29,
       dry: 0.94,
-      wetLpFreq: 7600,
+      wetLpFreq: 7800,
       subGain: 2.8,
-      bodyGain: -0.8,
-      vocalGain: 2.4,
-      highGain: 1.8,
-      airFreq: 17500,
-      slapSec: 0.058,
+      bodyGain: -0.7,
+      vocalGain: 2.2,
+      highGain: 1.6,
+      airFreq: 17200,
+      slapSec: 0.055,
       slapGain: 0.02,
       warmDrive: 0.12,
       warmMix: 0.12,
@@ -196,43 +276,89 @@
     k_arena: {
       name: '💎 Kアリーナ横浜',
       shortName: 'Kアリーナ横浜',
-      desc: '音楽専用ホールの圧倒的ダイレクト感・0.9秒上質響き・超高解像ボーカル＆タイト低音',
+      isRealVenue: true,
+      desc: '20,033席エンドステージ扇形・天井トラス内吸音パネル＋200超ディレイPA構成を踏まえた音楽専用アリーナ仮定モデル',
+      evidenceFacts: '公式：地上9階・建物高さ約45m（室内天井高ではない）・20,033席。建築家資料：全席がステージを向くエンドステージ型扇形、天井トラス内に吸音パネル。音響施工資料：照明グリッド高さ25m（天井高ではない）、常設PAは200台超のスピーカーと複数ディレイリング。',
+      modelNote: '満席実測RT60・純室内容積・内側天井高・舞台→客席実測距離は未確認。アプリ内では音楽専用PA＋吸音構成を想定した仮定代理ジオメトリ（幅84×奥行82×高28m相当）とタイトなモデルRT60（低1.25s／中1.05s／高0.82s）を使用。',
+      sources: [
+        { label: 'Kアリーナ公式 (フロア)', url: 'https://k-arena.com/floor/' },
+        { label: '梓設計 実績', url: 'https://www.azusasekkei.co.jp/work/view/683' },
+        { label: 'ヤマハサウンドシステム', url: 'https://www.yamaha-ss.co.jp/halls-in-japan/kanagawa-k-arena.html' },
+        { label: 'L-Acoustics 導入資料', url: 'https://www.l-acoustics.com/press-releases/yokohamas-brand-new-k-arena-receives-l-acoustics-k-series-treatment/' }
+      ],
       irProfile: 'k_arena',
-      reverbSec: 0.92,
-      reverbDecay: 2.95,
-      preDelaySec: 0.016,
+      rt60Model: { low: 1.25, mid: 1.05, high: 0.82 },
+      proxyGeometry: {
+        width: 84,
+        depth: 82,
+        height: 28,
+        source: [0, 10, 5.0],
+        seats: {
+          front: [0, 20, 1.5],
+          center: [0, 42, 4.0],
+          back: [0, 68, 15.0]
+        },
+        wallRefl: 0.36,
+        ceilRefl: 0.30,
+        rearRefl: 0.32,
+        floorRefl: 0.28,
+        earlyGain: 0.34,
+        lateBalance: [0.96, 1.0, 0.88]
+      },
       wet: 0.21,
       dry: 0.98,
-      wetLpFreq: 10500,
-      subGain: 4.2,
-      bodyGain: -1.4,
-      vocalGain: 3.2,
-      highGain: 3.0,
-      airFreq: 19200,
-      slapSec: 0.040,
-      slapGain: 0.015,
-      warmDrive: 0.16,
-      warmMix: 0.14,
+      wetLpFreq: 10200,
+      subGain: 4.0,
+      bodyGain: -1.2,
+      vocalGain: 3.0,
+      highGain: 2.6,
+      airFreq: 19000,
+      slapSec: 0.038,
+      slapGain: 0.012,
+      warmDrive: 0.14,
+      warmMix: 0.12,
       ambience: 'k_arena'
     },
     budokan: {
       name: '🏯 日本武道館',
       shortName: '日本武道館',
-      desc: '八角形・至近ステージの1.5秒共鳴・豊かで温かな中域プレゼンス＆観客の一体感',
+      isRealVenue: true,
+      desc: '八角形構造・2020年改修で天井形状維持とヒノキ壁を復活。1970年創建時空席記録と改修吸音を踏まえたコンパクト仮定モデル',
+      evidenceFacts: '設計者資料：八角形平面（視線が40m以内で均等になる構成※音楽舞台→客席の実測距離ではない）。2020年改修でも天井形状を維持しヒノキ壁イメージを復活。2025年学術論文が1970年原典を引用：創建時・1階・空席時で125Hz 3.98秒／4kHz 2.33秒、1977–79年の音響改良後に全帯域で低下。',
+      modelNote: '純室内容積・客席天井高（建物最高高42mは天井高ではない）・現在の満席RT60・舞台→各席実測距離は未確認。アプリ内では改修後の吸音と八角形近接感を想定した仮定代理ジオメトリ（幅68×奥行68×平均高24m相当）とモデルRT60（低2.15s／中1.65s／高1.15s）を使用。',
+      sources: [
+        { label: '山田守建築事務所 (2020改修)', url: 'https://www.yamada-mamoru.co.jp/projects/%E6%97%A5%E6%9C%AC%E6%AD%A6%E9%81%93%E9%A4%A8%E6%9C%AC%E9%A4%A8%E6%94%B9%E4%BF%AE/' },
+        { label: '立教大学紀要 2025 (PDF)', url: 'https://rikkyo.repo.nii.ac.jp/record/2001908/files/AA12328221_18_10.pdf' }
+      ],
       irProfile: 'budokan',
-      reverbSec: 1.52,
-      reverbDecay: 2.45,
-      preDelaySec: 0.020,
-      wet: 0.34,
+      rt60Model: { low: 2.15, mid: 1.65, high: 1.15 },
+      proxyGeometry: {
+        width: 68,
+        depth: 68,
+        height: 24,
+        source: [0, 12, 3.5],
+        seats: {
+          front: [0, 22, 1.5],
+          center: [0, 36, 3.0],
+          back: [0, 56, 12.0]
+        },
+        wallRefl: 0.56,
+        ceilRefl: 0.48,
+        rearRefl: 0.52,
+        floorRefl: 0.34,
+        earlyGain: 0.50,
+        lateBalance: [1.14, 1.05, 0.72]
+      },
+      wet: 0.33,
       dry: 0.92,
       wetLpFreq: 6400,
       subGain: 3.4,
-      bodyGain: 2.4,
-      vocalGain: 2.6,
+      bodyGain: 2.2,
+      vocalGain: 2.4,
       highGain: 0.6,
       airFreq: 14800,
-      slapSec: 0.048,
-      slapGain: 0.06,
+      slapSec: 0.046,
+      slapGain: 0.05,
       warmDrive: 0.24,
       warmMix: 0.22,
       ambience: 'budokan'
@@ -240,11 +366,30 @@
     livehouse: {
       name: '🎸 ライブハウス',
       shortName: 'ライブハウス',
-      desc: '至近距離のタイトなキック音圧・アナログPAサチュレーション・0.7秒濃いルーム反射',
+      isRealVenue: false,
+      desc: '【仮想サウンドデザイン】至近距離のタイトなキック音圧・アナログPAサチュレーション・濃い小空間ルーム反射',
+      evidenceFacts: '実在の特定会場ではなく、中規模ライブハウスをイメージした創作サウンドデザインです。',
+      modelNote: '仮想代理ジオメトリ（幅16×奥行24×高6m）とモデルRT60（低0.88s／中0.70s／高0.48s）による音響演出。',
+      sources: [],
       irProfile: 'livehouse',
-      reverbSec: 0.70,
-      reverbDecay: 3.1,
-      preDelaySec: 0.010,
+      rt60Model: { low: 0.88, mid: 0.70, high: 0.48 },
+      proxyGeometry: {
+        width: 16,
+        depth: 24,
+        height: 6,
+        source: [0, 3, 2.0],
+        seats: {
+          front: [0, 6, 1.6],
+          center: [0, 12, 1.6],
+          back: [0, 20, 1.8]
+        },
+        wallRefl: 0.58,
+        ceilRefl: 0.48,
+        rearRefl: 0.52,
+        floorRefl: 0.36,
+        earlyGain: 0.56,
+        lateBalance: [1.10, 1.0, 0.70]
+      },
       wet: 0.24,
       dry: 0.98,
       wetLpFreq: 6000,
@@ -262,11 +407,30 @@
     fes: {
       name: '🎪 野外フェス',
       shortName: '野外フェス',
-      desc: '開放的な野外PA重低音・抜けの良いエアリー高域・野外特有のスラップバックエコー',
+      isRealVenue: false,
+      desc: '【仮想サウンドデザイン】開放的な野外PA重低音・抜けの良いエアリー高域・遠方構造物からのスラップバックエコー',
+      evidenceFacts: '実在の特定会場ではなく、屋外フェス会場をイメージした創作サウンドデザインです。',
+      modelNote: '屋外開放を想定した仮想反射（遠方反射＋低密度モデルRT60：低1.25s／中1.05s／高0.70s）とスラップバックエコー。',
+      sources: [],
       irProfile: 'fes',
-      reverbSec: 1.15,
-      reverbDecay: 3.3,
-      preDelaySec: 0.035,
+      rt60Model: { low: 1.25, mid: 1.05, high: 0.70 },
+      proxyGeometry: {
+        width: 140,
+        depth: 160,
+        height: 80,
+        source: [0, 14, 7.0],
+        seats: {
+          front: [0, 30, 1.6],
+          center: [0, 68, 1.6],
+          back: [0, 118, 2.5]
+        },
+        wallRefl: 0.18,
+        ceilRefl: 0.04,
+        rearRefl: 0.24,
+        floorRefl: 0.26,
+        earlyGain: 0.28,
+        lateBalance: [0.92, 0.85, 0.65]
+      },
       wet: 0.17,
       dry: 0.96,
       wetLpFreq: 9400,
@@ -284,11 +448,30 @@
     drive: {
       name: '🚗 深夜ドライブ',
       shortName: '深夜ドライブ',
-      desc: 'タイトな車内キャビン初期反射・深みある車載サブウーファー重低音・親密な温もり',
+      isRealVenue: false,
+      desc: '【仮想サウンドデザイン】タイトな車内キャビン初期反射・深みある車載サブウーファー重低音・親密な温もり',
+      evidenceFacts: '実在の特定会場ではなく、深夜の車内オーディオ空間をイメージした創作サウンドデザインです。',
+      modelNote: '仮想キャビン寸法（幅1.8×奥行3.0×高1.3m）と短いモデルRT60（低0.42s／中0.32s／高0.22s）による音響演出。',
+      sources: [],
       irProfile: 'drive',
-      reverbSec: 0.34,
-      reverbDecay: 4.0,
-      preDelaySec: 0.006,
+      rt60Model: { low: 0.42, mid: 0.32, high: 0.22 },
+      proxyGeometry: {
+        width: 1.8,
+        depth: 3.0,
+        height: 1.3,
+        source: [0, 0.4, 0.7],
+        seats: {
+          front: [-0.35, 1.2, 0.95],
+          center: [0.0, 1.5, 0.95],
+          back: [0.25, 2.2, 0.95]
+        },
+        wallRefl: 0.56,
+        ceilRefl: 0.42,
+        rearRefl: 0.50,
+        floorRefl: 0.30,
+        earlyGain: 0.62,
+        lateBalance: [1.15, 0.95, 0.55]
+      },
       wet: 0.19,
       dry: 0.96,
       wetLpFreq: 4800,
@@ -309,17 +492,15 @@
     front: {
       label: '最前列',
       dryMult: 1.10,
-      wetMult: 0.56,
-      preDelayAdd: -0.014,
-      airMult: 1.15,
-      subAdd: 1.4,
-      vocalAdd: 1.2
+      wetMult: 0.58,
+      airMult: 1.12,
+      subAdd: 1.3,
+      vocalAdd: 1.1
     },
     center: {
       label: 'アリーナ中央',
       dryMult: 1.0,
       wetMult: 1.0,
-      preDelayAdd: 0,
       airMult: 1.0,
       subAdd: 0,
       vocalAdd: 0
@@ -327,11 +508,10 @@
     back: {
       label: 'スタンド後方',
       dryMult: 0.78,
-      wetMult: 1.48,
-      preDelayAdd: 0.024,
-      airMult: 0.72,
+      wetMult: 1.46,
+      airMult: 0.74,
       subAdd: -0.8,
-      vocalAdd: -1.3
+      vocalAdd: -1.2
     }
   };
 
@@ -495,6 +675,9 @@
     currentTrack: null,
     isPlaying: false,
     audioFallbackMode: false,
+    playSeq: 0,
+    ytFavoritesTracks: null,
+    ytItunesCache: {},
 
     // Saved Holographic Tickets
     tickets: [],
@@ -610,6 +793,7 @@
     stageYtMusicBtn: $('stageYtMusicBtn'),
     venuePresetGrid: $('venuePresetGrid'),
     venueAcousticDesc: $('venueAcousticDesc'),
+    venueAcousticSpecBox: $('venueAcousticSpecBox'),
     dspBypassToggleBtn: $('dspBypassToggleBtn'),
     dspBypassToggleLabel: $('dspBypassToggleLabel'),
     dspMasterSub: $('dspMasterSub'),
@@ -624,6 +808,7 @@
     liveQueueList: $('liveQueueList'),
     saveCurrentQueueBtn: $('saveCurrentQueueBtn'),
     liveSetlistPresets: $('liveSetlistPresets'),
+    shuffleFavoritesSetlistBtn: $('shuffleFavoritesSetlistBtn'),
     setlistArtistInput: $('setlistArtistInput'),
     autoGenSetlistBtn: $('autoGenSetlistBtn'),
     liveFansSearchLink: $('liveFansSearchLink'),
@@ -692,11 +877,300 @@
 
   function buildExternalLinks(track) {
     const q = encodeURIComponent(`${track.artistName} ${track.trackName}`);
+    if (track && track.videoId) {
+      const vid = encodeURIComponent(track.videoId);
+      const listParam = track.playlistId ? `&list=${encodeURIComponent(track.playlistId)}` : '';
+      const webYtm = `https://music.youtube.com/watch?v=${vid}${listParam}`;
+      const isAndroid = /Android/i.test(navigator.userAgent || '');
+      const androidIntent = `intent://music.youtube.com/watch?v=${vid}${listParam}#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url=${encodeURIComponent(webYtm)};end`;
+      return {
+        isDirect: true,
+        ytMusic: isAndroid ? androidIntent : webYtm,
+        ytMusicWeb: webYtm,
+        youtube: `https://www.youtube.com/watch?v=${vid}${listParam}`,
+        ytLive: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${track.artistName} ${track.trackName} LIVE`)}`
+      };
+    }
     return {
+      isDirect: false,
       ytMusic: `https://music.youtube.com/search?q=${q}`,
+      ytMusicWeb: `https://music.youtube.com/search?q=${q}`,
       youtube: `https://www.youtube.com/results?search_query=${q}`,
       ytLive: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${track.artistName} ${track.trackName} LIVE`)}`
     };
+  }
+
+  // -----------------------------
+  // Imported YouTube Music Favorites Playlist & Lazy iTunes Matching
+  // -----------------------------
+  const YT_ITUNES_CACHE_KEY = 'sonic_galaxy_yt_itunes_cache_v1';
+  const pendingYtMatchPromises = new Map();
+
+  function loadYtItunesCache() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(YT_ITUNES_CACHE_KEY) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveYtItunesCache() {
+    try {
+      localStorage.setItem(YT_ITUNES_CACHE_KEY, JSON.stringify(state.ytItunesCache));
+    } catch (_) {}
+  }
+
+  state.ytItunesCache = loadYtItunesCache();
+
+  function parseDurationToMs(durStr) {
+    if (!durStr) return 225000;
+    const parts = String(durStr).split(':').map((n) => parseInt(n, 10));
+    if (parts.some((n) => !isFinite(n))) return 225000;
+    if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+    if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+    return 225000;
+  }
+
+  function inferYearFromYtItem(item) {
+    const txt = `${item.t || ''} ${item.al || ''}`;
+    const m = txt.match(/\b(19[89]\d|20[0-2]\d)\b/);
+    if (m) {
+      const y = parseInt(m[1], 10);
+      if (y >= 1980 && y <= 2026) return y;
+    }
+    // Stable year bucket for era slider distribution until iTunes match refines it
+    return 2021 + Math.floor(hashStr(`yr:${item.v}`) * 6);
+  }
+
+  function getYtFavoritesTracks() {
+    if (state.ytFavoritesTracks) return state.ytFavoritesTracks;
+    const rawList = Array.isArray(window.SONIC_YT_FAVORITES) ? window.SONIC_YT_FAVORITES : [];
+    const meta = window.SONIC_YT_FAVORITES_META || {};
+    const playlistId = meta.playlistId || 'PLMFton6JKKIsIs-4am8x28Y1H3rShFBhg';
+
+    const tracks = rawList.map((item, idx) => {
+      const durMs = parseDurationToMs(item.d);
+      const cached = state.ytItunesCache[item.v];
+      const pseudoRaw = {
+        trackId: `ytf_${item.v}`,
+        trackName: item.t,
+        artistName: item.a || 'YouTube Music',
+        collectionName: item.al || 'YouTube Music お気に入り',
+        primaryGenreName: 'J-Pop',
+        trackTimeMillis: durMs
+      };
+      const mood = computeMoodCoords(pseudoRaw);
+      const year = (cached && cached.year) ? cached.year : inferYearFromYtItem(item);
+      return {
+        id: `ytf_${item.v}`,
+        source: 'yt_favorites',
+        videoId: item.v,
+        playlistId,
+        playlistOrder: idx,
+        artistId: (cached && cached.artistId) || null,
+        artistName: item.a || 'YouTube Music',
+        trackName: item.t,
+        collectionName: (cached && cached.collectionName) || item.al || 'YouTube Music お気に入り',
+        genre: (cached && cached.genre) || 'YT Music',
+        year,
+        previewUrl: (cached && cached.status === 'matched' && cached.previewUrl) ? cached.previewUrl : '',
+        itunesMatchState: cached ? cached.status : 'idle', // 'idle' | 'matching' | 'matched' | 'none'
+        artwork: `https://i.ytimg.com/vi/${item.v}/hqdefault.jpg`,
+        durationMs: durMs,
+        durationText: item.d || '',
+        x: mood.x,
+        y: mood.y,
+        moodLabel: mood.moodLabel,
+        moodKey: mood.moodKey,
+        color: mood.color,
+        baseColor: mood.color,
+        team: null,
+        twinkleOffset: hashStr(item.v) * Math.PI * 2,
+        size: 4.5 + hashStr(`s:${item.v}`) * 2.8
+      };
+    });
+
+    state.ytFavoritesTracks = tracks;
+    return tracks;
+  }
+
+  function isLikelyYtExclusivePerformance(title, artist) {
+    const combined = `${title || ''} ${artist || ''}`;
+    return /covered by|\(cover\)|【.*カバー|歌ってみた|in session|歌詞付|弾き語り|zepp tour|live at|pop yours|한글자막|k\.?\s*bonita|avex youth|꼬르륵/i.test(combined);
+  }
+
+  function cleanYtTitleForItunes(title) {
+    let s = String(title || '').trim();
+    // Extract Japanese quoted title if wrapped like 『...』 or 「...」
+    const quoted = s.match(/[『「]([^』」]{2,60})[』」]/);
+    if (quoted && quoted[1]) {
+      const inner = quoted[1].split('/')[0].trim();
+      if (inner.length >= 2) s = inner;
+    }
+    return s
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/【[^】]*】/g, ' ')
+      .replace(/[\(（][^\)）]*(official|music video|mv|lyric|lyrics|audio|live|short|ver\.?|re-recorded|from the first take|cover)[^\)）]*[\)）]/gi, ' ')
+      .replace(/[-–—]\s*(official\s*music\s*video|mv|lyrics?|オーケストラアレンジver\.?|acoustic\s*ver\.?)\s*$/i, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  async function lazyResolveYtTrackPreview(track) {
+    if (!track || track.source !== 'yt_favorites' || !track.videoId) {
+      return Boolean(track && track.previewUrl);
+    }
+    if (track.previewUrl) {
+      track.itunesMatchState = 'matched';
+      return true;
+    }
+    const vid = track.videoId;
+    const cached = state.ytItunesCache[vid];
+    if (cached) {
+      track.itunesMatchState = cached.status;
+      if (cached.status === 'matched' && cached.previewUrl) {
+        track.previewUrl = cached.previewUrl;
+        if (cached.year) track.year = cached.year;
+        if (cached.collectionName) track.collectionName = cached.collectionName;
+        if (cached.artistId) track.artistId = cached.artistId;
+        if (cached.genre) track.genre = cached.genre;
+        return true;
+      }
+      return false;
+    }
+
+    if (pendingYtMatchPromises.has(vid)) {
+      return pendingYtMatchPromises.get(vid);
+    }
+
+    const job = (async () => {
+      track.itunesMatchState = 'matching';
+      // Preserve YouTube-exclusive covers/live uploads honestly without matching someone else's studio recording
+      if (isLikelyYtExclusivePerformance(track.trackName, track.artistName)) {
+        state.ytItunesCache[vid] = { status: 'none', ts: Date.now() };
+        track.itunesMatchState = 'none';
+        saveYtItunesCache();
+        return false;
+      }
+
+      const cleanTitle = cleanYtTitleForItunes(track.trackName);
+      const cleanArtist = String(track.artistName || '')
+        .replace(/\s*-\s*Topic$/i, '')
+        .replace(/\s*Official(\s*Channel)?$/i, '')
+        .trim();
+
+      const norm = (str) => String(str || '')
+        .toLowerCase()
+        .replace(/[\s　「」『』()（）\[\]【】・'"’.,!！?？\-–—〜~]/g, '');
+
+      const nTitle = norm(cleanTitle);
+      const nArtist = norm(cleanArtist);
+
+      const pickMatch = (rawList) => {
+        const candidates = rawList.map((r) => normalizeTrack(r)).filter((t) => t && t.previewUrl);
+        let best = null;
+        let bestScore = -1;
+        for (const c of candidates) {
+          const ct = norm(c.trackName);
+          const ca = norm(c.artistName);
+          if (!ct || !ca) continue;
+          const artistOk = nArtist && (ca === nArtist || ca.includes(nArtist) || nArtist.includes(ca));
+          if (!artistOk) continue;
+          let score = 0;
+          if (ct === nTitle) score += 8;
+          else if (nTitle.length >= 2 && (ct.includes(nTitle) || nTitle.includes(ct))) score += 4;
+          if (score === 0) continue;
+          score += 5;
+          if (score > bestScore) {
+            bestScore = score;
+            best = c;
+          }
+        }
+        return best;
+      };
+
+      try {
+        const q1 = `${cleanArtist} ${cleanTitle}`.trim();
+        let hit = pickMatch(await fetchItunesSearch(q1, 8));
+        if (!hit && cleanTitle && cleanTitle !== track.trackName) {
+          hit = pickMatch(await fetchItunesSearch(`${cleanArtist} ${track.trackName}`, 8));
+        }
+        if (hit && hit.previewUrl) {
+          const entry = {
+            status: 'matched',
+            previewUrl: hit.previewUrl,
+            year: hit.year,
+            collectionName: hit.collectionName,
+            artistId: hit.artistId,
+            genre: hit.genre,
+            ts: Date.now()
+          };
+          state.ytItunesCache[vid] = entry;
+          saveYtItunesCache();
+          // Update canonical track object and any clones sharing this videoId
+          const applyTo = (t) => {
+            if (t && t.videoId === vid) {
+              t.previewUrl = hit.previewUrl;
+              t.itunesMatchState = 'matched';
+              if (hit.year) t.year = hit.year;
+              if (hit.collectionName) t.collectionName = hit.collectionName;
+              if (hit.artistId) t.artistId = hit.artistId;
+              if (hit.genre) t.genre = hit.genre;
+            }
+          };
+          applyTo(track);
+          (state.ytFavoritesTracks || []).forEach(applyTo);
+          state.tracks.forEach(applyTo);
+          state.liveQueue.forEach(applyTo);
+          state.constellation.forEach(applyTo);
+          return true;
+        }
+      } catch (_) {
+        // Transient network error or timeout: do NOT poison localStorage cache as 'none'
+        const resetIdle = (t) => {
+          if (t && t.videoId === vid && t.itunesMatchState === 'matching') t.itunesMatchState = 'idle';
+        };
+        resetIdle(track);
+        (state.ytFavoritesTracks || []).forEach(resetIdle);
+        state.tracks.forEach(resetIdle);
+        state.liveQueue.forEach(resetIdle);
+        state.constellation.forEach(resetIdle);
+        return false;
+      }
+
+      state.ytItunesCache[vid] = { status: 'none', ts: Date.now() };
+      saveYtItunesCache();
+      const markNone = (t) => {
+        if (t && t.videoId === vid) t.itunesMatchState = 'none';
+      };
+      markNone(track);
+      (state.ytFavoritesTracks || []).forEach(markNone);
+      state.tracks.forEach(markNone);
+      state.liveQueue.forEach(markNone);
+      state.constellation.forEach(markNone);
+      return false;
+    })().finally(() => {
+      pendingYtMatchPromises.delete(vid);
+    });
+
+    pendingYtMatchPromises.set(vid, job);
+    return job;
+  }
+
+  function prefetchUpcomingYtTracks(list, startIndex, count = 2) {
+    if (!Array.isArray(list) || !list.length) return;
+    let scheduled = 0;
+    for (let step = 1; step <= Math.min(list.length - 1, 6) && scheduled < count; step++) {
+      const idx = (startIndex + step) % list.length;
+      const t = list[idx];
+      if (t && t.source === 'yt_favorites' && !t.previewUrl && t.itunesMatchState === 'idle') {
+        scheduled += 1;
+        lazyResolveYtTrackPreview(t).then(() => {
+          if (state.activeTab === 'live') renderLiveQueue();
+        }).catch(() => {});
+      }
+    }
   }
 
   function escapeHtml(str) {
@@ -836,12 +1310,18 @@
     if (state.cache.has(cacheKey)) return state.cache.get(cacheKey);
 
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=JP&lang=ja_jp&media=music&entity=song&limit=${limit}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const results = Array.isArray(data.results) ? data.results : [];
-    state.cache.set(cacheKey, results);
-    return results;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 7500) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const results = Array.isArray(data.results) ? data.results : [];
+      state.cache.set(cacheKey, results);
+      return results;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function fetchArtistCatalog(artistId, limit = 160) {
@@ -849,14 +1329,20 @@
     if (state.cache.has(cacheKey)) return state.cache.get(cacheKey);
 
     const url = `https://itunes.apple.com/lookup?id=${encodeURIComponent(artistId)}&entity=song&country=JP&lang=ja_jp&limit=${limit}`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const results = (Array.isArray(data.results) ? data.results : []).filter(
-      (r) => r.wrapperType === 'track' && r.kind === 'song'
-    );
-    state.cache.set(cacheKey, results);
-    return results;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8500) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const results = (Array.isArray(data.results) ? data.results : []).filter(
+        (r) => r.wrapperType === 'track' && r.kind === 'song'
+      );
+      state.cache.set(cacheKey, results);
+      return results;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function fetchBestArtistSongs(query, team = null, maxSongs = 60) {
@@ -1114,6 +1600,12 @@
         this.makeupGain = this.ctx.createGain();
         this.makeupGain.gain.value = 1.06;
 
+        // Crossfade a truly direct path against the processed path for A/B.
+        this.processedOutputGain = this.ctx.createGain();
+        this.processedOutputGain.gain.value = state.dspBypass ? 0 : 1;
+        this.directOutputGain = this.ctx.createGain();
+        this.directOutputGain.gain.value = state.dspBypass ? 1 : 0;
+
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 256;
         this.analyser.smoothingTimeConstant = 0.76;
@@ -1154,7 +1646,10 @@
         // Mastering Output
         this.masterBus.connect(this.compressor);
         this.compressor.connect(this.makeupGain);
-        this.makeupGain.connect(this.analyser);
+        this.makeupGain.connect(this.processedOutputGain);
+        this.processedOutputGain.connect(this.analyser);
+        this.sourceNode.connect(this.directOutputGain);
+        this.directOutputGain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
 
         // Procedural Venue Ambience Chain
@@ -1224,96 +1719,183 @@
       } catch (_) {}
     }
 
-    createImpulseResponse(venueKey) {
+    computeImageSourceReflections(venueKey, seatKey) {
+      const SPEED_OF_SOUND = 343.0;
+      const preset = VENUES[venueKey] || VENUES.tokyo_dome;
+      const g = preset.proxyGeometry || VENUES.tokyo_dome.proxyGeometry;
+      const src = g.source;
+      const lis = (g.seats && g.seats[seatKey]) || g.seats.center;
+
+      const dx = lis[0] - src[0];
+      const dy = lis[1] - src[1];
+      const dz = lis[2] - src[2];
+      const dDirect = Math.max(0.5, Math.hypot(dx, dy, dz));
+
+      const halfW = g.width * 0.5;
+      const D = g.depth;
+      const H = g.height;
+      const [sx, sy, sz] = src;
+      const [lx, ly, lz] = lis;
+
+      // Simplified 1st-order + key 2nd-order image sources in proxy shoebox geometry
+      const images = [
+        { pos: [-2 * halfW - sx, sy, sz], refl: g.wallRefl, label: 'left_wall' },
+        { pos: [2 * halfW - sx, sy, sz], refl: g.wallRefl, label: 'right_wall' },
+        { pos: [sx, sy, 2 * H - sz], refl: g.ceilRefl, label: 'ceiling' },
+        { pos: [sx, 2 * D - sy, sz], refl: g.rearRefl, label: 'rear_wall' },
+        { pos: [sx, -sy, sz], refl: g.wallRefl * 0.85, label: 'stage_back' },
+        { pos: [sx, sy, -sz], refl: g.floorRefl, label: 'floor' },
+        // 2nd-order corner reflections for spatial envelopment
+        { pos: [-2 * halfW - sx, sy, 2 * H - sz], refl: g.wallRefl * g.ceilRefl, label: 'left_ceil' },
+        { pos: [2 * halfW - sx, sy, 2 * H - sz], refl: g.wallRefl * g.ceilRefl, label: 'right_ceil' },
+        { pos: [-2 * halfW - sx, 2 * D - sy, sz], refl: g.wallRefl * g.rearRefl, label: 'left_rear' },
+        { pos: [2 * halfW - sx, 2 * D - sy, sz], refl: g.wallRefl * g.rearRefl, label: 'right_rear' }
+      ];
+
+      const taps = [];
+      let minRelSec = Infinity;
+      let minStructRelSec = Infinity;
+      for (const img of images) {
+        const [ix, iy, iz] = img.pos;
+        const dRefl = Math.hypot(lx - ix, ly - iy, lz - iz);
+        const relSec = Math.max(0.002, (dRefl - dDirect) / SPEED_OF_SOUND);
+        if (relSec > 0.45 || img.refl <= 0.01) continue;
+        if (relSec < minRelSec) minRelSec = relSec;
+        if (img.label !== 'floor' && relSec < minStructRelSec) minStructRelSec = relSec;
+
+        const distRatio = clamp(dDirect / Math.max(dRefl, 0.5), 0.06, 1.0);
+        const amp = distRatio * img.refl * (g.earlyGain || 0.45);
+        // Azimuth relative to listener facing stage (-y direction): negative = left, positive = right
+        const az = Math.atan2(ix - lx, Math.abs(iy - ly) + 1.5);
+        const pan = clamp(Math.sin(az), -0.92, 0.92);
+        const gainL = amp * Math.sqrt(0.5 * (1 - pan));
+        const gainR = amp * Math.sqrt(0.5 * (1 + pan));
+        const itdSec = pan * 0.00062; // up to ~0.62ms interaural time difference
+        taps.push({ relSec, gainL, gainR, itdSec, label: img.label });
+      }
+
+      taps.sort((a, b) => a.relSec - b.relSec);
+      const safeMinRel = isFinite(minStructRelSec)
+        ? minStructRelSec
+        : (isFinite(minRelSec) ? minRelSec : 0.012);
+      return {
+        directDistM: dDirect,
+        minRelSec: safeMinRel,
+        firstEarlyMs: Math.round(safeMinRel * 1000),
+        taps
+      };
+    }
+
+    createImpulseResponse(venueKey, seatKey = state.seatPosition) {
       if (!this.ctx) return null;
-      if (this.irCache.has(venueKey)) return this.irCache.get(venueKey);
+      const cacheKey = `${venueKey}:${seatKey}`;
+      if (this.irCache.has(cacheKey)) return this.irCache.get(cacheKey);
 
       const preset = VENUES[venueKey] || VENUES.tokyo_dome;
+      const rt = preset.rt60Model || { low: 2.2, mid: 1.8, high: 1.2 };
+      const g = preset.proxyGeometry || VENUES.tokyo_dome.proxyGeometry;
+      const bal = g.lateBalance || [1.05, 1.0, 0.72];
+      const geom = this.computeImageSourceReflections(venueKey, seatKey);
+
       const rate = this.ctx.sampleRate;
-      const length = Math.max(1, Math.floor(rate * preset.reverbSec));
+      const maxRt = Math.max(rt.low, rt.mid, rt.high);
+      // Buffer length covers >60dB decay cleanly while staying mobile-memory friendly
+      const durSec = clamp(maxRt * 1.10, 0.35, 4.4);
+      const length = Math.max(64, Math.floor(rate * durSec));
       const impulse = this.ctx.createBuffer(2, length, rate);
 
-      // Venue-specific stereo early reflections + air-damped late diffusion tail
-      const earlyTapsByProfile = {
-        tokyo_dome: [
-          [0.018, 0.42, 0.30], [0.031, 0.28, 0.40], [0.049, 0.34, 0.25], [0.072, 0.22, 0.30]
-        ],
-        vantelin_dome: [
-          [0.020, 0.55, 0.38], [0.036, 0.40, 0.52], [0.058, 0.46, 0.36], [0.088, 0.34, 0.42], [0.115, 0.28, 0.24]
-        ],
-        ariake_arena: [
-          [0.012, 0.35, 0.28], [0.024, 0.24, 0.32], [0.041, 0.18, 0.20]
-        ],
-        k_arena: [
-          [0.009, 0.32, 0.26], [0.017, 0.24, 0.30], [0.029, 0.16, 0.18]
-        ],
-        budokan: [
-          [0.011, 0.48, 0.42], [0.021, 0.42, 0.46], [0.033, 0.34, 0.36], [0.047, 0.26, 0.28]
-        ],
-        livehouse: [
-          [0.006, 0.55, 0.44], [0.013, 0.44, 0.52], [0.022, 0.30, 0.34]
-        ],
-        fes: [
-          [0.028, 0.22, 0.18], [0.064, 0.16, 0.20]
-        ],
-        drive: [
-          [0.003, 0.62, 0.52], [0.007, 0.46, 0.54], [0.013, 0.30, 0.26]
-        ]
+      // True exponential RT60 decay constant: exp(-ln(1000) * t / RT60) -> -60 dB at t = RT60
+      const LN1000 = Math.log(1000);
+      const aLow = 1 - Math.exp((-2 * Math.PI * 280) / rate);
+      const aHigh = 1 - Math.exp((-2 * Math.PI * 2400) / rate);
+      const lateOnsetSec = clamp(geom.minRelSec * 0.85, 0.004, 0.055);
+      const lateFadeSec = clamp(0.018 + geom.minRelSec * 0.5, 0.015, 0.065);
+
+      // Deterministic per-venue/seat PRNG so A/B switching is repeatable and stable
+      let seed = Math.floor(hashStr(cacheKey) * 2147483647) || 1337;
+      const nextRand = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return (seed / 4294967295) * 2 - 1;
       };
 
-      const dampingByProfile = {
-        tokyo_dome: 0.32,
-        vantelin_dome: 0.10, // harder brighter reflective dome roof
-        ariake_arena: 0.26,
-        k_arena: 0.18,
-        budokan: 0.28,
-        livehouse: 0.30,
-        fes: 0.16,
-        drive: 0.42
-      };
-
-      const taps = earlyTapsByProfile[preset.irProfile] || earlyTapsByProfile.tokyo_dome;
-      const damp = dampingByProfile[preset.irProfile] ?? 0.25;
-
+      let sumSq = 0;
       for (let ch = 0; ch < 2; ch++) {
         const data = impulse.getChannelData(ch);
-        let lpState = 0;
-        // Deterministic-feeling decorrelated stereo late tail
+        let lpLow = 0;
+        let lpMid = 0;
+
+        // 3-band independent exponential RT60 late diffuse tail
         for (let i = 0; i < length; i++) {
-          const progress = i / length;
-          const env = Math.pow(1 - progress, preset.reverbDecay);
-          const rawNoise = Math.random() * 2 - 1;
-          // Time-varying one-pole lowpass damping (air absorbs highs over time)
-          const alpha = clamp(1 - damp * (0.35 + progress * 0.9), 0.08, 0.95);
-          lpState = lpState + alpha * (rawNoise - lpState);
-          // Gentle fade-in over first 8ms so early reflections stay crisp
-          const attack = Math.min(1, i / (rate * 0.008));
-          data[i] = lpState * env * attack * 0.58;
+          const tSec = i / rate;
+          const white = nextRand();
+          lpLow += aLow * (white - lpLow);
+          lpMid += aHigh * (white - lpMid);
+          const bandLow = lpLow;
+          const bandMid = lpMid - lpLow;
+          const bandHigh = white - lpMid;
+
+          const envLow = Math.exp((-LN1000 * tSec) / Math.max(0.12, rt.low));
+          const envMid = Math.exp((-LN1000 * tSec) / Math.max(0.12, rt.mid));
+          const envHigh = Math.exp((-LN1000 * tSec) / Math.max(0.10, rt.high));
+
+          const lateEnv = tSec < lateOnsetSec
+            ? 0
+            : Math.min(1, (tSec - lateOnsetSec) / lateFadeSec);
+
+          const v = (bandLow * envLow * bal[0] + bandMid * envMid * bal[1] + bandHigh * envHigh * bal[2]) * lateEnv * 0.42;
+          data[i] = Number.isFinite(v) ? v : 0;
         }
-        // Stamp distinct venue early reflections
-        for (const [sec, gainL, gainR] of taps) {
-          const idx = Math.floor(sec * rate);
-          if (idx > 0 && idx < length - 8) {
-            const g = (ch === 0 ? gainL : gainR) * 0.48;
-            data[idx] += g;
-            data[idx + 2] += g * 0.45;
-            data[idx + 5] -= g * 0.2;
+
+        // Stamp image-source early reflections at exact relative delay (no double pre-delay)
+        for (const tap of geom.taps) {
+          const delaySec = Math.max(0.001, tap.relSec + (ch === 0 ? -tap.itdSec * 0.5 : tap.itdSec * 0.5));
+          const idx = Math.floor(delaySec * rate);
+          if (idx > 1 && idx < length - 6) {
+            const gain = (ch === 0 ? tap.gainL : tap.gainR) * 0.85;
+            if (Number.isFinite(gain)) {
+              data[idx] += gain;
+              data[idx + 1] += gain * 0.45;
+              data[idx + 3] -= gain * 0.14;
+            }
+          }
+        }
+
+        for (let i = 0; i < length; i++) {
+          sumSq += data[i] * data[i];
+        }
+      }
+
+      // Normalize IR energy to prevent clipping or drastic level jumps across venues/seats
+      const rms = Math.sqrt(sumSq / (2 * length));
+      if (rms > 1e-6 && Number.isFinite(rms)) {
+        const targetRms = 0.048;
+        const scale = clamp(targetRms / rms, 0.25, 3.2);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = impulse.getChannelData(ch);
+          for (let i = 0; i < length; i++) {
+            const s = data[i] * scale;
+            data[i] = Number.isFinite(s) ? clamp(s, -0.98, 0.98) : 0;
           }
         }
       }
 
-      this.irCache.set(venueKey, impulse);
+      this.irCache.set(cacheKey, impulse);
       return impulse;
     }
 
     computeEffectiveParams() {
       const preset = VENUES[state.venue] || VENUES.tokyo_dome;
+      const geom = this.computeImageSourceReflections(state.venue, state.seatPosition);
+      const rt = preset.rt60Model || { low: 2.0, mid: 1.6, high: 1.1 };
       if (state.dspBypass) {
         return {
           bypass: true,
           dry: 1.0,
           wet: 0.0,
           preDelaySec: 0.0,
+          directDistM: Math.round(geom.directDistM),
+          firstEarlyMs: geom.firstEarlyMs,
+          rt60Model: rt,
           subGain: 0,
           bodyGain: 0,
           vocalGain: 0,
@@ -1331,7 +1913,8 @@
       const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
       const dry = clamp(preset.dry * seat.dryMult, 0.55, 1.08);
       const wet = clamp(preset.wet * seat.wetMult, 0.04, 0.82);
-      const preDelaySec = clamp(preset.preDelaySec + seat.preDelayAdd, 0.002, 0.12);
+      // Early-reflection relative delays live inside the image-source IR; keep preDelay node at 0 to avoid double-counting.
+      const preDelaySec = 0.0;
       const airFreq = clamp(preset.airFreq * seat.airMult, 7200, 20000);
       const subGain = clamp(preset.subGain + seat.subAdd, -3, 8.5);
       const vocalGain = clamp(preset.vocalGain + seat.vocalAdd, -4, 5.5);
@@ -1340,6 +1923,9 @@
         dry,
         wet,
         preDelaySec,
+        directDistM: Math.round(geom.directDistM),
+        firstEarlyMs: geom.firstEarlyMs,
+        rt60Model: rt,
         subGain,
         bodyGain: preset.bodyGain,
         vocalGain,
@@ -1360,12 +1946,12 @@
       // Update live acoustic metrics UI readout
       if (dom.acousticMetricsReadout) {
         if (p.bypass) {
-          dom.acousticMetricsReadout.textContent = '原音フラットバイパス中（A/B比較）';
+          dom.acousticMetricsReadout.textContent = '原音完全バイパス中（処理経路を直結でA/B比較）';
         } else {
           const dryPct = Math.round(p.dry * 100);
           const wetPct = Math.round(p.wet * 100);
-          const preMs = Math.round(p.preDelaySec * 1000);
-          dom.acousticMetricsReadout.textContent = `Dry ${dryPct}% ・ Wet ${wetPct}% ・ Pre ${preMs}ms`;
+          const rt = p.rt60Model;
+          dom.acousticMetricsReadout.textContent = `仮定距離 ${p.directDistM}m ・ 初反射 +${p.firstEarlyMs}ms ・ モデルRT60 ${rt.low}/${rt.mid}/${rt.high}s ・ Dry ${dryPct}%/Wet ${wetPct}%`;
         }
       }
 
@@ -1373,8 +1959,10 @@
         try {
           const t = this.ctx.currentTime;
           const tau = 0.045;
+          this.processedOutputGain.gain.setTargetAtTime(p.bypass ? 0 : 1, t, tau);
+          this.directOutputGain.gain.setTargetAtTime(p.bypass ? 1 : 0, t, tau);
           if (!p.bypass) {
-            const ir = this.createImpulseResponse(state.venue);
+            const ir = this.createImpulseResponse(state.venue, state.seatPosition);
             if (ir && this.convolver.buffer !== ir) {
               this.convolver.buffer = ir;
             }
@@ -1456,6 +2044,7 @@
     }
 
     publishDebugState() {
+      const eff = this.computeEffectiveParams();
       window.__SONIC_DSP_DEBUG__ = {
         dspReady: this.dspReady,
         useFallback: this.useFallback,
@@ -1465,10 +2054,17 @@
         lastRealFftSum: this.lastRealFftSum,
         venue: state.venue,
         seatPosition: state.seatPosition,
+        irCacheKey: `${state.venue}:${state.seatPosition}`,
+        irCacheSize: this.irCache.size,
+        preDelayNodeSec: eff.preDelaySec,
+        directDistM: eff.directDistM,
+        firstEarlyMs: eff.firstEarlyMs,
+        modelRt60: eff.rt60Model,
         dspBypass: state.dspBypass,
         ambienceEnabled: state.ambienceEnabled,
         isPlaying: state.isPlaying,
         queueLength: state.liveQueue.length,
+        ytFavoritesCount: Array.isArray(window.SONIC_YT_FAVORITES) ? window.SONIC_YT_FAVORITES.length : 0,
         mediaSessionSupported: 'mediaSession' in navigator,
         mediaSessionState: ('mediaSession' in navigator) ? navigator.mediaSession.playbackState : 'unsupported',
         isDocumentHidden: state.isDocumentHidden
@@ -1761,7 +2357,7 @@
         advanceConstellationMedley();
         return;
       }
-      if (state.autoRelay && state.liveQueue.length > 1 && playNextInQueue()) return;
+      if (state.autoRelay && state.liveQueue.length > 1 && playNextInQueue({ auto: true })) return;
       state.isPlaying = false;
       this.updateAmbienceState();
       updateMediaSession();
@@ -1877,14 +2473,9 @@
   // Playback & Queue Management
   // -----------------------------
   async function playTrack(track, options = {}) {
-    if (!track) return;
-    if (!track.previewUrl) {
-      state.selectedTrack = track;
-      updateSpotlight(track);
-      showToast('この曲はアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
-      return;
-    }
-    const { fromMedley = false, fromQueue = false } = options;
+    if (!track) return false;
+    const { fromMedley = false, fromQueue = false, autoAdvanceOnMissing = false, skipAttempts = 0 } = options;
+    const seq = ++state.playSeq;
     if (!fromMedley) {
       state.isMedleyPlaying = false;
     }
@@ -1897,7 +2488,6 @@
       if (idx >= 0) {
         state.liveQueueIndex = idx;
       } else if (state.tracks.length > 0) {
-        // Seed live queue from current galaxy if empty
         if (state.liveQueue.length === 0) {
           state.liveQueue = state.tracks.slice(0, 20);
           state.liveQueueTitle = '現在の銀河セットリスト';
@@ -1907,25 +2497,80 @@
       }
     }
 
+    // Show artwork & direct YT Music link immediately (even before lazy iTunes matching completes)
     updateSpotlight(track);
     syncPlayerUI();
     renderLiveQueue();
 
-    await audioEngine.playUrl(track.previewUrl);
+    // Lazy iTunes preview matching for imported YouTube Music Favorites tracks
+    if (!track.previewUrl && track.source === 'yt_favorites' && track.itunesMatchState !== 'none') {
+      dom.stageTrackArtist.textContent = `${track.artistName} ・ 🔍 試聴音源を確認中...`;
+      await lazyResolveYtTrackPreview(track);
+      if (seq !== state.playSeq) return false;
+      updateSpotlight(track);
+      syncPlayerUI();
+      renderLiveQueue();
+      if (state.activeTab === 'galaxy') renderNearbyList();
+    }
+
+    if (!track.previewUrl) {
+      audioEngine.pause();
+      const links = buildExternalLinks(track);
+      if (autoAdvanceOnMissing) {
+        if (fromMedley && state.isMedleyPlaying && skipAttempts < state.constellation.length) {
+          showToast(`⏭️ YT限定曲「${track.trackName}」をスキップして次へ`);
+          advanceConstellationMedley(skipAttempts + 1);
+          return false;
+        }
+        if (fromQueue && state.autoRelay && state.liveQueue.length > 1 && skipAttempts + 1 < state.liveQueue.length) {
+          showToast(`⏭️ YT限定曲「${track.trackName}」をスキップ（YT Musicで直接再生可）`);
+          playNextInQueue({ auto: true, skipAttempts: skipAttempts + 1 });
+          return false;
+        }
+      }
+      showToast(
+        links.isDirect
+          ? 'YouTube限定曲のためアプリ内試聴なし — 下の「YT Musicで直接再生」から1タップ再生できます'
+          : 'この曲はアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）'
+      );
+      return false;
+    }
+
+    // Quietly prefetch next 1-2 YT Favorites tracks in the active list
+    if (fromMedley) {
+      prefetchUpcomingYtTracks(state.constellation, state.medleyIndex, 2);
+    } else if (state.liveQueue.length > 1) {
+      prefetchUpcomingYtTracks(state.liveQueue, state.liveQueueIndex, 2);
+    }
+
+    const ok = await audioEngine.playUrl(track.previewUrl);
+    if (seq !== state.playSeq) return false;
     syncPlayerUI();
+    return ok;
   }
 
-  function playNextInQueue() {
+  function playNextInQueue(options = {}) {
+    const { auto = false, skipAttempts = 0 } = options;
     if (!state.liveQueue.length) return false;
-    for (let step = 1; step < state.liveQueue.length; step++) {
+    if (skipAttempts >= state.liveQueue.length) {
+      showToast('キュー内にアプリ内試聴できる曲がありません（各曲のYT Musicリンクから直接再生できます）');
+      return false;
+    }
+    for (let step = 1; step <= state.liveQueue.length; step++) {
       const nextIdx = (state.liveQueueIndex + step) % state.liveQueue.length;
-      if (state.liveQueue[nextIdx].previewUrl) {
+      const cand = state.liveQueue[nextIdx];
+      const canTry = Boolean(cand.previewUrl) || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
+      if (canTry) {
         state.liveQueueIndex = nextIdx;
-        playTrack(state.liveQueue[nextIdx], { fromQueue: true });
+        playTrack(cand, {
+          fromQueue: true,
+          autoAdvanceOnMissing: auto || state.autoRelay,
+          skipAttempts: skipAttempts + (step - 1)
+        });
         return true;
       }
     }
-    showToast('次の曲にアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
+    showToast('次の曲にアプリ内試聴音源がありません（YT Musicリンクから直接再生できます）');
     return false;
   }
 
@@ -1933,13 +2578,15 @@
     if (!state.liveQueue.length) return;
     for (let step = 1; step < state.liveQueue.length; step++) {
       const prevIdx = (state.liveQueueIndex - step + state.liveQueue.length) % state.liveQueue.length;
-      if (state.liveQueue[prevIdx].previewUrl) {
+      const cand = state.liveQueue[prevIdx];
+      const canTry = Boolean(cand.previewUrl) || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
+      if (canTry) {
         state.liveQueueIndex = prevIdx;
-        playTrack(state.liveQueue[prevIdx], { fromQueue: true });
+        playTrack(cand, { fromQueue: true, autoAdvanceOnMissing: false });
         return;
       }
     }
-    showToast('前の曲にアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
+    showToast('前の曲にアプリ内試聴音源がありません（YT Musicリンクから直接再生できます）');
   }
 
   function startConstellationMedley() {
@@ -1954,14 +2601,14 @@
     state.liveQueueTitle = `✨ 星座メドレー (${state.constellation.length}曲)`;
     state.liveQueueIndex = 0;
     renderConstellationPanel();
-    playTrack(state.constellation[0], { fromMedley: true, fromQueue: true });
+    playTrack(state.constellation[0], { fromMedley: true, fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
     showToast('✨ 星座メドレー開幕！（試聴音源の終了後に次の曲へ）');
   }
 
-  function advanceConstellationMedley() {
+  function advanceConstellationMedley(skipAttempts = 0) {
     if (!state.isMedleyPlaying || !state.constellation.length) return;
     const next = state.medleyIndex + 1;
-    if (next >= state.constellation.length) {
+    if (next >= state.constellation.length || skipAttempts >= state.constellation.length) {
       state.isMedleyPlaying = false;
       state.medleyIndex = -1;
       audioEngine.pause();
@@ -1973,7 +2620,7 @@
     state.liveQueueIndex = next;
     state.cometProgress = 0;
     renderConstellationPanel();
-    playTrack(state.constellation[next], { fromMedley: true, fromQueue: true });
+    playTrack(state.constellation[next], { fromMedley: true, fromQueue: true, autoAdvanceOnMissing: true, skipAttempts });
   }
 
   function syncPlayerUI() {
@@ -1986,9 +2633,13 @@
     if (t) {
       dom.stageArt.src = t.artwork || 'favicon.svg';
       dom.stageTrackTitle.textContent = t.trackName;
-      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year}年 ・ ${t.moodLabel}`;
+      const ytHint = t.source === 'yt_favorites'
+        ? (t.itunesMatchState === 'none' ? ' ・ YT限定（直接再生）' : t.itunesMatchState === 'matching' ? ' ・ 試聴確認中' : '')
+        : '';
+      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year}年 ・ ${t.moodLabel}${ytHint}`;
       const links = buildExternalLinks(t);
       dom.stageYtMusicBtn.href = links.ytMusic;
+      dom.stageYtMusicBtn.textContent = links.isDirect ? 'YT Musicで直接再生 ↗' : 'YT Musicで検索 ↗';
 
       dom.miniArt.src = t.artwork || 'favicon.svg';
       dom.miniTitle.textContent = t.trackName;
@@ -2002,9 +2653,13 @@
       }
 
       if (state.selectedTrack && state.selectedTrack.id === t.id) {
-        dom.spotPlayBtn.textContent = state.isPlaying ? '⏸ 一時停止' : '▶ 30秒試聴';
+        dom.spotPlayBtn.textContent = state.isPlaying
+          ? '⏸ 一時停止'
+          : (t.source === 'yt_favorites' && t.itunesMatchState === 'none' ? '🎵 YT限定曲' : '▶ 30秒試聴');
       } else {
-        dom.spotPlayBtn.textContent = '▶ 30秒試聴';
+        dom.spotPlayBtn.textContent = (state.selectedTrack && state.selectedTrack.source === 'yt_favorites' && state.selectedTrack.itunesMatchState === 'none')
+          ? '🎵 YT限定曲'
+          : '▶ 30秒試聴';
       }
     } else {
       dom.miniPlayer.classList.add('hidden');
@@ -2068,6 +2723,32 @@
   }
 
   async function loadUniverse(key) {
+    if (key === 'yt_favorites') {
+      state.universeKey = key;
+      state.expandCandidate = null;
+      dom.artistExpandBanner.classList.add('hidden');
+      dom.universeChips.querySelectorAll('.chip').forEach((c) => {
+        c.classList.toggle('active', c.dataset.universe === key);
+      });
+      const favTracks = getYtFavoritesTracks();
+      if (!favTracks.length) {
+        showToast('お気に入りプレイリストデータが見つかりません');
+        return;
+      }
+      const initial20 = buildFavorites20Setlist(false);
+      setGalaxyTracks(favTracks, `💖 お気に入り (YT Music・全${favTracks.length}曲)`, {
+        replaceQueue: false
+      });
+      if (!state.isPlaying) {
+        state.liveQueue = initial20;
+        state.liveQueueTitle = `💖 お気に入り20曲ライブセトリ（全${favTracks.length}曲から編成）`;
+        state.liveQueueIndex = 0;
+        renderLiveQueue();
+      }
+      showToast(`💖 YT Music「お気に入り」全${favTracks.length}曲を感情マップに展開しました！`);
+      return;
+    }
+
     const uni = UNIVERSES[key] || UNIVERSES.allstar;
     state.universeKey = key;
     state.expandCandidate = null;
@@ -2198,11 +2879,14 @@
     dom.spotAlbum.textContent = track.collectionName ? `${track.collectionName} ・ ${track.genre}` : track.genre;
 
     const isThisPlaying = state.currentTrack && state.currentTrack.id === track.id && state.isPlaying;
-    dom.spotPlayBtn.textContent = isThisPlaying ? '⏸ 一時停止' : '▶ 30秒試聴';
+    const isYtOnly = track.source === 'yt_favorites' && track.itunesMatchState === 'none';
+    dom.spotPlayBtn.textContent = isThisPlaying ? '⏸ 一時停止' : (isYtOnly ? '🎵 YT限定曲' : '▶ 30秒試聴');
 
     const links = buildExternalLinks(track);
     dom.spotYtMusicLink.href = links.ytMusic;
+    dom.spotYtMusicLink.textContent = links.isDirect ? 'YT Music直接再生 ↗' : 'YT Musicで検索 ↗';
     dom.spotYtLink.href = links.youtube;
+    dom.spotYtLink.textContent = links.isDirect ? 'YouTube動画 ↗' : 'YouTubeで検索 ↗';
     dom.spotYtLiveLink.href = links.ytLive;
   }
 
@@ -2228,16 +2912,25 @@
     dom.nearbyTrackList.innerHTML = display.map((t, i) => {
       const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
       const dot = t.team === 'A' ? '<span class="team-pill-sm a"></span>' : t.team === 'B' ? '<span class="team-pill-sm b"></span>' : '';
+      const links = buildExternalLinks(t);
+      const ytTag = t.source === 'yt_favorites'
+        ? (t.itunesMatchState === 'matched'
+          ? '<span class="badge-yt-matched">試聴OK</span>'
+          : t.itunesMatchState === 'none'
+            ? '<span class="badge-yt-direct">YT限定</span>'
+            : '<span class="badge-yt-direct">YT直接</span>')
+        : '';
       return `
         <div class="track-row ${active}" data-id="${escapeHtml(t.id)}">
           <span class="track-row-idx">${i + 1}</span>
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}<span>${escapeHtml(t.artistName)} ・ ${t.year}年 ・ ${escapeHtml(t.moodLabel)}</span></div>
+            <div class="track-row-sub">${dot}${ytTag}<span>${escapeHtml(t.artistName)} ・ ${t.year}年 ・ ${escapeHtml(t.moodLabel)}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-action="play" title="試聴">▶</button>
+            ${links.isDirect ? `<a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="YT Musicで直接再生">🎵</a>` : ''}
             <button type="button" class="row-icon-btn" data-action="add" title="星座に追加">＋</button>
           </div>
         </div>
@@ -2594,6 +3287,32 @@
     dom.ambienceToggleBtn.classList.toggle('active', state.ambienceEnabled);
     dom.ambienceToggleBtn.setAttribute('aria-pressed', String(state.ambienceEnabled));
     dom.ambienceToggleLabel.textContent = state.ambienceEnabled ? 'ON' : 'OFF';
+
+    if (dom.venueAcousticSpecBox) {
+      const rt = v.rt60Model || { low: 0, mid: 0, high: 0 };
+      const tagHtml = v.isRealVenue
+        ? '<span class="venue-spec-tag real">公開一次資料ベース + 仮定モデル</span>'
+        : '<span class="venue-spec-tag virtual">仮想サウンドデザイン</span>';
+      const srcLinks = [
+        ...(v.sources || []).map((s) => `<a class="spec-src-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`),
+        ...ACOUSTIC_PRINCIPLE_SOURCES.map((s) => `<a class="spec-src-link principle" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)} ↗</a>`)
+      ].join('');
+      dom.venueAcousticSpecBox.innerHTML = `
+        <div class="venue-spec-head">
+          <span class="venue-spec-title">${escapeHtml(v.name)} の建築・音響根拠</span>
+          ${tagHtml}
+        </div>
+        <div class="venue-spec-row">
+          <span class="venue-spec-label fact">■ 確認できる公開建築・音響事実</span>
+          <p class="venue-spec-text">${escapeHtml(v.evidenceFacts || '')}</p>
+        </div>
+        <div class="venue-spec-row">
+          <span class="venue-spec-label model">■ 未公表事項とモデル仮定（RT60 低${rt.low}s／中${rt.mid}s／高${rt.high}s）</span>
+          <p class="venue-spec-text">${escapeHtml(v.modelNote || '')}</p>
+        </div>
+        <div class="venue-spec-sources">${srcLinks}</div>
+      `;
+    }
   }
 
   function setVenueMode(venueKey, silent = false) {
@@ -2794,6 +3513,11 @@
   }
 
   async function loadLiveSetlistPreset(presetKey) {
+    if (presetKey === 'yt_favorites') {
+      await loadFavoritesLiveSetlist(false);
+      return;
+    }
+
     const preset = LIVE_SETLIST_PRESETS[presetKey];
     if (!preset) return;
 
@@ -2829,6 +3553,106 @@
     }
     triggerStageSfx('cheer');
     showToast(`🏟️ 「${preset.title}」開演！`);
+  }
+
+  function buildFavorites20Setlist(shuffle = false) {
+    const pool = getYtFavoritesTracks();
+    if (!pool.length) return [];
+
+    const targetTotal = Math.min(20, pool.length);
+    const encoreCount = targetTotal >= 14 ? 3 : Math.max(0, targetTotal - 1);
+    const mainTarget = targetTotal - encoreCount;
+
+    let candidates = [...pool];
+    if (shuffle) {
+      for (let i = candidates.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+      }
+    } else {
+      // Balanced deterministic order across artists & moods, prioritizing playable studio cuts while still keeping playlist variety
+      candidates.sort((a, b) => {
+        const exA = isLikelyYtExclusivePerformance(a.trackName, a.artistName) ? 1 : 0;
+        const exB = isLikelyYtExclusivePerformance(b.trackName, b.artistName) ? 1 : 0;
+        if (exA !== exB) return exA - exB;
+        return hashStr(`fav20:${a.videoId}`) - hashStr(`fav20:${b.videoId}`);
+      });
+    }
+
+    // Pick diverse artists (soft cap per artist so 20-song setlist feels like a festival of your favorites)
+    const artistCounts = new Map();
+    const selected = [];
+    const usedIds = new Set();
+    const maxPerArtist = 3;
+
+    for (const t of candidates) {
+      if (selected.length >= targetTotal) break;
+      const ak = (t.artistName || '').toLowerCase();
+      const cnt = artistCounts.get(ak) || 0;
+      if (cnt >= maxPerArtist) continue;
+      usedIds.add(t.id);
+      artistCounts.set(ak, cnt + 1);
+      selected.push(t);
+    }
+    for (const t of candidates) {
+      if (selected.length >= targetTotal) break;
+      if (usedIds.has(t.id)) continue;
+      usedIds.add(t.id);
+      selected.push(t);
+    }
+
+    // Arrange live emotional arc: Openers (hype) -> Mid (groove/emo) -> Climax -> Encore 3
+    const hype = [...selected].sort((a, b) => a.y - b.y);
+    const chill = [...selected].sort((a, b) => b.y - a.y);
+    const placed = new Set();
+    const take = (arr, n) => {
+      const out = [];
+      for (const t of arr) {
+        if (placed.has(t.id)) continue;
+        placed.add(t.id);
+        out.push(t);
+        if (out.length >= n) break;
+      }
+      return out;
+    };
+
+    const encore = take(hype, encoreCount).map((t) => ({ ...t, section: 'ENCORE' }));
+    const opCount = Math.min(4, mainTarget);
+    const midCount = Math.min(5, Math.max(0, mainTarget - opCount));
+    const peakCount = Math.max(0, mainTarget - opCount - midCount);
+
+    const openers = take(hype, opCount).map((t) => ({ ...t, section: 'MAIN' }));
+    const middle = take(chill, midCount).map((t) => ({ ...t, section: 'MAIN' }));
+    const climax = take(selected, peakCount).map((t) => ({ ...t, section: 'MAIN' }));
+
+    return [...openers, ...middle, ...climax, ...encore];
+  }
+
+  async function loadFavoritesLiveSetlist(shuffle = false) {
+    const allFavs = getYtFavoritesTracks();
+    if (!allFavs.length) {
+      showToast('お気に入りプレイリストデータが見つかりません');
+      return;
+    }
+
+    dom.liveSetlistPresets.querySelectorAll('.setlist-preset-chip').forEach((c) => {
+      c.classList.toggle('active', c.dataset.preset === 'yt_favorites');
+    });
+
+    const setlist = buildFavorites20Setlist(shuffle);
+    state.liveQueue = setlist;
+    state.liveQueueTitle = shuffle
+      ? `🔀 お気に入り20曲シャッフルLIVE（全${allFavs.length}曲から抽選）`
+      : `💖 お気に入り20曲ライブセトリ（全${allFavs.length}曲から編成）`;
+    state.liveQueueIndex = 0;
+    renderLiveQueue();
+
+    dom.importStatusText.textContent = `💖 「お気に入り」全${allFavs.length}曲から20曲（本編17曲＋ENCORE 3曲）を${shuffle ? 'シャッフル' : ''}編成！再生時に試聴音源を遅延マッチします（YT限定曲は1タップ直接再生＆自動スキップ対応）`;
+    dom.importStatusText.classList.remove('hidden');
+
+    triggerStageSfx('cheer');
+    showToast(shuffle ? '🔀 お気に入り20曲を新しくシャッフル生成しました！' : '💖 お気に入り20曲ライブセトリ開演！');
+    playTrack(setlist[0], { fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
   }
 
   async function generateArtistLiveSetlist(artistQuery) {
@@ -2961,7 +3785,14 @@
       const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
       const dot = t.team === 'A' ? '<span class="team-pill-sm a"></span>' : t.team === 'B' ? '<span class="team-pill-sm b"></span>' : '';
       const encTag = t.section === 'ENCORE' ? '<span class="badge-encore">EN</span>' : '';
-      const ytOnlyTag = !t.previewUrl ? '<span class="badge-yt-only">YTフル再生</span>' : '';
+      let ytOnlyTag = '';
+      if (t.source === 'yt_favorites') {
+        if (t.previewUrl) ytOnlyTag = '<span class="badge-yt-matched">試聴OK</span>';
+        else if (t.itunesMatchState === 'none') ytOnlyTag = '<span class="badge-yt-direct">YT限定・直接再生</span>';
+        else ytOnlyTag = '<span class="badge-yt-direct">YT直接</span>';
+      } else if (!t.previewUrl) {
+        ytOnlyTag = '<span class="badge-yt-only">YTフル再生</span>';
+      }
       const links = buildExternalLinks(t);
       return `
         ${divider}
@@ -2974,8 +3805,8 @@
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-qplay="${idx}" title="ライブ再生">▶</button>
-            <a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="YouTube Musicでフル再生">🎵</a>
-            <a class="row-icon-btn" href="${links.youtube}" target="_blank" rel="noopener noreferrer" title="YouTubeでフル再生">▶︎</a>
+            <a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube Musicで直接再生' : 'YouTube Musicで検索'}">🎵</a>
+            <a class="row-icon-btn" href="${links.youtube}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube動画を開く' : 'YouTubeで検索'}">▶︎</a>
           </div>
         </div>
       `;
@@ -3007,6 +3838,10 @@
       date: dateStr,
       tracks: tracks.map((t) => ({
         id: t.id,
+        source: t.source || null,
+        videoId: t.videoId || null,
+        playlistId: t.playlistId || null,
+        itunesMatchState: t.itunesMatchState || null,
         artistId: t.artistId,
         artistName: t.artistName,
         trackName: t.trackName,
@@ -4063,6 +4898,7 @@
 
   // Nearby Track List clicks
   dom.nearbyTrackList.addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
     const row = e.target.closest('.track-row');
     if (!row) return;
     const track = state.tracks.find((t) => t.id === row.dataset.id);
@@ -4179,6 +5015,10 @@
   dom.liveSetlistPresets.addEventListener('click', (e) => {
     const chip = e.target.closest('.setlist-preset-chip');
     if (!chip) return;
+    if (chip.id === 'shuffleFavoritesSetlistBtn') {
+      loadFavoritesLiveSetlist(true);
+      return;
+    }
     loadLiveSetlistPreset(chip.dataset.preset);
   });
 
@@ -4215,12 +5055,14 @@
 
   dom.stagePlayBtn.addEventListener('click', () => {
     if (!state.currentTrack && state.liveQueue.length) {
-      playTrack(state.liveQueue[0], { fromQueue: true });
+      playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+    } else if (state.currentTrack && !state.currentTrack.previewUrl && state.currentTrack.source === 'yt_favorites') {
+      playTrack(state.currentTrack, { fromQueue: true, autoAdvanceOnMissing: false });
     } else {
       audioEngine.togglePlay();
     }
   });
-  dom.stageNextBtn.addEventListener('click', playNextInQueue);
+  dom.stageNextBtn.addEventListener('click', () => playNextInQueue({ auto: false }));
   dom.stagePrevBtn.addEventListener('click', playPrevInQueue);
 
   dom.stageAutoRelayBtn.addEventListener('click', () => {
@@ -4247,7 +5089,7 @@
 
   // Mini Player Controls
   dom.miniPlayBtn.addEventListener('click', () => audioEngine.togglePlay());
-  dom.miniNextBtn.addEventListener('click', playNextInQueue);
+  dom.miniNextBtn.addEventListener('click', () => playNextInQueue({ auto: false }));
   dom.miniOpenLiveArea.addEventListener('click', () => switchTab('live'));
   dom.miniStageBtn.addEventListener('click', () => switchTab('live'));
 
@@ -4315,6 +5157,7 @@
     });
   }
   syncAcousticControlUI();
+  audioEngine.applyAcousticSettings();
   loadTickets();
   ensureRenderLoop();
   loadUniverse('allstar');

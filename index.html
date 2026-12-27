@@ -51,6 +51,7 @@
       </form>
 
       <div class="universe-chips" id="universeChips" role="tablist" aria-label="ユニバース切替">
+        <button type="button" class="chip chip-favorites" data-universe="yt_favorites">💖 お気に入り (YT Music)</button>
         <button type="button" class="chip active" data-universe="allstar">🌌 オールスター宇宙</button>
         <button type="button" class="chip" data-universe="jpop">🔥 最新J-POP</button>
         <button type="button" class="chip" data-universe="rock">🎸 邦ロック</button>
@@ -59,7 +60,7 @@
         <button type="button" class="chip" data-universe="kpop">🇰🇷 K-POP</button>
         <button type="button" class="chip" data-universe="classic">🌙 90s-00s名曲</button>
       </div>
-      <p class="app-disclaimer">曲検索はiTunes提供分のみ（全楽曲を保証しません）。感情マップは音源解析ではなく、曲情報からの推定配置です。</p>
+      <p class="app-disclaimer">アプリ内試聴はiTunes提供分のみ（お気に入りプレイリストはYT Music直接再生＋対応曲を遅延試聴）。感情マップは曲情報からの推定配置です。</p>
 
       <div id="artistExpandBanner" class="expand-banner hidden">
         <span id="artistExpandText"></span>
@@ -331,7 +332,7 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">🎛️ 会場アコースティック ＆ 音響エンジン</h2>
-              <p id="venueAcousticDesc" class="card-desc">膜屋根ドームの広がりある2.8秒残響・深く巡る重低音・45msプリディレイ</p>
+              <p id="venueAcousticDesc" class="card-desc">公開建築資料と3帯域RT60・簡略鏡像反射モデル（仮定値を含む）で会場ごとの響きを再現</p>
             </div>
             <span id="bgReadyBadge" class="bg-ready-pill" title="通知バー・ロック画面操作＆バックグラウンド連続再生対応">📱 BG再生対応</span>
           </div>
@@ -352,51 +353,54 @@
             <button type="button" class="venue-btn active" data-venue="tokyo_dome">
               <span class="v-icon">🏟️</span>
               <span class="v-name">東京ドーム</span>
-              <span class="v-sub">膜屋根2.8s・重低音</span>
+              <span class="v-sub">二重空気膜・約124万m³</span>
             </button>
             <button type="button" class="venue-btn" data-venue="vantelin_dome">
               <span class="v-icon">🏟️</span>
               <span class="v-name">バンテリンドーム</span>
-              <span class="v-sub">硬質屋根3.4s・明残響</span>
+              <span class="v-sub">単層ラチス・170万m³</span>
             </button>
             <button type="button" class="venue-btn" data-venue="ariake_arena">
               <span class="v-icon">🎤</span>
               <span class="v-name">有明アリーナ</span>
-              <span class="v-sub">吸音1.3s・透明Vo</span>
+              <span class="v-sub">床76×54m・木材吸音</span>
             </button>
             <button type="button" class="venue-btn" data-venue="k_arena">
               <span class="v-icon">💎</span>
               <span class="v-name">Kアリーナ横浜</span>
-              <span class="v-sub">音楽専用0.9s・超高解像</span>
+              <span class="v-sub">音楽専用・扇形20,033席</span>
             </button>
             <button type="button" class="venue-btn" data-venue="budokan">
               <span class="v-icon">🏯</span>
               <span class="v-name">日本武道館</span>
-              <span class="v-sub">八角共鳴1.5s・一体感</span>
+              <span class="v-sub">八角形・改修ヒノキ壁</span>
             </button>
             <button type="button" class="venue-btn" data-venue="livehouse">
               <span class="v-icon">🎸</span>
               <span class="v-name">ライブハウス</span>
-              <span class="v-sub">至近音圧・PA歪み</span>
+              <span class="v-sub">仮想空間・至近PA音圧</span>
             </button>
             <button type="button" class="venue-btn" data-venue="fes">
               <span class="v-icon">🎪</span>
               <span class="v-name">野外フェス</span>
-              <span class="v-sub">開放PA・エコー</span>
+              <span class="v-sub">仮想空間・開放PAエコー</span>
             </button>
             <button type="button" class="venue-btn" data-venue="drive">
               <span class="v-icon">🚗</span>
               <span class="v-name">深夜ドライブ</span>
-              <span class="v-sub">車内音場・重低音</span>
+              <span class="v-sub">仮想空間・車内キャビン</span>
             </button>
           </div>
+
+          <!-- Venue Architectural & Acoustic Evidence / Model Assumption Panel -->
+          <div id="venueAcousticSpecBox" class="venue-spec-box" aria-live="polite"></div>
 
           <!-- Real-Time Seat Position & Venue Ambience Controls -->
           <div class="acoustic-controls-panel">
             <div class="seat-control-row">
               <div class="acoustic-subhead">
                 <span class="seat-label">💺 座席ポジション</span>
-                <span id="acousticMetricsReadout" class="acoustic-metrics">Dry 84% ・ Wet 50% ・ Pre 45ms</span>
+                <span id="acousticMetricsReadout" class="acoustic-metrics">モデル計算中...</span>
               </div>
               <div class="seat-selector" id="seatPositionGroup" role="group" aria-label="座席ポジション選択">
                 <button type="button" class="seat-btn" data-seat="front">🔥 最前列</button>
@@ -463,11 +467,13 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">🎤 LIVEセトリ再生 ＆ 全アーティスト取り込み</h2>
-              <p class="card-desc">プリセットは実在公演の再現ではなく、イメージ／オリジナル編成です。アプリ内は提供された試聴音源を再生し、YT／YT Musicは検索結果リンク（全曲連続フル再生ではありません）です。</p>
+              <p class="card-desc">アーティスト別プリセットはイメージ編成です。「お気に入り」は公開YT Musicプレイリストから編成し、各曲のYT Music直接リンクと対応曲のアプリ内試聴に対応します。</p>
             </div>
           </div>
 
           <div class="preset-setlist-scroll" id="liveSetlistPresets" aria-label="定番LIVEセトリプリセット">
+            <button type="button" class="setlist-preset-chip preset-favorites" data-preset="yt_favorites">💖 お気に入り20曲ライブセトリ</button>
+            <button type="button" id="shuffleFavoritesSetlistBtn" class="setlist-preset-chip preset-shuffle">🔀 お気に入り20曲シャッフル</button>
             <button type="button" class="setlist-preset-chip" data-preset="yuuri">🎤 優里 アリーナ定番</button>
             <button type="button" class="setlist-preset-chip" data-preset="nogizaka">💜 乃木坂46 ドーム定番</button>
             <button type="button" class="setlist-preset-chip" data-preset="novelbright">🎸 Novelbright 熱狂</button>
@@ -583,6 +589,7 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="favorites-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

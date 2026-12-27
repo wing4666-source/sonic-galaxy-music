@@ -2292,3 +2292,150 @@ button:active {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* YouTube Music Favorites Highlight Chips */
+.chip-favorites {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.34), rgba(168, 85, 247, 0.36));
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #fff1f2;
+  font-weight: 800;
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.22);
+}
+
+.chip-favorites.active {
+  background: linear-gradient(135deg, #f43f5e, #a855f7);
+  border-color: #fecdd3;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.45);
+}
+
+.preset-favorites {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.36), rgba(168, 85, 247, 0.36));
+  border-color: rgba(251, 113, 133, 0.68);
+  color: #fff1f2;
+  font-weight: 800;
+}
+
+.preset-shuffle {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.26), rgba(52, 211, 153, 0.24));
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+  font-weight: 800;
+}
+
+.badge-yt-direct {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.61rem;
+  font-weight: 800;
+  background: rgba(244, 63, 94, 0.22);
+  color: #fecdd3;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+}
+
+.badge-yt-matched {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.61rem;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+}
+
+/* Venue Architectural Evidence & Acoustic Model Spec Panel */
+.venue-spec-box {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(7, 11, 28, 0.78);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.71rem;
+  line-height: 1.5;
+}
+
+.venue-spec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.venue-spec-title {
+  font-size: 0.76rem;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.venue-spec-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.venue-spec-tag.real {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+}
+
+.venue-spec-tag.virtual {
+  background: rgba(168, 85, 247, 0.18);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.38);
+}
+
+.venue-spec-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.venue-spec-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.venue-spec-label.fact { color: #6ee7b7; }
+.venue-spec-label.model { color: #fcd34d; }
+
+.venue-spec-text {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.7rem;
+}
+
+.venue-spec-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+.spec-src-link {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  text-decoration: none;
+}
+
+.spec-src-link:hover {
+  background: rgba(14, 165, 233, 0.28);
+}
+
+.spec-src-link.principle {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.28);
+}
