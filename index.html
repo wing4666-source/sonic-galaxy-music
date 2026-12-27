@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050714" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>SONIC GALAXY — 全曲感情マップ＆ライブ会場タイムマシン</title>
   <meta name="description" content="全アーティスト・全曲を星図に展開。指でなぞる感情マップ、一筆書き星座メドレー、夢の2組対バン衝突、年代タイムワープ、インタラクティブ・ライブ会場タイムマシン。" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -296,7 +299,7 @@
           <canvas id="stageCanvas" aria-label="インタラクティブ・ライブステージ"></canvas>
 
           <div class="stage-overlay-top">
-            <span id="stageVenueBadge" class="venue-live-badge">🏟️ TOKYO DOME</span>
+            <span id="stageVenueBadge" class="venue-live-badge">🏟️ 東京ドーム</span>
             <span id="dspStatusBadge" class="dsp-badge">DSP 待機中</span>
           </div>
 
@@ -331,30 +334,91 @@
         <!-- Venue Acoustic & Lighting Presets -->
         <div class="glass-card venue-presets-card">
           <div class="card-head-row">
-            <h2 class="card-title">🎛️ 会場アコースティック ＆ ライティング</h2>
-            <span id="venueAcousticDesc" class="muted-count">広大ホール残響 + 重低音ブースト</span>
+            <div>
+              <h2 class="card-title">🎛️ 会場アコースティック ＆ 音響エンジン</h2>
+              <p id="venueAcousticDesc" class="card-desc">膜屋根ドームの広がりある2.8秒残響・深く巡る重低音・45msプリディレイ</p>
+            </div>
+            <span id="bgReadyBadge" class="bg-ready-pill" title="通知バー・ロック画面操作＆バックグラウンド連続再生対応">📱 BG再生対応</span>
           </div>
-          <div class="venue-grid" id="venuePresetGrid">
-            <button type="button" class="venue-btn active" data-venue="dome">
-              <span class="v-icon">🏟️</span>
-              <span class="v-name">ドーム</span>
-              <span class="v-sub">超残響・レーザー</span>
+
+          <!-- Prominent 1-Tap Acoustic ON/OFF (Direct Comparison) Toggle -->
+          <div class="dsp-master-bar">
+            <div class="dsp-master-info">
+              <span class="dsp-master-title">🎧 音響エンジン（原音A/B比較）</span>
+              <span id="dspMasterSub" class="dsp-master-sub">現在: 🏟️ 東京ドーム 音響適用中</span>
+            </div>
+            <button type="button" id="dspBypassToggleBtn" class="dsp-master-btn active" aria-pressed="true">
+              <span class="dsp-led"></span>
+              <span id="dspBypassToggleLabel">音響 ON</span>
             </button>
-            <button type="button" class="venue-btn" data-venue="arena">
+          </div>
+
+          <div class="venue-grid" id="venuePresetGrid">
+            <button type="button" class="venue-btn active" data-venue="tokyo_dome">
+              <span class="v-icon">🏟️</span>
+              <span class="v-name">東京ドーム</span>
+              <span class="v-sub">膜屋根2.8s・重低音</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="vantelin_dome">
+              <span class="v-icon">🏟️</span>
+              <span class="v-name">バンテリンドーム</span>
+              <span class="v-sub">硬質屋根3.4s・明残響</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="ariake_arena">
               <span class="v-icon">🎤</span>
-              <span class="v-name">アリーナ</span>
-              <span class="v-sub">迫力音圧・スポット</span>
+              <span class="v-name">有明アリーナ</span>
+              <span class="v-sub">吸音1.3s・透明Vo</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="k_arena">
+              <span class="v-icon">💎</span>
+              <span class="v-name">Kアリーナ横浜</span>
+              <span class="v-sub">音楽専用0.9s・超高解像</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="budokan">
+              <span class="v-icon">🏯</span>
+              <span class="v-name">日本武道館</span>
+              <span class="v-sub">八角共鳴1.5s・一体感</span>
             </button>
             <button type="button" class="venue-btn" data-venue="livehouse">
               <span class="v-icon">🎸</span>
               <span class="v-name">ライブハウス</span>
-              <span class="v-sub">至近熱気・ストロボ</span>
+              <span class="v-sub">至近音圧・PA歪み</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="fes">
+              <span class="v-icon">🎪</span>
+              <span class="v-name">野外フェス</span>
+              <span class="v-sub">開放PA・エコー</span>
             </button>
             <button type="button" class="venue-btn" data-venue="drive">
               <span class="v-icon">🚗</span>
               <span class="v-name">深夜ドライブ</span>
-              <span class="v-sub">車内音場・ネオン</span>
+              <span class="v-sub">車内音場・重低音</span>
             </button>
+          </div>
+
+          <!-- Real-Time Seat Position & Venue Ambience Controls -->
+          <div class="acoustic-controls-panel">
+            <div class="seat-control-row">
+              <div class="acoustic-subhead">
+                <span class="seat-label">💺 座席ポジション</span>
+                <span id="acousticMetricsReadout" class="acoustic-metrics">Dry 84% ・ Wet 50% ・ Pre 45ms</span>
+              </div>
+              <div class="seat-selector" id="seatPositionGroup" role="group" aria-label="座席ポジション選択">
+                <button type="button" class="seat-btn" data-seat="front">🔥 最前列</button>
+                <button type="button" class="seat-btn active" data-seat="center">🎛️ アリーナ中央</button>
+                <button type="button" class="seat-btn" data-seat="back">🔭 スタンド後方</button>
+              </div>
+            </div>
+
+            <div class="ambience-control-row">
+              <div class="ambience-info">
+                <span class="seat-label">🌊 歓声・会場の空気感</span>
+                <span id="ambienceDesc" class="ambience-sub">会場特有の空間ノイズ・ざわめきを薄くブレンド</span>
+              </div>
+              <button type="button" id="ambienceToggleBtn" class="toggle-pill ambience-toggle" aria-pressed="false">
+                <span class="dot"></span><span id="ambienceToggleLabel">OFF</span>
+              </button>
+            </div>
           </div>
         </div>
 

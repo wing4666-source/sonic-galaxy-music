@@ -127,109 +127,311 @@
   ];
 
   const VENUES = {
-    dome: {
-      name: '🏟️ TOKYO DOME',
-      desc: '広大ホール残響 + 重低音ブースト + レーザー演出',
+    tokyo_dome: {
+      name: '🏟️ 東京ドーム',
+      shortName: '東京ドーム',
+      desc: '膜屋根ドームの広がりある2.8秒残響・深く巡る重低音・45msプリディレイ・柔らかな高域減衰',
+      irProfile: 'tokyo_dome',
       reverbSec: 2.8,
-      reverbDecay: 2.6,
-      wet: 0.42,
-      dry: 0.85,
-      lowGain: 4.5,
-      midGain: -1.0,
-      highGain: 1.5
+      reverbDecay: 2.35,
+      preDelaySec: 0.045,
+      wet: 0.48,
+      dry: 0.84,
+      wetLpFreq: 5400,
+      subGain: 5.2,
+      bodyGain: 1.4,
+      vocalGain: -0.6,
+      highGain: -1.4,
+      airFreq: 12600,
+      slapSec: 0.115,
+      slapGain: 0.05,
+      warmDrive: 0.14,
+      warmMix: 0.15,
+      ambience: 'dome'
     },
-    arena: {
-      name: '🎤 SUPER ARENA',
-      desc: '迫力アリーナ残響 + クリア音圧 + スポットライト',
-      reverbSec: 1.65,
-      reverbDecay: 2.4,
-      wet: 0.30,
+    vantelin_dome: {
+      name: '🏟️ バンテリンドーム ナゴヤ',
+      shortName: 'バンテリンドーム',
+      desc: '硬質な屋根・構造による長く明るい3.4秒ドーム残響・存在感ある高域反射テール',
+      irProfile: 'vantelin_dome',
+      reverbSec: 3.45,
+      reverbDecay: 2.05,
+      preDelaySec: 0.052,
+      wet: 0.56,
+      dry: 0.80,
+      wetLpFreq: 9600,
+      subGain: 4.4,
+      bodyGain: 0.6,
+      vocalGain: 0.8,
+      highGain: 2.4,
+      airFreq: 16200,
+      slapSec: 0.138,
+      slapGain: 0.10,
+      warmDrive: 0.10,
+      warmMix: 0.10,
+      ambience: 'dome'
+    },
+    ariake_arena: {
+      name: '🎤 有明アリーナ',
+      shortName: '有明アリーナ',
+      desc: '現代的な吸音バランスの1.3秒クリーン残響・濁りのない透明感あふれるボーカル',
+      irProfile: 'ariake_arena',
+      reverbSec: 1.32,
+      reverbDecay: 2.65,
+      preDelaySec: 0.024,
+      wet: 0.28,
+      dry: 0.94,
+      wetLpFreq: 7600,
+      subGain: 2.8,
+      bodyGain: -0.8,
+      vocalGain: 2.4,
+      highGain: 1.8,
+      airFreq: 17500,
+      slapSec: 0.058,
+      slapGain: 0.02,
+      warmDrive: 0.12,
+      warmMix: 0.12,
+      ambience: 'arena'
+    },
+    k_arena: {
+      name: '💎 Kアリーナ横浜',
+      shortName: 'Kアリーナ横浜',
+      desc: '音楽専用ホールの圧倒的ダイレクト感・0.9秒上質響き・超高解像ボーカル＆タイト低音',
+      irProfile: 'k_arena',
+      reverbSec: 0.92,
+      reverbDecay: 2.95,
+      preDelaySec: 0.016,
+      wet: 0.21,
+      dry: 0.98,
+      wetLpFreq: 10500,
+      subGain: 4.2,
+      bodyGain: -1.4,
+      vocalGain: 3.2,
+      highGain: 3.0,
+      airFreq: 19200,
+      slapSec: 0.040,
+      slapGain: 0.015,
+      warmDrive: 0.16,
+      warmMix: 0.14,
+      ambience: 'k_arena'
+    },
+    budokan: {
+      name: '🏯 日本武道館',
+      shortName: '日本武道館',
+      desc: '八角形・至近ステージの1.5秒共鳴・豊かで温かな中域プレゼンス＆観客の一体感',
+      irProfile: 'budokan',
+      reverbSec: 1.52,
+      reverbDecay: 2.45,
+      preDelaySec: 0.020,
+      wet: 0.34,
       dry: 0.92,
-      lowGain: 2.8,
-      midGain: 1.5,
-      highGain: 2.5
+      wetLpFreq: 6400,
+      subGain: 3.4,
+      bodyGain: 2.4,
+      vocalGain: 2.6,
+      highGain: 0.6,
+      airFreq: 14800,
+      slapSec: 0.048,
+      slapGain: 0.06,
+      warmDrive: 0.24,
+      warmMix: 0.22,
+      ambience: 'budokan'
     },
     livehouse: {
-      name: '🎸 LIVE HOUSE',
-      desc: '至近距離のタイト音圧 + 生々しいロック響き',
-      reverbSec: 0.6,
-      reverbDecay: 3.0,
-      wet: 0.18,
-      dry: 1.0,
-      lowGain: 3.8,
-      midGain: 2.6,
-      highGain: 1.0
+      name: '🎸 ライブハウス',
+      shortName: 'ライブハウス',
+      desc: '至近距離のタイトなキック音圧・アナログPAサチュレーション・0.7秒濃いルーム反射',
+      irProfile: 'livehouse',
+      reverbSec: 0.70,
+      reverbDecay: 3.1,
+      preDelaySec: 0.010,
+      wet: 0.24,
+      dry: 0.98,
+      wetLpFreq: 6000,
+      subGain: 4.8,
+      bodyGain: 2.2,
+      vocalGain: 2.8,
+      highGain: 0.8,
+      airFreq: 15000,
+      slapSec: 0.030,
+      slapGain: 0.05,
+      warmDrive: 0.50,
+      warmMix: 0.34,
+      ambience: 'livehouse'
+    },
+    fes: {
+      name: '🎪 野外フェス',
+      shortName: '野外フェス',
+      desc: '開放的な野外PA重低音・抜けの良いエアリー高域・野外特有のスラップバックエコー',
+      irProfile: 'fes',
+      reverbSec: 1.15,
+      reverbDecay: 3.3,
+      preDelaySec: 0.035,
+      wet: 0.17,
+      dry: 0.96,
+      wetLpFreq: 9400,
+      subGain: 4.2,
+      bodyGain: -1.2,
+      vocalGain: 1.8,
+      highGain: 3.4,
+      airFreq: 19200,
+      slapSec: 0.155,
+      slapGain: 0.16,
+      warmDrive: 0.20,
+      warmMix: 0.18,
+      ambience: 'fes'
     },
     drive: {
-      name: '🚗 MIDNIGHT DRIVE',
-      desc: '深夜の車内ステレオ音場 + ネオン夜景モード',
-      reverbSec: 0.32,
-      reverbDecay: 3.5,
-      wet: 0.12,
+      name: '🚗 深夜ドライブ',
+      shortName: '深夜ドライブ',
+      desc: 'タイトな車内キャビン初期反射・深みある車載サブウーファー重低音・親密な温もり',
+      irProfile: 'drive',
+      reverbSec: 0.34,
+      reverbDecay: 4.0,
+      preDelaySec: 0.006,
+      wet: 0.19,
       dry: 0.96,
-      lowGain: 5.2,
-      midGain: -0.5,
-      highGain: -2.0
+      wetLpFreq: 4800,
+      subGain: 6.2,
+      bodyGain: 1.8,
+      vocalGain: 1.4,
+      highGain: -1.8,
+      airFreq: 13400,
+      slapSec: 0.018,
+      slapGain: 0.04,
+      warmDrive: 0.26,
+      warmMix: 0.22,
+      ambience: 'drive'
     }
   };
 
-  // Ready-to-play Real-Feel LIVE Setlist Presets (Main Set + ENCORE)
+  const SEAT_POSITIONS = {
+    front: {
+      label: '最前列',
+      dryMult: 1.10,
+      wetMult: 0.56,
+      preDelayAdd: -0.014,
+      airMult: 1.15,
+      subAdd: 1.4,
+      vocalAdd: 1.2
+    },
+    center: {
+      label: 'アリーナ中央',
+      dryMult: 1.0,
+      wetMult: 1.0,
+      preDelayAdd: 0,
+      airMult: 1.0,
+      subAdd: 0,
+      vocalAdd: 0
+    },
+    back: {
+      label: 'スタンド後方',
+      dryMult: 0.78,
+      wetMult: 1.48,
+      preDelayAdd: 0.024,
+      airMult: 0.72,
+      subAdd: -0.8,
+      vocalAdd: -1.3
+    }
+  };
+
+  // Full-Concert (~20-song) LIVE Setlist Presets (Main Set 17 + ENCORE 3)
   const LIVE_SETLIST_PRESETS = {
     yuuri: {
-      title: '優里 アリーナツアー名曲セトリ',
+      title: '優里 フルアリーナ・イメージセトリ (20曲)',
       artist: '優里',
-      venue: 'arena',
-      main: ['ピーターパン', 'シャッター', 'レオ', 'かくれんぼ', 'インフィニティ', 'ドライフラワー', 'ベテルギウス'],
-      encore: ['ビリミリオン', 'カーテンコール']
+      venue: 'ariake_arena',
+      main: [
+        'ピーターパン', 'インフィニティ', '飛行船', 'シャッター', '夏音',
+        'かごめ', 'レオ', 'かくれんぼ', '桜晴', 'ミズキリ',
+        'クリスマスイブ', 'メリーゴーランド', '恋人じゃなくなった日', 'アストロノーツ',
+        'ドライフラワー', 'ベテルギウス', 'ヒーローの居ない街'
+      ],
+      encore: ['ビリミリオン', 'カーテンコール', 'うぉ']
     },
     nogizaka: {
-      title: '乃木坂46 真夏の全国ツアー・ドーム定番セトリ',
+      title: '乃木坂46 東京ドーム・イメージセトリ (20曲)',
       artist: '乃木坂46',
-      venue: 'dome',
-      main: ['おいでシャンプー', 'ガールズルール', '裸足でSummer', 'インフルエンサー', 'シンクロニシティ', 'サヨナラの意味', '帰り道は遠回りしたくなる', 'Monopoly'],
-      encore: ['乃木坂の詩']
+      venue: 'tokyo_dome',
+      main: [
+        'ガールズルール', '太陽ノック', '夏のFree&Easy', '裸足でSummer', 'ジコチューで行こう!',
+        'おいでシャンプー', '制服のマネキン', 'インフルエンサー', '逃げ水', 'いつかできるから今日できる',
+        'きっかけ', '君の名は希望', 'サヨナラの意味', 'シンクロニシティ', '帰り道は遠回りしたくなる',
+        'Sing Out!', 'おひとりさま天国'
+      ],
+      encore: ['Monopoly', 'チートデイ', '乃木坂の詩']
     },
     novelbright: {
-      title: 'Novelbright 熱狂ライブ定番セトリ',
+      title: 'Novelbright 武道館フルライブ・イメージセトリ (20曲)',
       artist: 'Novelbright',
-      venue: 'livehouse',
-      main: ['開幕宣言', 'Sunny drop', '愛とか恋とか', '夢花火', 'ツキミソウ', '拝啓、親愛なる君へ', 'Walking with you'],
-      encore: ['Morning Light']
+      venue: 'budokan',
+      main: [
+        '開幕宣言', 'Sunny drop', ' seeker', 'Count on me', 'フェアリーテール',
+        '愛とか恋とか', '雪の音', '夢花火', 'また明日', 'ツキミソウ',
+        'ふたつの影', '夜空に咲く花', 'ハミングバード', '青春旗',
+        'Awesome Life', '拝啓、親愛なる君へ', 'Walking with you'
+      ].map((s) => s.trim()),
+      encore: ['アイビー', 'Cantabile', 'Morning Light']
     },
     mrs: {
-      title: 'Mrs. GREEN APPLE ドーム熱狂セトリ',
+      title: 'Mrs. GREEN APPLE Kアリーナ・イメージセトリ (20曲)',
       artist: 'Mrs. GREEN APPLE',
-      venue: 'dome',
-      main: ['ダンスホール', '青と夏', 'ライラック', 'Soranji', '点描の唄', 'インフェルノ', 'ケセラセラ'],
-      encore: ['僕のこと']
+      venue: 'k_arena',
+      main: [
+        'ダンスホール', '青と夏', 'ロマンチシズム', 'WanteD! WanteD!', 'StaRt',
+        'インフェルノ', 'ライラック', 'コロンブス', 'Magic', 'ANTENNA',
+        '点描の唄', 'Soranji', '春愁', 'ナハトムジーク', 'Dear',
+        'ビターバカンス', 'ケセラセラ'
+      ],
+      encore: ['私は最強', '僕のこと', 'familie']
     },
     yoasobi: {
-      title: 'YOASOBI ドームツアー定番セトリ',
+      title: 'YOASOBI 東京ドーム・イメージセトリ (20曲)',
       artist: 'YOASOBI',
-      venue: 'dome',
-      main: ['祝福', '夜に駆ける', '怪物', 'たぶん', '勇者', '群青', 'アイドル'],
-      encore: ['アドベンチャー']
+      venue: 'tokyo_dome',
+      main: [
+        '祝福', '夜に駆ける', '三原色', 'セブンティーン', 'ハルジオン',
+        'もう少しだけ', 'たぶん', 'ハルカ', '優しい彗星', 'アンコール',
+        'ツバメ', 'ラブレター', '大正浪漫', '怪物', '勇者',
+        'Biri-Biri', '群青'
+      ],
+      encore: ['アイドル', 'UNDEAD', 'アドベンチャー']
     },
     yonezu: {
-      title: '米津玄師 アリーナツアー定番セトリ',
+      title: '米津玄師 バンテリンドーム・イメージセトリ (20曲)',
       artist: '米津玄師',
-      venue: 'arena',
-      main: ['感電', 'LOSER', 'ピースサイン', 'アイネクライネ', 'Lemon', '地球儀', 'KICK BACK'],
-      encore: ['さよーならまたいつか!']
+      venue: 'vantelin_dome',
+      main: [
+        'RED OUT', '感電', 'LOSER', 'ピースサイン', '春雷',
+        'アイネクライネ', 'メトロノーム', '灰色と青', 'Flamingo', '馬と鹿',
+        'パプリカ', 'Pale Blue', 'M八七', '地球儀', 'LADY',
+        'Lemon', 'KICK BACK'
+      ],
+      encore: ['さよーならまたいつか!', '毎日', 'がらくた']
     },
     oor: {
-      title: 'ONE OK ROCK ドームロックセトリ',
+      title: 'ONE OK ROCK 東京ドーム・イメージセトリ (20曲)',
       artist: 'ONE OK ROCK',
-      venue: 'dome',
-      main: ['The Beginning', 'Clock Strikes', 'Wherever you are', 'We are', 'Stand Out Fit In', 'Wasted Nights'],
-      encore: ['完全感覚Dreamer']
+      venue: 'tokyo_dome',
+      main: [
+        'Save Yourself', 'Taking Off', 'Deeper Deeper', 'Clock Strikes', 'Mighty Long Fall',
+        'Cry out', 'Renegades', 'Neon', 'Vandalize', 'Heartache',
+        'Wherever you are', 'Be the light', 'C.h.a.o.s.m.y.t.h.', 'Make It Out Alive',
+        'Stand Out Fit In', 'The Beginning', 'We are'
+      ],
+      encore: ['Delusion:All', 'Wasted Nights', '完全感覚Dreamer']
     },
     taylor: {
-      title: 'Taylor Swift THE ERAS TOUR 定番セトリ',
+      title: 'Taylor Swift 東京ドーム ERAS・イメージセトリ (20曲)',
       artist: 'Taylor Swift',
-      venue: 'dome',
-      main: ['Cruel Summer', 'Blank Space', 'Style', 'Love Story', 'Anti-Hero', 'Shake It Off'],
-      encore: ['Karma']
+      venue: 'tokyo_dome',
+      main: [
+        'Cruel Summer', 'Lover', 'You Belong With Me', 'Love Story', 'Fearless',
+        'Enchanted', '22', 'We Are Never Ever Getting Back Together', 'All Too Well',
+        'Blank Space', 'Style', 'Wildest Dreams', 'Delicate', 'Look What You Made Me Do',
+        'cardigan', 'august', 'Anti-Hero'
+      ],
+      encore: ['Fortnight', 'Shake It Off', 'Karma']
     }
   };
 
@@ -275,12 +477,19 @@
     taibanSetlist: [],
 
     // Live Venue & Queue
-    venue: 'dome',
+    venue: 'tokyo_dome',
+    seatPosition: 'center', // 'front' | 'center' | 'back'
+    dspBypass: false, // true = clean flat direct bypass (A/B comparison)
+    ambienceEnabled: false,
     penlightColor: 'auto',
     autoRelay: true,
     liveQueue: [],
     liveQueueTitle: '銀河のおすすめセットリスト',
     liveQueueIndex: -1,
+
+    // Background & Rendering Lifecycle
+    isDocumentHidden: Boolean(document.hidden),
+    rafId: null,
 
     // Audio Playback
     currentTrack: null,
@@ -401,6 +610,14 @@
     stageYtMusicBtn: $('stageYtMusicBtn'),
     venuePresetGrid: $('venuePresetGrid'),
     venueAcousticDesc: $('venueAcousticDesc'),
+    dspBypassToggleBtn: $('dspBypassToggleBtn'),
+    dspBypassToggleLabel: $('dspBypassToggleLabel'),
+    dspMasterSub: $('dspMasterSub'),
+    seatPositionGroup: $('seatPositionGroup'),
+    acousticMetricsReadout: $('acousticMetricsReadout'),
+    ambienceToggleBtn: $('ambienceToggleBtn'),
+    ambienceToggleLabel: $('ambienceToggleLabel'),
+    ambienceDesc: $('ambienceDesc'),
     penlightSwatches: $('penlightSwatches'),
     liveQueueTitle: $('liveQueueTitle'),
     liveQueueSubtitle: $('liveQueueSubtitle'),
@@ -642,8 +859,8 @@
     return results;
   }
 
-  async function fetchBestArtistSongs(query, team = null, maxSongs = 45) {
-    const searchRes = await fetchItunesSearch(query, 40);
+  async function fetchBestArtistSongs(query, team = null, maxSongs = 60) {
+    const searchRes = await fetchItunesSearch(query, 50);
     if (!searchRes.length) return { artistName: query, artistId: null, tracks: [] };
 
     // Count dominant artistId from top search matches
@@ -669,7 +886,7 @@
     if (bestId && bestCount >= 2) {
       resolvedName = names.get(bestId) || query;
       try {
-        const lookupRes = await fetchArtistCatalog(bestId, 140);
+        const lookupRes = await fetchArtistCatalog(bestId, 180);
         if (lookupRes.length >= 5) {
           rawTracks = [...searchRes.filter((r) => r.artistId === bestId), ...lookupRes];
         }
@@ -681,34 +898,80 @@
   }
 
   // -----------------------------
-  // Web Audio DSP + Safe Fallback Audio Engine
+  // Studio-Grade Venue Web Audio DSP + Background Audio Engine
   // -----------------------------
   class SonicAudioEngine {
     constructor() {
       this.audio = new Audio();
       this.audio.crossOrigin = 'anonymous';
       this.audio.preload = 'auto';
+      this.audio.playsInline = true;
+      this.audio.setAttribute('playsinline', '');
 
       this.fallbackAudio = new Audio();
       this.fallbackAudio.preload = 'auto';
+      this.fallbackAudio.playsInline = true;
+      this.fallbackAudio.setAttribute('playsinline', '');
 
       this.ctx = null;
       this.sfxCtx = null;
       this.sourceNode = null;
-      this.analyser = null;
-      this.convolver = null;
-      this.dryGain = null;
-      this.wetGain = null;
-      this.lowEQ = null;
-      this.midEQ = null;
+      this.inputGain = null;
+      this.subEQ = null;
+      this.bodyEQ = null;
+      this.vocalEQ = null;
       this.highEQ = null;
-      this.freqData = new Uint8Array(64);
+      this.airFilter = null;
+      this.cleanGain = null;
+      this.shaper = null;
+      this.warmGain = null;
+      this.preBus = null;
+      this.dryGain = null;
+      this.preDelay = null;
+      this.convolver = null;
+      this.wetLP = null;
+      this.wetGain = null;
+      this.slapDelay = null;
+      this.slapFilter = null;
+      this.slapGain = null;
+      this.masterBus = null;
+      this.compressor = null;
+      this.makeupGain = null;
+      this.analyser = null;
+
+      // Procedural Venue Ambience Bed
+      this.ambSource = null;
+      this.ambFilter1 = null;
+      this.ambFilter2 = null;
+      this.ambGain = null;
+      this.ambNoiseBuffer = null;
+
+      this.irCache = new Map();
+      this.freqData = new Uint8Array(128);
+      this.peakHold = new Float32Array(32);
       this.dspReady = false;
       this.useFallback = false;
+      this.liveFftConfirmed = false;
+      this.lastRealFftPeak = 0;
+      this.lastRealFftSum = 0;
       this.currentUrl = '';
 
       this.bindEvents(this.audio, false);
       this.bindEvents(this.fallbackAudio, true);
+      this.installMobileUnlock();
+      this.publishDebugState();
+    }
+
+    installMobileUnlock() {
+      const unlock = () => {
+        const ctx = this.ctx || this.sfxCtx;
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      };
+      ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((evt) => {
+        window.addEventListener(evt, unlock, { passive: true });
+      });
     }
 
     bindEvents(el, isFallback) {
@@ -720,9 +983,30 @@
         if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
         this.onEnded();
       });
+      el.addEventListener('play', () => {
+        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        state.isPlaying = true;
+        if (this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+        this.updateAmbienceState();
+        updateMediaSession();
+        syncPlayerUI();
+        this.publishDebugState();
+      });
+      el.addEventListener('pause', () => {
+        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!el.ended) {
+          state.isPlaying = false;
+          this.updateAmbienceState();
+          updateMediaSession();
+          syncPlayerUI();
+          this.publishDebugState();
+        }
+      });
       el.addEventListener('error', () => {
         if (!isFallback && !this.useFallback && this.currentUrl) {
-          // Automatic CORS/Web Audio fallback to standard <audio>
+          // Automatic safe CORS/Web Audio fallback to standard <audio>
           this.switchToFallback();
         }
       });
@@ -731,7 +1015,7 @@
     ensureSfxContext() {
       if (!this.sfxCtx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) this.sfxCtx = new AudioCtx();
+        if (AudioCtx) this.sfxCtx = new AudioCtx({ latencyHint: 'playback' });
       }
       if (this.sfxCtx && this.sfxCtx.state === 'suspended') {
         this.sfxCtx.resume().catch(() => {});
@@ -739,93 +1023,463 @@
       return this.sfxCtx;
     }
 
+    makeSaturationCurve(amount = 0.25) {
+      const n = 2048;
+      const curve = new Float32Array(n);
+      const k = Math.max(0.001, amount * 28);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / n - 1;
+        curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
+      }
+      return curve;
+    }
+
     initDsp() {
       if (this.dspReady || this.useFallback) return;
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) throw new Error('No WebAudio');
-        this.ctx = this.sfxCtx || new AudioCtx();
+        this.ctx = this.sfxCtx || new AudioCtx({ latencyHint: 'playback' });
         this.sfxCtx = this.ctx;
 
         this.sourceNode = this.ctx.createMediaElementSource(this.audio);
-        this.lowEQ = this.ctx.createBiquadFilter();
-        this.lowEQ.type = 'lowshelf';
-        this.lowEQ.frequency.value = 140;
+        this.inputGain = this.ctx.createGain();
+        this.inputGain.gain.value = 0.90;
 
-        this.midEQ = this.ctx.createBiquadFilter();
-        this.midEQ.type = 'peaking';
-        this.midEQ.frequency.value = 1200;
-        this.midEQ.Q.value = 1.0;
+        // 5-Band Studio Venue EQ + Distance Air Roll-off
+        this.subEQ = this.ctx.createBiquadFilter();
+        this.subEQ.type = 'lowshelf';
+        this.subEQ.frequency.value = 78;
+
+        this.bodyEQ = this.ctx.createBiquadFilter();
+        this.bodyEQ.type = 'peaking';
+        this.bodyEQ.frequency.value = 260;
+        this.bodyEQ.Q.value = 0.95;
+
+        this.vocalEQ = this.ctx.createBiquadFilter();
+        this.vocalEQ.type = 'peaking';
+        this.vocalEQ.frequency.value = 2450;
+        this.vocalEQ.Q.value = 1.05;
 
         this.highEQ = this.ctx.createBiquadFilter();
         this.highEQ.type = 'highshelf';
-        this.highEQ.frequency.value = 6000;
+        this.highEQ.frequency.value = 7200;
 
-        this.convolver = this.ctx.createConvolver();
+        this.airFilter = this.ctx.createBiquadFilter();
+        this.airFilter.type = 'lowpass';
+        this.airFilter.frequency.value = 16000;
+        this.airFilter.Q.value = 0.55;
+
+        // Parallel Analog PA Warmth Saturation
+        this.cleanGain = this.ctx.createGain();
+        this.cleanGain.gain.value = 1.0;
+        this.shaper = this.ctx.createWaveShaper();
+        this.shaper.oversample = '2x';
+        this.shaper.curve = this.makeSaturationCurve(0.2);
+        this.warmGain = this.ctx.createGain();
+        this.warmGain.gain.value = 0.0;
+
+        this.preBus = this.ctx.createGain();
+        this.preBus.gain.value = 1.0;
+
+        // Dry / Pre-Delay + Stereo Convolver Reverb / Outdoor Slapback Delay
         this.dryGain = this.ctx.createGain();
+        this.preDelay = this.ctx.createDelay(0.25);
+        this.convolver = this.ctx.createConvolver();
+        this.wetLP = this.ctx.createBiquadFilter();
+        this.wetLP.type = 'lowpass';
+        this.wetLP.frequency.value = 7000;
+        this.wetLP.Q.value = 0.5;
         this.wetGain = this.ctx.createGain();
 
+        this.slapDelay = this.ctx.createDelay(0.4);
+        this.slapFilter = this.ctx.createBiquadFilter();
+        this.slapFilter.type = 'bandpass';
+        this.slapFilter.frequency.value = 1800;
+        this.slapFilter.Q.value = 0.7;
+        this.slapGain = this.ctx.createGain();
+        this.slapGain.gain.value = 0;
+
+        // Master Bus + Mastering Limiter Compressor + Analyser
+        this.masterBus = this.ctx.createGain();
+        this.masterBus.gain.value = 1.0;
+
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -10.5;
+        this.compressor.knee.value = 16;
+        this.compressor.ratio.value = 4.0;
+        this.compressor.attack.value = 0.004;
+        this.compressor.release.value = 0.16;
+
+        this.makeupGain = this.ctx.createGain();
+        this.makeupGain.gain.value = 1.06;
+
         this.analyser = this.ctx.createAnalyser();
-        this.analyser.fftSize = 128;
-        this.analyser.smoothingTimeConstant = 0.78;
+        this.analyser.fftSize = 256;
+        this.analyser.smoothingTimeConstant = 0.76;
         this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
 
-        // Chain: source -> EQ -> split(dry, convolver -> wet) -> analyser -> destination
-        this.sourceNode.connect(this.lowEQ);
-        this.lowEQ.connect(this.midEQ);
-        this.midEQ.connect(this.highEQ);
+        // Signal Routing
+        this.sourceNode.connect(this.inputGain);
+        this.inputGain.connect(this.subEQ);
+        this.subEQ.connect(this.bodyEQ);
+        this.bodyEQ.connect(this.vocalEQ);
+        this.vocalEQ.connect(this.highEQ);
+        this.highEQ.connect(this.airFilter);
 
-        this.highEQ.connect(this.dryGain);
-        this.highEQ.connect(this.convolver);
-        this.convolver.connect(this.wetGain);
+        // Parallel Warmth Blend
+        this.airFilter.connect(this.cleanGain);
+        this.airFilter.connect(this.shaper);
+        this.shaper.connect(this.warmGain);
+        this.cleanGain.connect(this.preBus);
+        this.warmGain.connect(this.preBus);
 
-        this.dryGain.connect(this.analyser);
-        this.wetGain.connect(this.analyser);
+        // Dry Path
+        this.preBus.connect(this.dryGain);
+        this.dryGain.connect(this.masterBus);
+
+        // Stereo Reverb Path (Pre-Delay -> Convolver -> Wet LP -> Wet Gain)
+        this.preBus.connect(this.preDelay);
+        this.preDelay.connect(this.convolver);
+        this.convolver.connect(this.wetLP);
+        this.wetLP.connect(this.wetGain);
+        this.wetGain.connect(this.masterBus);
+
+        // Outdoor / Wall Slapback Reflection Path
+        this.preBus.connect(this.slapDelay);
+        this.slapDelay.connect(this.slapFilter);
+        this.slapFilter.connect(this.slapGain);
+        this.slapGain.connect(this.masterBus);
+
+        // Mastering Output
+        this.masterBus.connect(this.compressor);
+        this.compressor.connect(this.makeupGain);
+        this.makeupGain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
 
+        // Procedural Venue Ambience Chain
+        this.initAmbienceNodes();
+
         this.dspReady = true;
-        this.applyVenue(state.venue);
-        dom.dspStatusBadge.textContent = '🎛️ 音響DSP LIVE';
+        this.applyAcousticSettings();
+        this.updateDspBadge();
+        this.publishDebugState();
       } catch (_) {
         this.useFallback = true;
         state.audioFallbackMode = true;
-        dom.dspStatusBadge.textContent = '🎵 標準再生モード';
+        this.updateDspBadge();
+        this.publishDebugState();
       }
     }
 
-    createImpulseResponse(seconds, decay) {
+    initAmbienceNodes() {
+      if (!this.ctx || this.ambGain) return;
+      try {
+        const dur = 4.0;
+        const len = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+        // Generate smooth pink-ish stereo bed noise with seamless crossfade wrap
+        for (let ch = 0; ch < 2; ch++) {
+          const d = buf.getChannelData(ch);
+          let b0 = 0, b1 = 0, b2 = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.997 * b0 + white * 0.029;
+            b1 = 0.985 * b1 + white * 0.032;
+            b2 = 0.950 * b2 + white * 0.048;
+            // Slow organic crowd swell modulation
+            const swell = 0.85 + 0.15 * Math.sin((i / len) * Math.PI * 2 * (ch === 0 ? 2 : 3));
+            d[i] = (b0 + b1 + b2 + white * 0.015) * swell;
+          }
+          // Crossfade last 0.2s with start for zero loop click
+          const fadeLen = Math.floor(this.ctx.sampleRate * 0.2);
+          for (let i = 0; i < fadeLen; i++) {
+            const t = i / fadeLen;
+            d[len - fadeLen + i] = d[len - fadeLen + i] * (1 - t) + d[i] * t;
+          }
+        }
+        this.ambNoiseBuffer = buf;
+
+        this.ambFilter1 = this.ctx.createBiquadFilter();
+        this.ambFilter1.type = 'bandpass';
+        this.ambFilter1.frequency.value = 650;
+        this.ambFilter1.Q.value = 0.7;
+
+        this.ambFilter2 = this.ctx.createBiquadFilter();
+        this.ambFilter2.type = 'lowpass';
+        this.ambFilter2.frequency.value = 1800;
+
+        this.ambGain = this.ctx.createGain();
+        this.ambGain.gain.value = 0.0;
+
+        this.ambFilter1.connect(this.ambFilter2);
+        this.ambFilter2.connect(this.ambGain);
+        this.ambGain.connect(this.masterBus);
+
+        this.ambSource = this.ctx.createBufferSource();
+        this.ambSource.buffer = this.ambNoiseBuffer;
+        this.ambSource.loop = true;
+        this.ambSource.connect(this.ambFilter1);
+        this.ambSource.start();
+      } catch (_) {}
+    }
+
+    createImpulseResponse(venueKey) {
       if (!this.ctx) return null;
+      if (this.irCache.has(venueKey)) return this.irCache.get(venueKey);
+
+      const preset = VENUES[venueKey] || VENUES.tokyo_dome;
       const rate = this.ctx.sampleRate;
-      const length = Math.max(1, Math.floor(rate * seconds));
+      const length = Math.max(1, Math.floor(rate * preset.reverbSec));
       const impulse = this.ctx.createBuffer(2, length, rate);
+
+      // Venue-specific stereo early reflections + air-damped late diffusion tail
+      const earlyTapsByProfile = {
+        tokyo_dome: [
+          [0.018, 0.42, 0.30], [0.031, 0.28, 0.40], [0.049, 0.34, 0.25], [0.072, 0.22, 0.30]
+        ],
+        vantelin_dome: [
+          [0.020, 0.55, 0.38], [0.036, 0.40, 0.52], [0.058, 0.46, 0.36], [0.088, 0.34, 0.42], [0.115, 0.28, 0.24]
+        ],
+        ariake_arena: [
+          [0.012, 0.35, 0.28], [0.024, 0.24, 0.32], [0.041, 0.18, 0.20]
+        ],
+        k_arena: [
+          [0.009, 0.32, 0.26], [0.017, 0.24, 0.30], [0.029, 0.16, 0.18]
+        ],
+        budokan: [
+          [0.011, 0.48, 0.42], [0.021, 0.42, 0.46], [0.033, 0.34, 0.36], [0.047, 0.26, 0.28]
+        ],
+        livehouse: [
+          [0.006, 0.55, 0.44], [0.013, 0.44, 0.52], [0.022, 0.30, 0.34]
+        ],
+        fes: [
+          [0.028, 0.22, 0.18], [0.064, 0.16, 0.20]
+        ],
+        drive: [
+          [0.003, 0.62, 0.52], [0.007, 0.46, 0.54], [0.013, 0.30, 0.26]
+        ]
+      };
+
+      const dampingByProfile = {
+        tokyo_dome: 0.32,
+        vantelin_dome: 0.10, // harder brighter reflective dome roof
+        ariake_arena: 0.26,
+        k_arena: 0.18,
+        budokan: 0.28,
+        livehouse: 0.30,
+        fes: 0.16,
+        drive: 0.42
+      };
+
+      const taps = earlyTapsByProfile[preset.irProfile] || earlyTapsByProfile.tokyo_dome;
+      const damp = dampingByProfile[preset.irProfile] ?? 0.25;
+
       for (let ch = 0; ch < 2; ch++) {
         const data = impulse.getChannelData(ch);
+        let lpState = 0;
+        // Deterministic-feeling decorrelated stereo late tail
         for (let i = 0; i < length; i++) {
-          const env = Math.pow(1 - i / length, decay);
-          data[i] = (Math.random() * 2 - 1) * env * 0.65;
+          const progress = i / length;
+          const env = Math.pow(1 - progress, preset.reverbDecay);
+          const rawNoise = Math.random() * 2 - 1;
+          // Time-varying one-pole lowpass damping (air absorbs highs over time)
+          const alpha = clamp(1 - damp * (0.35 + progress * 0.9), 0.08, 0.95);
+          lpState = lpState + alpha * (rawNoise - lpState);
+          // Gentle fade-in over first 8ms so early reflections stay crisp
+          const attack = Math.min(1, i / (rate * 0.008));
+          data[i] = lpState * env * attack * 0.58;
+        }
+        // Stamp distinct venue early reflections
+        for (const [sec, gainL, gainR] of taps) {
+          const idx = Math.floor(sec * rate);
+          if (idx > 0 && idx < length - 8) {
+            const g = (ch === 0 ? gainL : gainR) * 0.48;
+            data[idx] += g;
+            data[idx + 2] += g * 0.45;
+            data[idx + 5] -= g * 0.2;
+          }
         }
       }
+
+      this.irCache.set(venueKey, impulse);
       return impulse;
     }
 
-    applyVenue(venueKey) {
-      const preset = VENUES[venueKey] || VENUES.dome;
+    computeEffectiveParams() {
+      const preset = VENUES[state.venue] || VENUES.tokyo_dome;
+      if (state.dspBypass) {
+        return {
+          bypass: true,
+          dry: 1.0,
+          wet: 0.0,
+          preDelaySec: 0.0,
+          subGain: 0,
+          bodyGain: 0,
+          vocalGain: 0,
+          highGain: 0,
+          airFreq: 20000,
+          wetLpFreq: 20000,
+          slapSec: 0.01,
+          slapGain: 0,
+          warmDrive: 0,
+          warmMix: 0,
+          makeup: 1.0
+        };
+      }
+
+      const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+      const dry = clamp(preset.dry * seat.dryMult, 0.55, 1.08);
+      const wet = clamp(preset.wet * seat.wetMult, 0.04, 0.82);
+      const preDelaySec = clamp(preset.preDelaySec + seat.preDelayAdd, 0.002, 0.12);
+      const airFreq = clamp(preset.airFreq * seat.airMult, 7200, 20000);
+      const subGain = clamp(preset.subGain + seat.subAdd, -3, 8.5);
+      const vocalGain = clamp(preset.vocalGain + seat.vocalAdd, -4, 5.5);
+      return {
+        bypass: false,
+        dry,
+        wet,
+        preDelaySec,
+        subGain,
+        bodyGain: preset.bodyGain,
+        vocalGain,
+        highGain: preset.highGain,
+        airFreq,
+        wetLpFreq: preset.wetLpFreq,
+        slapSec: preset.slapSec,
+        slapGain: preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0),
+        warmDrive: preset.warmDrive,
+        warmMix: preset.warmMix,
+        makeup: 1.06
+      };
+    }
+
+    applyAcousticSettings() {
+      const p = this.computeEffectiveParams();
+
+      // Update live acoustic metrics UI readout
+      if (dom.acousticMetricsReadout) {
+        if (p.bypass) {
+          dom.acousticMetricsReadout.textContent = '原音フラットバイパス中（A/B比較）';
+        } else {
+          const dryPct = Math.round(p.dry * 100);
+          const wetPct = Math.round(p.wet * 100);
+          const preMs = Math.round(p.preDelaySec * 1000);
+          dom.acousticMetricsReadout.textContent = `Dry ${dryPct}% ・ Wet ${wetPct}% ・ Pre ${preMs}ms`;
+        }
+      }
+
       if (this.dspReady && this.ctx) {
         try {
-          this.convolver.buffer = this.createImpulseResponse(preset.reverbSec, preset.reverbDecay);
-          this.dryGain.gain.setTargetAtTime(preset.dry, this.ctx.currentTime, 0.05);
-          this.wetGain.gain.setTargetAtTime(preset.wet, this.ctx.currentTime, 0.05);
-          this.lowEQ.gain.setTargetAtTime(preset.lowGain, this.ctx.currentTime, 0.05);
-          this.midEQ.gain.setTargetAtTime(preset.midGain, this.ctx.currentTime, 0.05);
-          this.highEQ.gain.setTargetAtTime(preset.highGain, this.ctx.currentTime, 0.05);
+          const t = this.ctx.currentTime;
+          const tau = 0.045;
+          if (!p.bypass) {
+            const ir = this.createImpulseResponse(state.venue);
+            if (ir && this.convolver.buffer !== ir) {
+              this.convolver.buffer = ir;
+            }
+          }
+          this.subEQ.gain.setTargetAtTime(p.subGain, t, tau);
+          this.bodyEQ.gain.setTargetAtTime(p.bodyGain, t, tau);
+          this.vocalEQ.gain.setTargetAtTime(p.vocalGain, t, tau);
+          this.highEQ.gain.setTargetAtTime(p.highGain, t, tau);
+          this.airFilter.frequency.setTargetAtTime(p.airFreq, t, tau);
+
+          if (p.warmDrive > 0.01 && p.warmMix > 0.01) {
+            this.shaper.curve = this.makeSaturationCurve(p.warmDrive);
+            this.cleanGain.gain.setTargetAtTime(1 - p.warmMix * 0.55, t, tau);
+            this.warmGain.gain.setTargetAtTime(p.warmMix * 0.58, t, tau);
+          } else {
+            this.cleanGain.gain.setTargetAtTime(1.0, t, tau);
+            this.warmGain.gain.setTargetAtTime(0.0, t, tau);
+          }
+
+          this.dryGain.gain.setTargetAtTime(p.dry, t, tau);
+          this.preDelay.delayTime.setTargetAtTime(p.preDelaySec, t, tau);
+          this.wetLP.frequency.setTargetAtTime(p.wetLpFreq, t, tau);
+          this.wetGain.gain.setTargetAtTime(p.wet, t, tau);
+
+          this.slapDelay.delayTime.setTargetAtTime(p.slapSec, t, tau);
+          this.slapGain.gain.setTargetAtTime(p.slapGain, t, tau);
+
+          this.makeupGain.gain.setTargetAtTime(p.makeup, t, tau);
         } catch (_) {}
       }
+
+      this.updateAmbienceState();
+      this.updateDspBadge();
+      this.publishDebugState();
+    }
+
+    updateAmbienceState() {
+      if (!this.dspReady || !this.ctx || !this.ambGain || !this.ambFilter1 || !this.ambFilter2) return;
+      const t = this.ctx.currentTime;
+      const preset = VENUES[state.venue] || VENUES.tokyo_dome;
+      const active = state.ambienceEnabled && !state.dspBypass && state.isPlaying;
+
+      const ambProfiles = {
+        dome: { bp: 520, q: 0.65, lp: 1500, gain: 0.068 },
+        arena: { bp: 740, q: 0.75, lp: 2000, gain: 0.058 },
+        k_arena: { bp: 680, q: 0.85, lp: 1700, gain: 0.042 },
+        budokan: { bp: 860, q: 0.7, lp: 2200, gain: 0.065 },
+        livehouse: { bp: 980, q: 0.6, lp: 2600, gain: 0.055 },
+        fes: { bp: 1150, q: 0.5, lp: 3400, gain: 0.062 },
+        drive: { bp: 180, q: 0.7, lp: 520, gain: 0.052 }
+      };
+      const prof = ambProfiles[preset.ambience] || ambProfiles.dome;
+      try {
+        this.ambFilter1.frequency.setTargetAtTime(prof.bp, t, 0.12);
+        this.ambFilter1.Q.setTargetAtTime(prof.q, t, 0.12);
+        this.ambFilter2.frequency.setTargetAtTime(prof.lp, t, 0.12);
+        this.ambGain.gain.setTargetAtTime(active ? prof.gain : 0.0, t, 0.25);
+      } catch (_) {}
+    }
+
+    updateDspBadge() {
+      if (!dom.dspStatusBadge) return;
+      if (this.useFallback) {
+        dom.dspStatusBadge.textContent = '🎵 標準再生（CORS回避）';
+      } else if (!this.dspReady) {
+        dom.dspStatusBadge.textContent = '🎛️ DSP 待機中';
+      } else if (state.dspBypass) {
+        dom.dspStatusBadge.textContent = '🎧 原音フラット（OFF）';
+      } else if (this.liveFftConfirmed) {
+        dom.dspStatusBadge.textContent = '🎛️ REAL DSP LIVE';
+      } else {
+        dom.dspStatusBadge.textContent = '🎛️ 音響DSP LIVE';
+      }
+    }
+
+    applyVenue(venueKey) {
+      if (VENUES[venueKey]) state.venue = venueKey;
+      this.applyAcousticSettings();
+    }
+
+    publishDebugState() {
+      window.__SONIC_DSP_DEBUG__ = {
+        dspReady: this.dspReady,
+        useFallback: this.useFallback,
+        ctxState: this.ctx ? this.ctx.state : 'uninitialized',
+        liveFftConfirmed: this.liveFftConfirmed,
+        lastRealFftPeak: this.lastRealFftPeak,
+        lastRealFftSum: this.lastRealFftSum,
+        venue: state.venue,
+        seatPosition: state.seatPosition,
+        dspBypass: state.dspBypass,
+        ambienceEnabled: state.ambienceEnabled,
+        isPlaying: state.isPlaying,
+        queueLength: state.liveQueue.length,
+        mediaSessionSupported: 'mediaSession' in navigator,
+        mediaSessionState: ('mediaSession' in navigator) ? navigator.mediaSession.playbackState : 'unsupported',
+        isDocumentHidden: state.isDocumentHidden
+      };
     }
 
     switchToFallback() {
       this.useFallback = true;
       state.audioFallbackMode = true;
-      dom.dspStatusBadge.textContent = '🎵 標準再生モード';
+      this.updateDspBadge();
+      this.publishDebugState();
       try { this.audio.pause(); } catch (_) {}
       if (this.currentUrl) {
         this.fallbackAudio.src = this.currentUrl;
@@ -845,7 +1499,7 @@
       this.currentUrl = url;
       if (!this.useFallback) {
         this.initDsp();
-        if (this.ctx && this.ctx.state === 'suspended') {
+        if (this.ctx && this.ctx.state !== 'running') {
           try { await this.ctx.resume(); } catch (_) {}
         }
       }
@@ -856,14 +1510,20 @@
         el.currentTime = 0;
         await el.play();
         state.isPlaying = true;
+        this.updateAmbienceState();
+        updateMediaSession();
+        this.publishDebugState();
         return true;
       } catch (err) {
         if (!this.useFallback) {
           this.switchToFallback();
           state.isPlaying = true;
+          updateMediaSession();
+          this.publishDebugState();
           return true;
         }
         state.isPlaying = false;
+        updateMediaSession();
         showToast('再生をタップで開始してください');
         return false;
       }
@@ -873,15 +1533,33 @@
       const el = this.activeEl();
       if (!this.currentUrl) return;
       if (el.paused) {
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
         el.play().then(() => {
           state.isPlaying = true;
+          this.updateAmbienceState();
+          updateMediaSession();
           syncPlayerUI();
         }).catch(() => {});
       } else {
         el.pause();
         state.isPlaying = false;
+        this.updateAmbienceState();
+        updateMediaSession();
         syncPlayerUI();
+      }
+    }
+
+    resumePlayback() {
+      const el = this.activeEl();
+      if (!this.currentUrl) return;
+      if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      if (el.paused) {
+        el.play().then(() => {
+          state.isPlaying = true;
+          this.updateAmbienceState();
+          updateMediaSession();
+          syncPlayerUI();
+        }).catch(() => {});
       }
     }
 
@@ -889,16 +1567,40 @@
       try { this.audio.pause(); } catch (_) {}
       try { this.fallbackAudio.pause(); } catch (_) {}
       state.isPlaying = false;
+      this.updateAmbienceState();
+      updateMediaSession();
       syncPlayerUI();
+    }
+
+    seekTo(sec) {
+      const el = this.activeEl();
+      if (!el || !isFinite(sec)) return;
+      const dur = isFinite(el.duration) && el.duration > 0 ? el.duration : 30;
+      el.currentTime = clamp(sec, 0, Math.max(0, dur - 0.1));
+      updateMediaSessionPosition(el.currentTime, dur);
     }
 
     getSpectrum() {
       if (this.dspReady && this.analyser && !this.useFallback && state.isPlaying) {
         this.analyser.getByteFrequencyData(this.freqData);
-        // Check if non-zero (in case CORS silently zeroed out)
+        // Check if non-zero real FFT data is flowing through Web Audio graph
         let sum = 0;
-        for (let i = 0; i < 20; i++) sum += this.freqData[i];
-        if (sum > 20) return this.freqData;
+        let peak = 0;
+        for (let i = 0; i < 48; i++) {
+          sum += this.freqData[i];
+          if (this.freqData[i] > peak) peak = this.freqData[i];
+        }
+        if (sum > 24) {
+          const wasConfirmed = this.liveFftConfirmed;
+          this.liveFftConfirmed = true;
+          this.lastRealFftPeak = peak;
+          this.lastRealFftSum = sum;
+          if (!wasConfirmed) {
+            this.updateDspBadge();
+          }
+          this.publishDebugState();
+          return this.freqData;
+        }
       }
       // Smooth reactive synthetic beat spectrum fallback
       const t = performance.now() * 0.005;
@@ -1037,20 +1739,28 @@
     onTimeUpdate(cur, dur) {
       const targetDur = state.isMedleyPlaying ? Math.min(state.relaySeconds, dur || 30) : (dur || 30);
       const pct = clamp((cur / targetDur) * 100, 0, 100);
-      dom.stageProgressFill.style.width = `${pct}%`;
-      dom.miniProgressFill.style.width = `${pct}%`;
-      dom.stageTimeCur.textContent = formatTime(cur);
-      dom.stageTimeDur.textContent = formatTime(targetDur);
+      if (!state.isDocumentHidden) {
+        dom.stageProgressFill.style.width = `${pct}%`;
+        dom.miniProgressFill.style.width = `${pct}%`;
+        dom.stageTimeCur.textContent = formatTime(cur);
+        dom.stageTimeDur.textContent = formatTime(targetDur);
+      }
+      updateMediaSessionPosition(cur, dur || 30);
 
       if (state.isMedleyPlaying) {
         state.cometProgress = clamp(cur / targetDur, 0, 1);
-        if (cur >= state.relaySeconds - 0.15) {
+        // Foreground relay cutoff; in background, rely strictly on HTML5 <audio> 'ended' event
+        if (!state.isDocumentHidden && cur >= state.relaySeconds - 0.15) {
           advanceConstellationMedley();
         }
       }
     }
 
     onEnded() {
+      // Background-safe continuous playback driven strictly by HTML5 <audio> 'ended' event
+      if (this.ctx && this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
       if (state.isMedleyPlaying) {
         advanceConstellationMedley();
         return;
@@ -1059,12 +1769,115 @@
         playNextInQueue();
       } else {
         state.isPlaying = false;
+        this.updateAmbienceState();
+        updateMediaSession();
         syncPlayerUI();
       }
     }
   }
 
   const audioEngine = new SonicAudioEngine();
+
+  // -----------------------------
+  // Android / Lock-Screen Media Session API
+  // -----------------------------
+  function buildMediaSessionArtwork(artworkUrl) {
+    if (artworkUrl && artworkUrl.startsWith('http')) {
+      const base = artworkUrl.replace(/\/\d+x\d+bb\./, '/SIZEbb.');
+      if (base.includes('SIZEbb.')) {
+        return [
+          { src: base.replace('SIZE', '100x100'), sizes: '100x100', type: 'image/jpeg' },
+          { src: base.replace('SIZE', '300x300'), sizes: '300x300', type: 'image/jpeg' },
+          { src: base.replace('SIZE', '512x512'), sizes: '512x512', type: 'image/jpeg' }
+        ];
+      }
+      return [{ src: artworkUrl, sizes: '300x300', type: 'image/jpeg' }];
+    }
+    return [{ src: new URL('favicon.svg', window.location.href).href, sizes: 'any', type: 'image/svg+xml' }];
+  }
+
+  function updateMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      const t = state.currentTrack;
+      if (t) {
+        const venueLabel = state.dspBypass
+          ? '🎧 原音フラット'
+          : `${(VENUES[state.venue] || VENUES.tokyo_dome).name} (${(SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center).label})`;
+        const setlistLabel = state.liveQueueTitle ? ` ・ ${state.liveQueueTitle}` : '';
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: t.trackName,
+          artist: t.artistName,
+          album: `${venueLabel}${setlistLabel}`,
+          artwork: buildMediaSessionArtwork(t.artwork)
+        });
+        navigator.mediaSession.playbackState = state.isPlaying ? 'playing' : 'paused';
+      } else {
+        navigator.mediaSession.playbackState = 'none';
+      }
+    } catch (_) {}
+  }
+
+  function updateMediaSessionPosition(cur, dur) {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    if (!state.currentTrack || !isFinite(dur) || dur <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: 1.0,
+        position: clamp(cur || 0, 0, dur)
+      });
+    } catch (_) {}
+  }
+
+  function setupMediaSessionHandlers() {
+    if (!('mediaSession' in navigator)) return;
+    const safeBind = (action, handler) => {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) {}
+    };
+    safeBind('play', () => {
+      if (!state.currentTrack && state.liveQueue.length) {
+        playTrack(state.liveQueue[0], { fromQueue: true });
+      } else {
+        audioEngine.resumePlayback();
+      }
+    });
+    safeBind('pause', () => audioEngine.pause());
+    safeBind('stop', () => audioEngine.pause());
+    safeBind('previoustrack', () => {
+      if (state.isMedleyPlaying && state.constellation.length > 1) {
+        state.medleyIndex = Math.max(0, state.medleyIndex - 1);
+        state.liveQueueIndex = state.medleyIndex;
+        state.cometProgress = 0;
+        renderConstellationPanel();
+        playTrack(state.constellation[state.medleyIndex], { fromMedley: true, fromQueue: true });
+      } else {
+        playPrevInQueue();
+      }
+    });
+    safeBind('nexttrack', () => {
+      if (state.isMedleyPlaying) {
+        advanceConstellationMedley();
+      } else {
+        playNextInQueue();
+      }
+    });
+    safeBind('seekto', (details) => {
+      if (details && typeof details.seekTime === 'number') {
+        audioEngine.seekTo(details.seekTime);
+      }
+    });
+    safeBind('seekbackward', (details) => {
+      const el = audioEngine.activeEl();
+      audioEngine.seekTo((el ? el.currentTime : 0) - (details?.seekOffset || 5));
+    });
+    safeBind('seekforward', (details) => {
+      const el = audioEngine.activeEl();
+      audioEngine.seekTo((el ? el.currentTime : 0) + (details?.seekOffset || 5));
+    });
+  }
+
+  setupMediaSessionHandlers();
 
   // -----------------------------
   // Playback & Queue Management
@@ -1092,7 +1905,7 @@
       } else if (state.tracks.length > 0) {
         // Seed live queue from current galaxy if empty
         if (state.liveQueue.length === 0) {
-          state.liveQueue = state.tracks.slice(0, 15);
+          state.liveQueue = state.tracks.slice(0, 20);
           state.liveQueueTitle = '現在の銀河セットリスト';
         }
         const idx2 = state.liveQueue.findIndex((t) => t.id === track.id);
@@ -1184,7 +1997,8 @@
 
       dom.miniArt.src = t.artwork || 'favicon.svg';
       dom.miniTitle.textContent = t.trackName;
-      dom.miniArtist.textContent = `${t.artistName} ・ ${VENUES[state.venue].name}`;
+      const vLabel = state.dspBypass ? '🎧 原音フラット' : (VENUES[state.venue] || VENUES.tokyo_dome).name;
+      dom.miniArtist.textContent = `${t.artistName} ・ ${vLabel}`;
 
       if (state.activeTab !== 'live') {
         dom.miniPlayer.classList.remove('hidden');
@@ -1247,7 +2061,7 @@
       state.selectedTrack = tracks[0];
       updateSpotlight(tracks[0]);
       if (!state.liveQueue.length || options.replaceQueue) {
-        state.liveQueue = tracks.slice(0, 14);
+        state.liveQueue = tracks.slice(0, 20);
         state.liveQueueTitle = options.queueTitle || `${labelText || '銀河'} セトリ`;
         state.liveQueueIndex = 0;
         renderLiveQueue();
@@ -1573,12 +2387,13 @@
         usedA.add(p.a.id);
         usedB.add(p.b.id);
         bridges.push(p);
-        if (bridges.length >= 5) break;
+        if (bridges.length >= 10) break;
       }
       state.taibanBridges = bridges;
 
-      const avgSync = bridges.length
-        ? Math.round(bridges.reduce((s, p) => s + p.sync, 0) / bridges.length)
+      const topBridges = bridges.slice(0, 5);
+      const avgSync = topBridges.length
+        ? Math.round(topBridges.reduce((s, p) => s + p.sync, 0) / topBridges.length)
         : 88;
 
       // Combine into Main Galaxy immediately so user can see both catalogs in cyan & magenta!
@@ -1596,7 +2411,7 @@
       dom.taibanCountB.textContent = `${resB.tracks.length}曲 (マゼンタ)`;
       dom.taibanSyncScore.textContent = `${avgSync}%`;
 
-      dom.bridgeList.innerHTML = bridges.map((p, idx) => `
+      dom.bridgeList.innerHTML = topBridges.map((p, idx) => `
         <div class="bridge-card">
           <div class="bridge-song a" data-bridge="${idx}" data-side="a">
             <div class="bridge-song-title">${escapeHtml(p.a.trackName)}</div>
@@ -1651,43 +2466,74 @@
     const list = [];
 
     if (style === 'clash') {
-      // Alternating high-voltage interactive battle
-      const acts = ['OPENING', 'CLASH 1', 'CLASH 2', 'EMO BRIDGE', 'EMO BRIDGE', 'GROOVE', 'GROOVE', 'CLIMAX', 'ENCORE A', 'GRAND FINALE'];
-      const order = [
-        pickUnique(hypeA, used, 1)[0],
-        pickUnique(hypeB, used, 1)[0],
-        pickUnique(A, used, 1)[0],
-        pickUnique(emoB, used, 1)[0],
-        pickUnique(emoA, used, 1)[0],
-        pickUnique(B, used, 1)[0],
-        pickUnique(hypeA, used, 1)[0],
-        pickUnique(hypeB, used, 1)[0],
-        state.taibanBridges[0] && !used.has(state.taibanBridges[0].a.id) ? state.taibanBridges[0].a : pickUnique(A, used, 1)[0],
-        state.taibanBridges[0] && !used.has(state.taibanBridges[0].b.id) ? state.taibanBridges[0].b : pickUnique(B, used, 1)[0]
+      // Full 20-song Alternating High-Voltage Battle (17 MAIN + 3 ENCORE)
+      const slots = [
+        { pool: hypeA, act: 'OPENING A', section: 'MAIN' },
+        { pool: hypeB, act: 'OPENING B', section: 'MAIN' },
+        { pool: A, act: 'CLASH 1', section: 'MAIN' },
+        { pool: B, act: 'CLASH 1', section: 'MAIN' },
+        { pool: hypeA, act: 'CLASH 2', section: 'MAIN' },
+        { pool: hypeB, act: 'CLASH 2', section: 'MAIN' },
+        { pool: emoA, act: 'EMO BRIDGE', section: 'MAIN' },
+        { pool: emoB, act: 'EMO BRIDGE', section: 'MAIN' },
+        { pool: emoA, act: 'BALLAD', section: 'MAIN' },
+        { pool: emoB, act: 'BALLAD', section: 'MAIN' },
+        { pool: A, act: 'GROOVE A', section: 'MAIN' },
+        { pool: B, act: 'GROOVE B', section: 'MAIN' },
+        { pool: hypeA, act: 'BOOST A', section: 'MAIN' },
+        { pool: hypeB, act: 'BOOST B', section: 'MAIN' },
+        { pool: A, act: 'CLIMAX A', section: 'MAIN' },
+        { pool: B, act: 'CLIMAX B', section: 'MAIN' },
+        { pool: hypeA, act: 'MAIN FINALE', section: 'MAIN' },
+        { pool: hypeB, act: 'ENCORE 1', section: 'ENCORE' },
+        { pool: A, act: 'ENCORE 2', section: 'ENCORE' },
+        { pool: B, act: 'GRAND FINALE', section: 'ENCORE' }
       ];
-      order.forEach((t, i) => {
-        if (t) list.push({ track: t, act: acts[i] || 'LIVE' });
-      });
+      for (const s of slots) {
+        const t = pickUnique(s.pool, used, 1)[0] || pickUnique([...A, ...B], used, 1)[0];
+        if (t) list.push({ track: { ...t, section: s.section }, act: s.act, section: s.section });
+      }
     } else if (style === 'twoact') {
-      // Act 1: Artist A (4 songs) -> Act 2: Artist B (4 songs) -> Joint Encore (2 songs)
-      pickUnique(hypeA, used, 2).forEach((t, i) => list.push({ track: t, act: i === 0 ? 'ACT 1 OP' : 'ACT 1' }));
-      pickUnique(emoA, used, 1).forEach((t) => list.push({ track: t, act: 'ACT 1 BALLAD' }));
-      pickUnique(A, used, 1).forEach((t) => list.push({ track: t, act: 'ACT 1 PEAK' }));
+      // Full 20-song Two-Act Festival: Act 1 A (8) -> Act 2 B (9) -> Joint Encore (3)
+      pickUnique(hypeA, used, 2).forEach((t, i) => list.push({ track: { ...t, section: 'MAIN' }, act: i === 0 ? 'ACT 1 OP' : 'ACT 1', section: 'MAIN' }));
+      pickUnique(A, used, 2).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 1', section: 'MAIN' }));
+      pickUnique(emoA, used, 2).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 1 EMO', section: 'MAIN' }));
+      pickUnique([...hypeA, ...A], used, 2).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 1 PEAK', section: 'MAIN' }));
 
-      pickUnique(hypeB, used, 2).forEach((t, i) => list.push({ track: t, act: i === 0 ? 'ACT 2 OP' : 'ACT 2' }));
-      pickUnique(emoB, used, 1).forEach((t) => list.push({ track: t, act: 'ACT 2 BALLAD' }));
-      pickUnique(B, used, 1).forEach((t) => list.push({ track: t, act: 'ACT 2 PEAK' }));
+      pickUnique(hypeB, used, 2).forEach((t, i) => list.push({ track: { ...t, section: 'MAIN' }, act: i === 0 ? 'ACT 2 OP' : 'ACT 2', section: 'MAIN' }));
+      pickUnique(B, used, 3).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 2', section: 'MAIN' }));
+      pickUnique(emoB, used, 2).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 2 EMO', section: 'MAIN' }));
+      pickUnique([...hypeB, ...B], used, 2).forEach((t) => list.push({ track: { ...t, section: 'MAIN' }, act: 'ACT 2 PEAK', section: 'MAIN' }));
 
-      const encA = pickUnique(A, used, 1)[0];
-      const encB = pickUnique(B, used, 1)[0];
-      if (encA) list.push({ track: encA, act: 'ENCORE 1' });
-      if (encB) list.push({ track: encB, act: 'FINAL ENCORE' });
+      const enc1 = pickUnique(A, used, 1)[0];
+      const enc2 = pickUnique(B, used, 1)[0];
+      const enc3 = pickUnique([...hypeA, ...hypeB, ...A, ...B], used, 1)[0];
+      if (enc1) list.push({ track: { ...enc1, section: 'ENCORE' }, act: 'ENCORE 1', section: 'ENCORE' });
+      if (enc2) list.push({ track: { ...enc2, section: 'ENCORE' }, act: 'ENCORE 2', section: 'ENCORE' });
+      if (enc3) list.push({ track: { ...enc3, section: 'ENCORE' }, act: 'FINAL ENCORE', section: 'ENCORE' });
     } else {
-      // Harmony: use top emotional bridges paired back-to-back!
-      state.taibanBridges.slice(0, 5).forEach((br, idx) => {
-        list.push({ track: br.a, act: `SYNC #${idx + 1} (${br.sync}%)` });
-        list.push({ track: br.b, act: `SYNC #${idx + 1} (${br.sync}%)` });
+      // Full 20-song Harmony: up to 10 emotional bridges back-to-back (last pair + finale as ENCORE)
+      const bridges = state.taibanBridges.slice(0, 10);
+      bridges.forEach((br, idx) => {
+        const secA = idx >= bridges.length - 1 ? 'ENCORE' : 'MAIN';
+        const secB = idx >= bridges.length - 1 ? 'ENCORE' : 'MAIN';
+        if (!used.has(br.a.id)) {
+          used.add(br.a.id);
+          list.push({ track: { ...br.a, section: secA }, act: secA === 'ENCORE' ? `EN SYNC (${br.sync}%)` : `SYNC #${idx + 1} (${br.sync}%)`, section: secA });
+        }
+        if (!used.has(br.b.id)) {
+          used.add(br.b.id);
+          list.push({ track: { ...br.b, section: secB }, act: secB === 'ENCORE' ? `EN SYNC (${br.sync}%)` : `SYNC #${idx + 1} (${br.sync}%)`, section: secB });
+        }
       });
+      // Top up to 20 tracks if fewer than 10 bridges
+      while (list.length < 20) {
+        const nextPool = list.length % 2 === 0 ? A : B;
+        const t = pickUnique(nextPool, used, 1)[0] || pickUnique([...A, ...B], used, 1)[0];
+        if (!t) break;
+        const sec = list.length >= 17 ? 'ENCORE' : 'MAIN';
+        list.push({ track: { ...t, section: sec }, act: sec === 'ENCORE' ? 'ENCORE' : 'HARMONY', section: sec });
+      }
     }
 
     state.taibanSetlist = list;
@@ -1721,19 +2567,93 @@
   // -----------------------------
   // Live Venue Queue & Tickets
   // -----------------------------
+  function syncAcousticControlUI() {
+    const v = VENUES[state.venue] || VENUES.tokyo_dome;
+    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+
+    dom.venuePresetGrid.querySelectorAll('.venue-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.venue === state.venue);
+    });
+    dom.venuePresetGrid.classList.toggle('bypassed', state.dspBypass);
+
+    dom.seatPositionGroup.querySelectorAll('.seat-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.seat === state.seatPosition);
+    });
+    dom.seatPositionGroup.classList.toggle('bypassed', state.dspBypass);
+
+    const dspOn = !state.dspBypass;
+    const masterBar = dom.dspBypassToggleBtn.closest('.dsp-master-bar');
+    if (masterBar) masterBar.classList.toggle('bypassed', state.dspBypass);
+    dom.dspBypassToggleBtn.classList.toggle('active', dspOn);
+    dom.dspBypassToggleBtn.setAttribute('aria-pressed', String(dspOn));
+    dom.dspBypassToggleLabel.textContent = dspOn ? '音響 ON' : '原音 OFF';
+    dom.dspMasterSub.textContent = dspOn
+      ? `現在: ${v.name}（${seat.label}）音響適用中`
+      : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
+
+    dom.stageVenueBadge.textContent = dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
+    dom.venueAcousticDesc.textContent = dspOn
+      ? v.desc
+      : '原音フラットバイパス中 — 右の「原音 OFF」をタップで即座に会場音響とA/B比較できます';
+
+    dom.ambienceToggleBtn.classList.toggle('active', state.ambienceEnabled);
+    dom.ambienceToggleBtn.setAttribute('aria-pressed', String(state.ambienceEnabled));
+    dom.ambienceToggleLabel.textContent = state.ambienceEnabled ? 'ON' : 'OFF';
+  }
+
   function setVenueMode(venueKey, silent = false) {
     if (!VENUES[venueKey]) return;
     state.venue = venueKey;
-    dom.venuePresetGrid.querySelectorAll('.venue-btn').forEach((b) => b.classList.toggle('active', b.dataset.venue === venueKey));
-    const v = VENUES[venueKey];
-    dom.stageVenueBadge.textContent = v.name;
-    dom.venueAcousticDesc.textContent = v.desc;
-    audioEngine.applyVenue(venueKey);
+    // Selecting a venue automatically enables acoustics for instant hearing
+    if (state.dspBypass && !silent) {
+      state.dspBypass = false;
+    }
+    syncAcousticControlUI();
+    audioEngine.applyAcousticSettings();
+    updateMediaSession();
     syncPlayerUI();
     if (!silent) {
       vibrate(14);
-      showToast(`${v.name} 音響＆演出モードへ切替！`);
+      showToast(`${VENUES[venueKey].name} 音響へ切替！`);
     }
+  }
+
+  function setSeatPosition(seatKey, silent = false) {
+    if (!SEAT_POSITIONS[seatKey]) return;
+    state.seatPosition = seatKey;
+    if (state.dspBypass && !silent) {
+      state.dspBypass = false;
+    }
+    syncAcousticControlUI();
+    audioEngine.applyAcousticSettings();
+    updateMediaSession();
+    if (!silent) {
+      vibrate(10);
+      showToast(`💺 座席ポジション: ${SEAT_POSITIONS[seatKey].label}`);
+    }
+  }
+
+  function toggleDspBypass() {
+    state.dspBypass = !state.dspBypass;
+    syncAcousticControlUI();
+    audioEngine.applyAcousticSettings();
+    updateMediaSession();
+    syncPlayerUI();
+    vibrate(12);
+    showToast(
+      state.dspBypass
+        ? '🎧 音響 OFF（原音フラット比較モード）'
+        : `🎛️ 音響 ON（${(VENUES[state.venue] || VENUES.tokyo_dome).name}）`
+    );
+  }
+
+  function toggleVenueAmbience() {
+    state.ambienceEnabled = !state.ambienceEnabled;
+    syncAcousticControlUI();
+    audioEngine.updateAmbienceState();
+    audioEngine.publishDebugState();
+    vibrate(10);
+    showToast(state.ambienceEnabled ? '🌊 会場の空気感・ざわめき ON' : '🔇 会場の空気感 OFF');
   }
 
   function updateSetlistSearchLinks(artistName) {
@@ -1784,7 +2704,7 @@
         entries.push({ title: clean, section: lineSection });
       }
     }
-    return entries.slice(0, 30);
+    return entries.slice(0, 50);
   }
 
   async function resolveTrackByTitle(artistName, songTitle, section = 'MAIN') {
@@ -1930,7 +2850,7 @@
     dom.importStatusText.classList.remove('hidden');
 
     try {
-      const { artistName, tracks } = await fetchBestArtistSongs(q, null, 36);
+      const { artistName, tracks } = await fetchBestArtistSongs(q, null, 60);
       if (!tracks.length) {
         dom.importStatusText.textContent = `⚠️ 「${q}」の曲が見つかりませんでした`;
         return;
@@ -1950,16 +2870,26 @@
 
       const hype = [...tracks].sort((a, b) => a.y - b.y);
       const chill = [...tracks].sort((a, b) => b.y - a.y);
-      const topHits = tracks.slice(0, 12);
+      const topHits = tracks.slice(0, 24);
+      const targetTotal = Math.min(20, tracks.length);
+      const encoreCount = targetTotal >= 14 ? 3 : targetTotal >= 6 ? 2 : Math.max(0, targetTotal - 1);
+      const mainTarget = Math.max(1, targetTotal - encoreCount);
 
-      const encoreHits = take(topHits, 2).map((t) => ({ ...t, section: 'ENCORE' }));
-      const openers = take(hype, 2).map((t) => ({ ...t, section: 'MAIN' }));
-      const mid = take(chill, 2).map((t) => ({ ...t, section: 'MAIN' }));
-      const peak = take([...topHits, ...hype], 4).map((t) => ({ ...t, section: 'MAIN' }));
+      // Reserve top anthem hits for ENCORE first so finale always hits hardest
+      const encoreHits = take(topHits, encoreCount).map((t) => ({ ...t, section: 'ENCORE' }));
+      const opCount = Math.min(3, mainTarget);
+      const earlyCount = Math.min(4, Math.max(0, mainTarget - opCount));
+      const midCount = Math.min(4, Math.max(0, mainTarget - opCount - earlyCount));
+      const peakCount = Math.max(0, mainTarget - opCount - earlyCount - midCount);
 
-      const setlist = [...openers, ...mid, ...peak, ...encoreHits];
+      const openers = take(hype, opCount).map((t) => ({ ...t, section: 'MAIN' }));
+      const early = take(topHits, earlyCount).map((t) => ({ ...t, section: 'MAIN' }));
+      const mid = take(chill, midCount).map((t) => ({ ...t, section: 'MAIN' }));
+      const peak = take([...hype, ...topHits, ...tracks], peakCount).map((t) => ({ ...t, section: 'MAIN' }));
+
+      const setlist = [...openers, ...early, ...mid, ...peak, ...encoreHits];
       state.liveQueue = setlist;
-      state.liveQueueTitle = `🎤 ${artistName} 定番LIVEセトリ（本編＋ENCORE）`;
+      state.liveQueueTitle = `🎤 ${artistName} フルLIVEセトリ (${setlist.length}曲)`;
       state.liveQueueIndex = 0;
       renderLiveQueue();
 
@@ -2187,6 +3117,10 @@
   }
 
   function drawGalaxy(now) {
+    if (state.isDocumentHidden) {
+      state.rafId = null;
+      return;
+    }
     if (state.activeTab === 'galaxy') {
       const { w, h, dpr } = resizeCanvas(gCanvas);
       gCtx.save();
@@ -2408,8 +3342,33 @@
     }
 
     drawStage(now);
-    requestAnimationFrame(drawGalaxy);
+    state.rafId = requestAnimationFrame(drawGalaxy);
   }
+
+  function ensureRenderLoop() {
+    if (!state.isDocumentHidden && state.rafId === null) {
+      state.rafId = requestAnimationFrame(drawGalaxy);
+    }
+  }
+
+  // Pause ONLY canvas animations when backgrounded; NEVER pause/suspend audio playback
+  document.addEventListener('visibilitychange', () => {
+    state.isDocumentHidden = Boolean(document.hidden);
+    if (state.isDocumentHidden) {
+      if (state.rafId !== null) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+    } else {
+      if (state.isPlaying && audioEngine.ctx && audioEngine.ctx.state !== 'running') {
+        audioEngine.ctx.resume().catch(() => {});
+      }
+      syncPlayerUI();
+      updateMediaSession();
+      ensureRenderLoop();
+    }
+    audioEngine.publishDebugState();
+  });
 
   function findNearestStar(px, py, maxDist = 42) {
     const rect = gCanvas.getBoundingClientRect();
@@ -2569,18 +3528,39 @@
 
     // Venue Backdrop
     const bg = sCtx.createLinearGradient(0, 0, 0, h);
-    if (state.venue === 'dome') {
+    if (state.dspBypass) {
+      bg.addColorStop(0, '#070b14');
+      bg.addColorStop(0.55, '#0f172a');
+      bg.addColorStop(1, '#04060d');
+    } else if (state.venue === 'tokyo_dome') {
       bg.addColorStop(0, '#070b24');
       bg.addColorStop(0.55, '#11163b');
       bg.addColorStop(1, '#040612');
-    } else if (state.venue === 'arena') {
+    } else if (state.venue === 'vantelin_dome') {
+      bg.addColorStop(0, '#061529');
+      bg.addColorStop(0.55, '#0f2744');
+      bg.addColorStop(1, '#040814');
+    } else if (state.venue === 'ariake_arena') {
       bg.addColorStop(0, '#130829');
       bg.addColorStop(0.55, '#1e1040');
       bg.addColorStop(1, '#050612');
+    } else if (state.venue === 'k_arena') {
+      bg.addColorStop(0, '#0b0a1f');
+      bg.addColorStop(0.55, '#1d1538');
+      bg.addColorStop(1, '#050510');
+    } else if (state.venue === 'budokan') {
+      bg.addColorStop(0, '#1b0d09');
+      bg.addColorStop(0.55, '#2e1510');
+      bg.addColorStop(1, '#080506');
     } else if (state.venue === 'livehouse') {
       bg.addColorStop(0, '#1c0710');
       bg.addColorStop(0.55, '#2b0d19');
       bg.addColorStop(1, '#070408');
+    } else if (state.venue === 'fes') {
+      bg.addColorStop(0, '#040b1e');
+      bg.addColorStop(0.45, '#101d3b');
+      bg.addColorStop(0.75, '#231936');
+      bg.addColorStop(1, '#050612');
     } else {
       bg.addColorStop(0, '#020617');
       bg.addColorStop(0.52, '#0b1530');
@@ -2590,7 +3570,17 @@
     sCtx.fillRect(0, 0, w, h);
 
     // Venue-specific Visual Architecture
-    if (state.venue === 'drive') {
+    if (state.dspBypass) {
+      // Clean Studio Monitor Reference Grid
+      sCtx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      sCtx.lineWidth = 1;
+      for (let gy = 28; gy < h * 0.72; gy += 28) {
+        sCtx.beginPath();
+        sCtx.moveTo(16, gy);
+        sCtx.lineTo(w - 16, gy);
+        sCtx.stroke();
+      }
+    } else if (state.venue === 'drive') {
       // Midnight Neon Highway Perspective
       const horizonY = h * 0.44;
       sCtx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
@@ -2621,14 +3611,48 @@
         sCtx.fill();
       }
     } else {
-      // Sweeping Stage Lasers / Spotlights (Dome / Arena / Live House)
-      const beamCount = state.venue === 'dome' ? 6 : state.venue === 'arena' ? 4 : 5;
+      // Open-air starry night sky for Outdoor Fes
+      if (state.venue === 'fes') {
+        for (let i = 0; i < 34; i++) {
+          const sx = ((i * 97) % 100) / 100 * w;
+          const sy = ((i * 53) % 42) / 100 * h + 10;
+          const tw = 0.25 + 0.55 * (Math.sin(t * 2.2 + i) * 0.5 + 0.5);
+          sCtx.fillStyle = `rgba(226, 232, 240, ${tw.toFixed(2)})`;
+          sCtx.beginPath();
+          sCtx.arc(sx, sy, (i % 3 === 0 ? 1.8 : 1.1), 0, Math.PI * 2);
+          sCtx.fill();
+        }
+      }
+      // Octagonal ceiling halo for Nippon Budokan
+      if (state.venue === 'budokan') {
+        sCtx.save();
+        sCtx.strokeStyle = `rgba(251, 191, 36, ${(0.18 + bass * 0.28).toFixed(2)})`;
+        sCtx.lineWidth = 2;
+        const cx = w * 0.5, cy = h * 0.22, rad = Math.min(w, h) * 0.26;
+        sCtx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+          const px = cx + Math.cos(a) * rad * 1.4;
+          const py = cy + Math.sin(a) * rad * 0.55;
+          if (k === 0) sCtx.moveTo(px, py);
+          else sCtx.lineTo(px, py);
+        }
+        sCtx.closePath();
+        sCtx.stroke();
+        sCtx.restore();
+      }
+      // Sweeping Stage Lasers / Spotlights tailored per venue
+      const beamCount = state.venue === 'tokyo_dome' || state.venue === 'vantelin_dome' ? 6 : state.venue === 'k_arena' ? 5 : 4;
       for (let i = 0; i < beamCount; i++) {
         const originX = (w / (beamCount + 1)) * (i + 1);
-        const sweepSpeed = state.venue === 'livehouse' ? 2.4 : 1.1;
+        const sweepSpeed = state.venue === 'livehouse' ? 2.4 : state.venue === 'k_arena' ? 1.4 : 1.05;
         const angle = Math.sin(t * sweepSpeed + i * 1.3) * 0.55;
-        const spread = state.venue === 'dome' ? 34 : 46;
-        const beamColor = i % 2 === 0 ? mainColor : altColor;
+        const spread = state.venue === 'vantelin_dome' ? 30 : state.venue === 'fes' ? 54 : 40;
+        const beamColor = state.venue === 'k_arena' && i % 2 === 1
+          ? '#fbbf24'
+          : state.venue === 'vantelin_dome' && i % 2 === 1
+            ? '#e0f2fe'
+            : (i % 2 === 0 ? mainColor : altColor);
 
         sCtx.save();
         sCtx.globalCompositeOperation = 'lighter';
@@ -2650,25 +3674,38 @@
 
     // Real-time FFT Audio Spectrum Bar on Main Stage Screen
     const barCount = 32;
-    const specW = w * 0.76;
+    const specW = w * 0.78;
     const startX = (w - specW) / 2;
-    const baseLine = h * 0.50;
+    const baseLine = h * 0.52;
     const barW = specW / barCount - 2;
 
     for (let i = 0; i < barCount; i++) {
-      const val = spec[i] / 255;
-      const bh = Math.max(4, val * h * 0.24);
+      // Map 32 visual bars across lower-to-upper FFT bins for musical balance
+      const binIdx = Math.min(spec.length - 1, Math.floor(i * 1.6));
+      const val = spec[binIdx] / 255;
+      if (val > audioEngine.peakHold[i]) {
+        audioEngine.peakHold[i] = val;
+      } else {
+        audioEngine.peakHold[i] = Math.max(val, audioEngine.peakHold[i] - 0.014);
+      }
+      const bh = Math.max(4, val * h * 0.26);
       const bx = startX + i * (barW + 2);
       sCtx.fillStyle = i % 2 === 0 ? mainColor : altColor;
-      sCtx.globalAlpha = 0.4 + val * 0.55;
+      sCtx.globalAlpha = 0.42 + val * 0.55;
       sCtx.beginPath();
       sCtx.roundRect(bx, baseLine - bh, barW, bh, 3);
       sCtx.fill();
+
+      // Crisp Peak Hold Cap
+      const peakY = baseLine - Math.max(6, audioEngine.peakHold[i] * h * 0.26) - 3;
+      sCtx.fillStyle = '#f8fafc';
+      sCtx.globalAlpha = 0.72;
+      sCtx.fillRect(bx, peakY, barW, 2);
     }
     sCtx.globalAlpha = 1;
 
-    // Crowd Penlight Ocean (except Drive mode)
-    if (state.venue !== 'drive') {
+    // Crowd Penlight Ocean (except Drive & Direct Bypass mode)
+    if (state.venue !== 'drive' && !state.dspBypass) {
       const swayAmp = 4 + bass * 10;
       for (let i = 0; i < crowdLights.length; i++) {
         const c = crowdLights[i];
@@ -3105,8 +4142,8 @@
 
   dom.launchTaibanLiveBtn.addEventListener('click', () => {
     if (!state.taibanSetlist.length) return;
-    state.liveQueue = state.taibanSetlist.map((i) => i.track);
-    state.liveQueueTitle = `⚡ 夢の対バン: ${state.taibanA.name} × ${state.taibanB.name}`;
+    state.liveQueue = state.taibanSetlist.map((i) => ({ ...i.track, section: i.section || i.track.section || 'MAIN' }));
+    state.liveQueueTitle = `⚡ 夢の対バン: ${state.taibanA.name} × ${state.taibanB.name} (${state.taibanSetlist.length}曲)`;
     state.liveQueueIndex = 0;
     // Automatically enable Dual-Color Taiban Penlights!
     state.penlightColor = 'dual';
@@ -3139,6 +4176,16 @@
     if (!btn) return;
     setVenueMode(btn.dataset.venue, false);
   });
+
+  dom.dspBypassToggleBtn.addEventListener('click', toggleDspBypass);
+
+  dom.seatPositionGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seat-btn');
+    if (!btn) return;
+    setSeatPosition(btn.dataset.seat, false);
+  });
+
+  dom.ambienceToggleBtn.addEventListener('click', toggleVenueAmbience);
 
   // Live Setlist Presets & Importer Controls
   dom.liveSetlistPresets.addEventListener('click', (e) => {
@@ -3274,7 +4321,13 @@
   // -----------------------------
   // Boot Sequence
   // -----------------------------
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+  syncAcousticControlUI();
   loadTickets();
-  requestAnimationFrame(drawGalaxy);
+  ensureRenderLoop();
   loadUniverse('allstar');
 })();
