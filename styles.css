@@ -3430,3 +3430,17 @@ button:active {
   color: #ffc766;
   border-color: rgba(255, 176, 32, 0.5);
 }
+
+/* Music-dedicated venue DSP quality readout */
+.dsp-quality-readout {
+  margin: 10px 0 4px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.10), rgba(168, 85, 247, 0.08));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #dbeafe;
+  font-size: 11.5px;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  word-break: break-word;
+}
