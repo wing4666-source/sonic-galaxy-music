@@ -1737,7 +1737,7 @@
     }
 
     onTimeUpdate(cur, dur) {
-      const targetDur = state.isMedleyPlaying ? Math.min(state.relaySeconds, dur || 30) : (dur || 30);
+      const targetDur = dur || 30;
       const pct = clamp((cur / targetDur) * 100, 0, 100);
       if (!state.isDocumentHidden) {
         dom.stageProgressFill.style.width = `${pct}%`;
@@ -1749,10 +1749,6 @@
 
       if (state.isMedleyPlaying) {
         state.cometProgress = clamp(cur / targetDur, 0, 1);
-        // Foreground relay cutoff; in background, rely strictly on HTML5 <audio> 'ended' event
-        if (!state.isDocumentHidden && cur >= state.relaySeconds - 0.15) {
-          advanceConstellationMedley();
-        }
       }
     }
 
@@ -1765,14 +1761,12 @@
         advanceConstellationMedley();
         return;
       }
-      if (state.autoRelay && state.liveQueue.length > 1) {
-        playNextInQueue();
-      } else {
-        state.isPlaying = false;
-        this.updateAmbienceState();
-        updateMediaSession();
-        syncPlayerUI();
-      }
+      if (state.autoRelay && state.liveQueue.length > 1 && playNextInQueue()) return;
+      state.isPlaying = false;
+      this.updateAmbienceState();
+      updateMediaSession();
+      syncPlayerUI();
+      this.publishDebugState();
     }
   }
 
@@ -1922,16 +1916,17 @@
   }
 
   function playNextInQueue() {
-    if (!state.liveQueue.length) return;
+    if (!state.liveQueue.length) return false;
     for (let step = 1; step < state.liveQueue.length; step++) {
       const nextIdx = (state.liveQueueIndex + step) % state.liveQueue.length;
       if (state.liveQueue[nextIdx].previewUrl) {
         state.liveQueueIndex = nextIdx;
         playTrack(state.liveQueue[nextIdx], { fromQueue: true });
-        return;
+        return true;
       }
     }
     showToast('次の曲にアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）');
+    return false;
   }
 
   function playPrevInQueue() {
@@ -1960,7 +1955,7 @@
     state.liveQueueIndex = 0;
     renderConstellationPanel();
     playTrack(state.constellation[0], { fromMedley: true, fromQueue: true });
-    showToast(`✨ 星座メドレー開幕！（1曲${state.relaySeconds}秒リレー）`);
+    showToast('✨ 星座メドレー開幕！（試聴音源の終了後に次の曲へ）');
   }
 
   function advanceConstellationMedley() {
@@ -2279,7 +2274,7 @@
       return;
     }
 
-    dom.constellationSubtitle.textContent = `${state.constellation.length}曲を接続中 ・ 合計約${state.constellation.length * state.relaySeconds}秒メドレー`;
+    dom.constellationSubtitle.textContent = `${state.constellation.length}曲を接続中 ・ 試聴音源の終了後に次の曲へ`;
     dom.constellationTrail.innerHTML = state.constellation.map((t, idx) => {
       const playing = state.isMedleyPlaying && state.medleyIndex === idx ? 'playing' : '';
       return `
@@ -2695,7 +2690,7 @@
 
       const clean = trimmed
         .replace(/^(en|ec|アンコール)\s*[0-9０-９]*[\.\)\]:：\s-]+/i, '')
-        .replace(/^(m|track|tr)?\s*[0-9０-９]{1,2}\s*[\.\)\]:：・\-\s]+/i, '')
+        .replace(/^(m|track|tr)?\s*[0-9０-９]+\s*[\.\)\]:：・\-\s]+/i, '')
         .replace(/^[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳•・●○◆◇★☆\-–—]+\s*/, '')
         .replace(/\s*[\(（](short|acoustic|medley|メドレー|弾き語り).*?[\)）]\s*$/i, '')
         .trim();
@@ -2704,7 +2699,7 @@
         entries.push({ title: clean, section: lineSection });
       }
     }
-    return entries.slice(0, 50);
+    return entries;
   }
 
   async function resolveTrackByTitle(artistName, songTitle, section = 'MAIN') {
@@ -2720,10 +2715,10 @@
       const normTitle = songTitle.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
       const normArtist = artistQ.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
 
-      let best = normalized[0];
+      let best = null;
       let bestScore = -1;
       for (const t of normalized) {
-        const tn = t.trackName.toLowerCase().replace(/\s+/g, '');
+        const tn = t.trackName.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
         const an = t.artistName.toLowerCase().replace(/[\s「」『』()（）\[\]【】・]/g, '');
         // Never accept a title-only hit for an artist-specific setlist: broad
         // iTunes fallback searches otherwise silently import another artist's song.
@@ -2731,6 +2726,7 @@
         let score = 0;
         if (tn === normTitle) score += 6;
         else if (tn.includes(normTitle) || normTitle.includes(tn)) score += 3;
+        if (score === 0) continue;
         if (normArtist) score += 4;
         if (score < 3) continue;
         if (score > bestScore) {
@@ -2738,7 +2734,7 @@
           best = t;
         }
       }
-      return { ...best, section };
+      return best ? { ...best, section } : null;
     };
 
     try {
@@ -3955,14 +3951,6 @@
   });
 
   // Constellation Controls
-  document.querySelectorAll('.dur-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.relaySeconds = parseInt(btn.dataset.sec, 10) || 12;
-      document.querySelectorAll('.dur-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      renderConstellationPanel();
-    });
-  });
-
   dom.constellationTrail.addEventListener('click', (e) => {
     const rm = e.target.closest('[data-rm]');
     if (rm) {
