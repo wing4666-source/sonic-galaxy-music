@@ -3261,6 +3261,37 @@ button:active {
   overflow-y: auto;
   padding-right: 2px;
 }
+.local-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+.local-filter-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(8, 15, 35, 0.72);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  outline: none;
+}
+.local-filter-input::placeholder {
+  color: var(--text-dim);
+}
+.local-filter-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+.local-filter-count {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
 .local-empty-hint {
   margin: 4px 0;
   font-size: 0.76rem;

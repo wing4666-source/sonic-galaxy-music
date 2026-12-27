@@ -928,6 +928,10 @@
     localStorageUsage: 0,
     localStorageQuota: 0,
     localMemBlobs: new Map(),
+    localLibraryFilter: '',
+
+    // Last global search (includes local library hits)
+    lastSearch: { query: '', localHits: 0, itunesHits: 0, total: 0, netError: false },
 
     // Saved Holographic Tickets
     tickets: [],
@@ -1093,6 +1097,9 @@
     localImportStatus: $('localImportStatus'),
     localLibraryToolbar: $('localLibraryToolbar'),
     localLibraryList: $('localLibraryList'),
+    localLibraryFilterRow: $('localLibraryFilterRow'),
+    localLibraryFilterInput: $('localLibraryFilterInput'),
+    localLibraryFilterCount: $('localLibraryFilterCount'),
     localAddAllToQueueBtn: $('localAddAllToQueueBtn'),
     localPlayAllBtn: $('localPlayAllBtn'),
     localConstellationBtn: $('localConstellationBtn'),
@@ -2779,6 +2786,8 @@
         dualRightColor: state.dualRightColor,
         ticketStubsCount: state.ticketStubs.length,
         localLibraryCount: state.localLibrary.length,
+        localLibraryFilteredCount: String(state.localLibraryFilter || '').trim() ? searchLocalTracks(state.localLibraryFilter).length : state.localLibrary.length,
+        lastSearch: Object.assign({}, state.lastSearch),
         localBlobUrlCount: state.localBlobUrls.size,
         localQueueCount: state.liveQueue.filter((t) => t && t.source === 'local_file').length,
         localDbAvailable: state.localDbAvailable,
@@ -3859,6 +3868,51 @@
     return { trackName: title, artistName: artist || 'ローカル音源' };
   }
 
+  // Search text normalization: case / full-width / half-width / katakana-hiragana / spaces / punctuation tolerant
+  function normalizeSearchText(value) {
+    let t = String(value == null ? '' : value);
+    try { t = t.normalize('NFKC'); } catch (_) {}
+    t = t.toLowerCase();
+    // Katakana (ァ-ヶ) -> Hiragana so "ミスチル" matches "みすちる" and vice versa
+    t = t.replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    // Drop whitespace and common separators/punctuation for partial matching
+    t = t.replace(/[\s\u3000]+/g, '');
+    t = t.replace(/[・･\-–—_'"’“”!！?？.,、。()（）\[\]【】「」『』~〜:：;；/／\\|]/g, '');
+    return t;
+  }
+
+  // Local library search: title / artist / album / file name, AND across multiple tokens
+  function searchLocalTracks(query, sourceList = null) {
+    const rawTokens = String(query || '').trim().split(/[\s\u3000]+/).filter(Boolean);
+    if (!rawTokens.length) return [];
+    const tokens = rawTokens.map(normalizeSearchText).filter(Boolean);
+    if (!tokens.length) return [];
+    const pool = Array.isArray(sourceList) ? sourceList : state.localLibrary;
+    const scored = [];
+    for (const t of pool) {
+      if (!t) continue;
+      const title = normalizeSearchText(t.trackName);
+      const artist = normalizeSearchText(t.artistName);
+      const albumRaw = t.collectionName && t.collectionName !== 'ローカルライブラリ' ? t.collectionName : '';
+      const album = normalizeSearchText(albumRaw);
+      const fileName = normalizeSearchText(t.fileName || '');
+      const hay = `${title}|${artist}|${album}|${fileName}`;
+      if (!tokens.every((tok) => hay.includes(tok))) continue;
+      let score = 0;
+      for (const tok of tokens) {
+        if (title === tok) score += 120;
+        else if (title.includes(tok)) score += 45;
+        if (artist === tok) score += 60;
+        else if (artist.includes(tok)) score += 25;
+        if (album.includes(tok)) score += 12;
+        if (fileName.includes(tok)) score += 5;
+      }
+      scored.push({ track: t, score });
+    }
+    scored.sort((a, b) => b.score - a.score || (a.track.addedAt || 0) - (b.track.addedAt || 0));
+    return scored.map((s) => s.track);
+  }
+
   function probeAudioDuration(url) {
     return new Promise((resolve) => {
       let done = false;
@@ -4404,7 +4458,14 @@
 
   function renderLocalLibrary() {
     const list = state.localLibrary;
-    if (dom.localLibraryCount) dom.localLibraryCount.textContent = `${list.length}曲`;
+    const filterQuery = String(state.localLibraryFilter || '').trim();
+    const filtered = filterQuery ? searchLocalTracks(filterQuery, list) : list;
+    if (dom.localLibraryCount) dom.localLibraryCount.textContent = filterQuery ? `${filtered.length} / ${list.length}曲` : `${list.length}曲`;
+    if (dom.localLibraryFilterCount) dom.localLibraryFilterCount.textContent = filterQuery ? `${filtered.length}件ヒット` : '';
+    if (dom.localLibraryFilterInput && dom.localLibraryFilterInput.value !== state.localLibraryFilter) {
+      dom.localLibraryFilterInput.value = state.localLibraryFilter;
+    }
+    if (dom.localLibraryFilterRow) dom.localLibraryFilterRow.classList.toggle('hidden', !list.length);
     if (dom.localLibraryToolbar) {
       const has = list.length > 0;
       [dom.localAddAllToQueueBtn, dom.localPlayAllBtn, dom.localGalaxyBtn, dom.localClearLibraryBtn, dom.localExportBackupBtn].forEach((b) => {
@@ -4418,7 +4479,12 @@
       audioEngine.publishDebugState();
       return;
     }
-    dom.localLibraryList.innerHTML = list.map((t) => {
+    if (!filtered.length) {
+      dom.localLibraryList.innerHTML = `<p class="local-empty-hint">🔍 「${escapeHtml(filterQuery)}」に一致するローカル音源はありません（全${list.length}曲）。曲名・アーティスト名・アルバム名の一部でも検索できます。</p>`;
+      audioEngine.publishDebugState();
+      return;
+    }
+    dom.localLibraryList.innerHTML = filtered.map((t) => {
       const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
       const dur = t.durationMs ? formatTime(t.durationMs / 1000) : '';
       const sizeLabel = formatBytes(t.fileSize || 0);
@@ -5084,50 +5150,68 @@
 
     switchTab('galaxy');
     dom.universeChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
-    setLoader(true, `「${q}」の星々を全曲検索中...`);
+    // Local device library hits (instant, full-length playable)
+    const localHits = searchLocalTracks(q);
+    setLoader(true, localHits.length
+      ? `「${q}」を検索中...（ローカル音源 ${localHits.length}曲ヒット）`
+      : `「${q}」の星々を全曲検索中...`);
 
+    let itunesTracks = [];
+    let netError = false;
     try {
       const raw = await fetchItunesSearch(q, 80);
-      if (requestSeq !== galaxyRequestSeq) return;
-      const tracks = deduplicateTracks(raw.map((r) => normalizeTrack(r)));
-
-      if (!tracks.length) {
-        showToast(`「${q}」に一致する曲が見つかりませんでした`);
-        setLoader(false);
-        return;
-      }
-
-      // Detect if a single artist dominates so we offer 1-tap full catalog expansion
-      const artistCounts = new Map();
-      const artistNames = new Map();
-      for (const t of tracks.slice(0, 20)) {
-        if (!t.artistId) continue;
-        artistCounts.set(t.artistId, (artistCounts.get(t.artistId) || 0) + 1);
-        artistNames.set(t.artistId, t.artistName);
-      }
-      let topId = null, topC = 0;
-      for (const [id, c] of artistCounts.entries()) {
-        if (c > topC) { topC = c; topId = id; }
-      }
-
-      if (topId && topC >= 2) {
-        state.expandCandidate = { artistId: topId, artistName: artistNames.get(topId) };
-        dom.artistExpandText.textContent = `★ ${state.expandCandidate.artistName} の全曲カタログを一気に星図化できます`;
-        dom.artistExpandBanner.classList.remove('hidden');
-      } else {
-        state.expandCandidate = null;
-        dom.artistExpandBanner.classList.add('hidden');
-      }
-
-      setGalaxyTracks(tracks, `🔍 「${q}」の銀河（${tracks.length}曲）`, {
-        replaceQueue: true,
-        queueTitle: `🔍 「${q}」ライブセトリ`
-      });
+      itunesTracks = deduplicateTracks(raw.map((r) => normalizeTrack(r)));
     } catch (_) {
-      if (requestSeq === galaxyRequestSeq) showToast('検索中に通信エラーが発生しました');
-    } finally {
-      if (requestSeq === galaxyRequestSeq) setLoader(false);
+      netError = true;
     }
+    if (requestSeq !== galaxyRequestSeq) return;
+
+    const localIds = new Set(localHits.map((t) => t.id));
+    const tracks = [...localHits, ...itunesTracks.filter((t) => !localIds.has(t.id))];
+    state.lastSearch = { query: q, localHits: localHits.length, itunesHits: itunesTracks.length, total: tracks.length, netError };
+    audioEngine.publishDebugState();
+
+    if (!tracks.length) {
+      showToast(netError
+        ? `「${q}」はローカル音源にも一致せず、iTunes検索にも接続できませんでした`
+        : `「${q}」に一致する曲が見つかりませんでした（ローカル0曲・iTunes0曲）`);
+      setLoader(false);
+      return;
+    }
+
+    // Detect if a single artist dominates so we offer 1-tap full catalog expansion
+    const artistCounts = new Map();
+    const artistNames = new Map();
+    for (const t of itunesTracks.slice(0, 20)) {
+      if (!t.artistId) continue;
+      artistCounts.set(t.artistId, (artistCounts.get(t.artistId) || 0) + 1);
+      artistNames.set(t.artistId, t.artistName);
+    }
+    let topId = null, topC = 0;
+    for (const [id, c] of artistCounts.entries()) {
+      if (c > topC) { topC = c; topId = id; }
+    }
+
+    if (topId && topC >= 2) {
+      state.expandCandidate = { artistId: topId, artistName: artistNames.get(topId) };
+      dom.artistExpandText.textContent = `★ ${state.expandCandidate.artistName} の全曲カタログを一気に星図化できます`;
+      dom.artistExpandBanner.classList.remove('hidden');
+    } else {
+      state.expandCandidate = null;
+      dom.artistExpandBanner.classList.add('hidden');
+    }
+
+    const localPart = localHits.length ? `・ローカル${localHits.length}曲` : '';
+    setGalaxyTracks(tracks, `🔍 「${q}」の銀河（${tracks.length}曲${localPart}）`, {
+      replaceQueue: true,
+      queueTitle: `🔍 「${q}」ライブセトリ`
+    });
+    if (localHits.length) {
+      showToast(`📂 ローカル音源 ${localHits.length}曲がヒットしました（全${tracks.length}曲・上からフル再生OK）`);
+    } else if (netError) {
+      showToast('iTunes検索に接続できませんでした（ローカル音源にも一致なし）');
+    }
+    setLoader(false);
   }
 
   async function expandArtistFullCatalog() {
@@ -5212,6 +5296,7 @@
       const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
       const dot = t.team === 'A' ? '<span class="team-pill-sm a"></span>' : t.team === 'B' ? '<span class="team-pill-sm b"></span>' : '';
       const links = buildExternalLinks(t);
+      const isLocal = t.source === 'local_file';
       const ytTag = t.source === 'yt_favorites'
         ? (t.itunesMatchState === 'matched'
           ? '<span class="badge-yt-matched">試聴OK</span>'
@@ -5219,17 +5304,21 @@
             ? '<span class="badge-yt-direct">試聴未対応</span>'
             : '<span class="badge-yt-direct">YT直接</span>')
         : (t.source === 'local_file' ? '<span class="badge-local">ローカル</span>' : '');
+      const subMeta = isLocal
+        ? `${escapeHtml(t.artistName)} ・ ${t.durationMs ? formatTime(t.durationMs / 1000) : 'フル尺'} ・ ${escapeHtml(t.moodLabel)}`
+        : `${escapeHtml(t.artistName)} ・ ${t.year ? `${t.year}年` : 'ローカル'} ・ ${escapeHtml(t.moodLabel)}`;
       return `
         <div class="track-row ${active}" data-id="${escapeHtml(t.id)}">
           <span class="track-row-idx">${i + 1}</span>
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}${ytTag}<span>${escapeHtml(t.artistName)} ・ ${t.year ? `${t.year}年` : 'ローカル'} ・ ${escapeHtml(t.moodLabel)}</span></div>
+            <div class="track-row-sub">${dot}${ytTag}<span>${subMeta}</span></div>
           </div>
           <div class="track-row-btns">
-            <button type="button" class="row-icon-btn play" data-action="play" title="試聴">▶</button>
+            <button type="button" class="row-icon-btn play" data-action="play" title="${isLocal ? 'フル再生' : '試聴'}">▶</button>
             ${links.isDirect ? `<a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="YT Musicで直接再生">🎵</a>` : ''}
+            ${isLocal ? '<button type="button" class="row-icon-btn" data-action="addlive" title="LIVEセトリに追加">🎤</button>' : ''}
             <button type="button" class="row-icon-btn" data-action="add" title="星座に追加">＋</button>
           </div>
         </div>
@@ -8540,6 +8629,10 @@
     if (!track) return;
 
     const btn = e.target.closest('button');
+    if (btn && btn.dataset.action === 'addlive') {
+      addLocalTracksToQueue([track]);
+      return;
+    }
     if (btn && btn.dataset.action === 'add') {
       if (addToConstellation(track)) {
         showToast(`✨ 「${track.trackName}」を星座に追加`);
@@ -9035,8 +9128,31 @@
       playTrack(t, { fromQueue: true });
     });
   }
-  if (dom.localAddAllToQueueBtn) dom.localAddAllToQueueBtn.addEventListener('click', () => addLocalTracksToQueue(state.localLibrary));
-  if (dom.localPlayAllBtn) dom.localPlayAllBtn.addEventListener('click', playLocalLibraryFromStart);
+  if (dom.localLibraryFilterInput) {
+    dom.localLibraryFilterInput.addEventListener('input', () => {
+      state.localLibraryFilter = dom.localLibraryFilterInput.value || '';
+      renderLocalLibrary();
+    });
+    dom.localLibraryFilterInput.addEventListener('search', () => {
+      state.localLibraryFilter = dom.localLibraryFilterInput.value || '';
+      renderLocalLibrary();
+    });
+  }
+  const visibleLocalTracks = () => (String(state.localLibraryFilter || '').trim()
+    ? searchLocalTracks(state.localLibraryFilter)
+    : state.localLibrary);
+  if (dom.localAddAllToQueueBtn) dom.localAddAllToQueueBtn.addEventListener('click', () => {
+    const list = visibleLocalTracks();
+    if (!list.length) return;
+    addLocalTracksToQueue(list);
+  });
+  if (dom.localPlayAllBtn) dom.localPlayAllBtn.addEventListener('click', () => {
+    const list = visibleLocalTracks();
+    if (!list.length) return;
+    addLocalTracksToQueue(list, { replace: true, title: `📂 ローカル音源ライブセトリ (${list.length}曲)` });
+    switchTab('live');
+    playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+  });
   if (dom.localConstellationBtn) dom.localConstellationBtn.addEventListener('click', startLocalConstellationMedley);
   if (dom.localGalaxyBtn) dom.localGalaxyBtn.addEventListener('click', showLocalLibraryOnGalaxy);
   if (dom.localClearLibraryBtn) {

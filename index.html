@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227k" />
+  <link rel="stylesheet" href="styles.css?v=20261227l" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -43,8 +43,8 @@
         <input
           id="globalSearchInput"
           type="search"
-          placeholder="全アーティスト・全曲を検索（例: 米津玄師, Ado, Taylor Swift）"
-          aria-label="アーティストや曲名を検索"
+          placeholder="全アーティスト・全曲＋ローカル音源を検索（例: 米津玄師, Ado, 取り込み曲）"
+          aria-label="アーティストや曲名、ローカル音源を検索"
         />
         <button type="submit" class="btn-search" aria-label="検索">検索</button>
         <button type="button" id="rouletteBtn" class="btn-icon-accent" title="運命の1曲ワープ" aria-label="運命の1曲ワープ">🎲</button>
@@ -576,7 +576,7 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">📂 ローカル音源ライブラリ（フル尺再生）</h2>
-              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、10会場（日本4・世界6）の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。インポート時にファイル本体を<strong>アプリ内へ独立コピー</strong>して IndexedDB に保存するので、<strong>端末の元ファイルを削除しても曲は消えず、そのまま再生できます</strong>。</p>
+              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、10会場（日本4・世界6）の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。インポート時にファイル本体を<strong>アプリ内へ独立コピー</strong>して IndexedDB に保存するので、<strong>端末の元ファイルを削除しても曲は消えず、そのまま再生できます</strong>。取り込んだ曲は<strong>画面上部の検索バー</strong>からも曲名・アーティスト名・アルバム名で検索できます。</p>
             </div>
             <span id="localLibraryCount" class="muted-count">0曲</span>
           </div>
@@ -607,6 +607,10 @@
             <button type="button" id="localConstellationBtn" class="btn-mini-outline">✨ 星座メドレー</button>
             <button type="button" id="localGalaxyBtn" class="btn-mini-outline">🌌 感情マップに展開</button>
             <button type="button" id="localClearLibraryBtn" class="btn-ghost">🗑 ライブラリを空にする</button>
+          </div>
+          <div id="localLibraryFilterRow" class="local-filter-row hidden">
+            <input id="localLibraryFilterInput" type="search" class="local-filter-input" placeholder="ローカル音源を絞り込み（曲名・アーティスト・アルバム名）" aria-label="ローカル音源を絞り込み検索" autocomplete="off" />
+            <span id="localLibraryFilterCount" class="local-filter-count"></span>
           </div>
           <div id="localLibraryList" class="track-list local-library-list"></div>
         </div>
@@ -822,7 +826,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227k"></script>
-  <script src="app.js?v=20261227k"></script>
+  <script src="favorites-data.js?v=20261227l"></script>
+  <script src="app.js?v=20261227l"></script>
 </body>
 </html>
