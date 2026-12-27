@@ -1,11 +1,11 @@
 /* SONIC GALAXY Lightweight PWA Service Worker */
-const CACHE_NAME = 'sonic-galaxy-shell-v9';
+const CACHE_NAME = 'sonic-galaxy-shell-v10';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=20261227g',
-  './favorites-data.js?v=20261227g',
-  './app.js?v=20261227g',
+  './styles.css?v=20261227h',
+  './favorites-data.js?v=20261227h',
+  './app.js?v=20261227h',
   './manifest.json',
   './favicon.svg'
 ];

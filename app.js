@@ -745,6 +745,10 @@
     localDbAvailable: true,
     localImportBusy: false,
     pendingLocalReselectId: null,
+    localPersisted: null,
+    localStorageUsage: 0,
+    localStorageQuota: 0,
+    localMemBlobs: new Map(),
 
     // Saved Holographic Tickets
     tickets: [],
@@ -914,6 +918,15 @@
     localConstellationBtn: $('localConstellationBtn'),
     localGalaxyBtn: $('localGalaxyBtn'),
     localClearLibraryBtn: $('localClearLibraryBtn'),
+    localStorageStatus: $('localStorageStatus'),
+    localPersistBtn: $('localPersistBtn'),
+    localExportBackupBtn: $('localExportBackupBtn'),
+    localImportBackupBtn: $('localImportBackupBtn'),
+    localBackupInput: $('localBackupInput'),
+    localQuotaWarning: $('localQuotaWarning'),
+    localQuotaWarningText: $('localQuotaWarningText'),
+    localRetrySaveBtn: $('localRetrySaveBtn'),
+    localDismissWarningBtn: $('localDismissWarningBtn'),
     stageProgressBar: document.querySelector('.stage-progress-bar'),
     miniProgressBar: document.querySelector('.mini-progress-bar'),
     stageProgressThumb: $('stageProgressThumb'),
@@ -1820,6 +1833,22 @@
         }
       });
       el.addEventListener('error', () => {
+        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        // Local track whose Blob URL became invalid (revoked / lost): rebuild it from IndexedDB and resume once
+        const cur = state.currentTrack;
+        if (cur && cur.source === 'local_file' && this.currentUrl && this.currentUrl.startsWith('blob:') && !this.localBlobRetryPending) {
+          this.localBlobRetryPending = true;
+          const resumeAt = (el && isFinite(el.currentTime)) ? el.currentTime : 0;
+          state.localBlobUrls.delete(cur.id);
+          cur.previewUrl = '';
+          ensureLocalTrackUrl(cur).then((url) => {
+            if (url) {
+              const p = this.playUrl(url);
+              if (p && p.then) p.then(() => { if (resumeAt > 0.5) this.seekTo(resumeAt); }).catch(() => {});
+            }
+          }).finally(() => { setTimeout(() => { this.localBlobRetryPending = false; }, 1500); });
+          return;
+        }
         if (!isFallback && !this.useFallback && this.currentUrl) {
           // Automatic safe CORS/Web Audio fallback to standard <audio>
           this.switchToFallback();
@@ -3549,6 +3578,238 @@
     if (dom.localImportFolderBtn) dom.localImportFolderBtn.disabled = busy;
   }
 
+  function mimeFromFileName(name) {
+    const ext = String(name || '').toLowerCase().split('.').pop();
+    const map = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', opus: 'audio/ogg', ogg: 'audio/ogg', oga: 'audio/ogg', webm: 'audio/webm', weba: 'audio/webm', flac: 'audio/flac', wav: 'audio/wav', mka: 'audio/x-matroska' };
+    return map[ext] || 'application/octet-stream';
+  }
+  function isLegacyFileReference(blob) {
+    // Older builds stored the browser's File object, which can be only a reference to the original device file.
+    try { return typeof File !== 'undefined' && blob instanceof File; } catch (_) { return false; }
+  }
+  function showLocalQuotaWarning(names) {
+    if (dom.localQuotaWarning) {
+      dom.localQuotaWarning.classList.remove('hidden');
+      if (dom.localQuotaWarningText) {
+        dom.localQuotaWarningText.textContent = `⚠️ 端末のブラウザ保存領域に${names.length}曲の音源本体を保存できませんでした（空き容量不足、またはストレージが利用不可）: ${names.slice(0, 3).join('、')}${names.length > 3 ? ' ほか' : ''}。このままではアプリを閉じたあとに再生できなくなります。空き容量を確保してから「💾 再保存を試す」を押すか、不要な曲を削除してから再インポートしてください。`;
+      }
+    }
+    showToast(`⚠️ ストレージ容量不足：${names.length}曲の本体を保存できませんでした`);
+  }
+  async function retryPendingLocalSaves() {
+    if (!state.localMemBlobs || !state.localMemBlobs.size) {
+      if (dom.localQuotaWarning) dom.localQuotaWarning.classList.add('hidden');
+      showToast('再保存できる音源がありません。空き容量を確保してから、もう一度インポートしてください');
+      return;
+    }
+    let ok = 0;
+    let ng = 0;
+    for (const [id, blob] of Array.from(state.localMemBlobs.entries())) {
+      const track = state.localLibrary.find((t) => t.id === id);
+      try {
+        await idbPut('files', { id, blob, name: track ? track.fileName : `${id}.audio`, type: blob.type || '', size: blob.size || 0, savedAt: Date.now(), copyVersion: 2 });
+        state.localMemBlobs.delete(id);
+        if (track) {
+          track.blobStored = true;
+          try { await idbPut('tracks', serializeLocalTrackForStorage(track)); } catch (_) {}
+        }
+        ok += 1;
+      } catch (_) {
+        ng += 1;
+      }
+    }
+    renderLocalLibrary();
+    refreshStorageEstimate();
+    if (!ng) {
+      if (dom.localQuotaWarning) dom.localQuotaWarning.classList.add('hidden');
+      showToast(`💾 ${ok}曲の音源本体を保存しました（元のファイルを消しても残ります）`);
+    } else {
+      showToast(`⚠️ ${ng}曲はまだ保存できません。空き容量を増やしてから再度お試しください`);
+    }
+  }
+  async function refreshStorageEstimate() {
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        state.localStorageUsage = est.usage || 0;
+        state.localStorageQuota = est.quota || 0;
+      }
+    } catch (_) {}
+    renderStorageStatus();
+  }
+  async function requestStoragePersistence() {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) { state.localPersisted = false; renderStorageStatus(); return false; }
+      let already = false;
+      if (navigator.storage.persisted) { try { already = await navigator.storage.persisted(); } catch (_) {} }
+      if (already) { state.localPersisted = true; renderStorageStatus(); return true; }
+      let granted = false;
+      try { granted = await navigator.storage.persist(); } catch (_) { granted = false; }
+      state.localPersisted = Boolean(granted);
+      renderStorageStatus();
+      return state.localPersisted;
+    } catch (_) {
+      state.localPersisted = false;
+      renderStorageStatus();
+      return false;
+    }
+  }
+  function renderStorageStatus() {
+    const el = dom.localStorageStatus;
+    if (!el) return;
+    const persisted = state.localPersisted;
+    let lockText;
+    if (persisted === true) lockText = '🔒 永続保存: 保護済み（容量が逼迫してもブラウザに自動削除されません）';
+    else if (persisted === false) lockText = '🔓 永続保存: 未保護（端末の空き容量が少ないとブラウザに自動削除される可能性があります）';
+    else lockText = '🔎 永続保存: 確認中…';
+    let capText = '';
+    if (state.localStorageQuota > 0) {
+      const free = Math.max(0, state.localStorageQuota - state.localStorageUsage);
+      capText = ` ・ このアプリの使用量 ${formatBytes(state.localStorageUsage) || '0KB'} / 空き ${formatBytes(free) || '0KB'}`;
+    }
+    el.textContent = `${lockText}${capText}`;
+    el.classList.toggle('warn', persisted === false);
+    if (dom.localPersistBtn) dom.localPersistBtn.classList.toggle('hidden', persisted === true);
+  }
+
+  async function exportLocalLibraryBackup() {
+    if (!state.localLibrary.length) {
+      showToast('書き出すローカル音源がありません');
+      return;
+    }
+    showToast('📦 バックアップファイルを作成中…');
+    const parts = [];
+    const manifest = { format: 'SGLB1', version: 1, app: 'SONIC GALAXY', exportedAt: Date.now(), tracks: [], files: [] };
+    let offset = 0;
+    for (const t of state.localLibrary) {
+      let blob = null;
+      let storedName = t.fileName || `${t.trackName}.audio`;
+      try {
+        const rec = await idbGet('files', t.id);
+        if (rec && rec.blob) { blob = rec.blob; storedName = rec.name || storedName; }
+      } catch (_) {}
+      if (!blob) blob = state.localMemBlobs.get(t.id) || null;
+      const meta = serializeLocalTrackForStorage(t);
+      if (blob) {
+        const idx = manifest.files.length;
+        manifest.files.push({ index: idx, name: storedName, type: blob.type || mimeFromFileName(storedName), size: blob.size || 0, offset });
+        parts.push(blob);
+        offset += blob.size || 0;
+        meta.blobIndex = idx;
+      } else {
+        meta.blobIndex = -1;
+      }
+      manifest.tracks.push(meta);
+    }
+    const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+    const header = new Uint8Array(9);
+    header.set([0x53, 0x47, 0x4c, 0x42, 0x31], 0); // "SGLB1"
+    new DataView(header.buffer).setUint32(5, manifestBytes.byteLength, true);
+    const outBlob = new Blob([header, manifestBytes, ...parts], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(outBlob);
+    const a = document.createElement('a');
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    a.href = url;
+    a.download = `sonic-galaxy-local-library-${stamp}.sglb`;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 10 * 60 * 1000);
+    showToast(`📦 ローカル音源 ${manifest.tracks.length}曲（${formatBytes(outBlob.size) || '0KB'}）をバックアップ書き出ししました`);
+  }
+
+  async function importLocalLibraryBackup(file) {
+    if (!file) return;
+    try {
+      if (file.size < 9) { showToast('⚠️ バックアップファイルが壊れています'); return; }
+      const head = new Uint8Array(await file.slice(0, 9).arrayBuffer());
+      if (String.fromCharCode(head[0], head[1], head[2], head[3], head[4]) !== 'SGLB1') {
+        showToast('⚠️ このファイルはSONIC GALAXYのローカル音源バックアップ（.sglb）ではありません');
+        return;
+      }
+      const manifestLen = new DataView(head.buffer).getUint32(5, true);
+      const manifest = JSON.parse(new TextDecoder().decode(await file.slice(9, 9 + manifestLen).arrayBuffer()));
+      const tracks = Array.isArray(manifest.tracks) ? manifest.tracks : [];
+      const filesMeta = Array.isArray(manifest.files) ? manifest.files : [];
+      if (!tracks.length) { showToast('⚠️ バックアップに曲が入っていません'); return; }
+      const payloadStart = 9 + manifestLen;
+      try { await openLocalDb(); state.localDbAvailable = true; } catch (_) { state.localDbAvailable = false; }
+      if (state.localPersisted !== true) { try { await requestStoragePersistence(); } catch (_) {} }
+      let restored = 0;
+      let updated = 0;
+      let missing = 0;
+      const quotaFailed = [];
+      for (let i = 0; i < tracks.length; i++) {
+        const rec = tracks[i];
+        if (!rec || !rec.id) continue;
+        if (dom.localImportStatus) {
+          dom.localImportStatus.classList.remove('hidden');
+          dom.localImportStatus.textContent = `📥 バックアップを復元中 (${i + 1}/${tracks.length}) ${rec.trackName || ''}`;
+        }
+        const id = rec.id;
+        const existing = state.localLibrary.find((t) => t.id === id) || null;
+        const meta = filesMeta.find((f) => f.index === rec.blobIndex);
+        let blob = null;
+        if (meta && meta.size > 0) {
+          try {
+            // Read this entry's bytes into a fresh ArrayBuffer → independent Blob copy (no link to the backup file)
+            const ab = await file.slice(payloadStart + meta.offset, payloadStart + meta.offset + meta.size).arrayBuffer();
+            blob = new Blob([ab], { type: meta.type || mimeFromFileName(meta.name) || 'application/octet-stream' });
+          } catch (_) { blob = null; }
+        }
+        const blobUrl = blob ? URL.createObjectURL(blob) : '';
+        const track = Object.assign({}, rec, {
+          source: 'local_file',
+          localAudioId: id,
+          previewUrl: blobUrl,
+          blobStored: false,
+          fileName: (meta && meta.name) || rec.fileName || `${rec.trackName || 'track'}.audio`,
+          fileSize: blob ? blob.size : (rec.fileSize || 0),
+          artwork: rec.artwork || generateLocalArtwork(rec.trackName, id),
+          addedAt: existing ? existing.addedAt : (rec.addedAt || Date.now())
+        });
+        delete track.blobIndex;
+        let stored = false;
+        if (state.localDbAvailable && blob) {
+          try {
+            await idbPut('files', { id, blob, name: track.fileName, type: blob.type, size: blob.size, savedAt: Date.now(), copyVersion: 2 });
+            stored = true;
+          } catch (_) { stored = false; }
+        }
+        track.blobStored = stored;
+        if (!stored && blob) { state.localMemBlobs.set(id, blob); quotaFailed.push(track.fileName); }
+        if (!blob) missing += 1;
+        if (state.localDbAvailable) { try { await idbPut('tracks', serializeLocalTrackForStorage(track)); } catch (_) {} }
+        if (existing) {
+          const oldUrl = state.localBlobUrls.get(id);
+          if (oldUrl && oldUrl !== blobUrl) { try { URL.revokeObjectURL(oldUrl); } catch (_) {} }
+          if (blobUrl) state.localBlobUrls.set(id, blobUrl);
+          Object.assign(existing, track);
+          updated += 1;
+        } else {
+          if (blobUrl) state.localBlobUrls.set(id, blobUrl);
+          state.localLibrary.push(track);
+          restored += 1;
+        }
+      }
+      state.localLibrary.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+      renderLocalLibrary();
+      renderLiveQueue();
+      refreshStorageEstimate();
+      if (dom.localImportStatus) {
+        dom.localImportStatus.classList.remove('hidden');
+        dom.localImportStatus.textContent = `✅ バックアップから ${restored + updated}曲を復元しました${missing ? `（${missing}曲は本体なし）` : ''}`;
+      }
+      if (quotaFailed.length) showLocalQuotaWarning(quotaFailed);
+      else showToast(`📥 バックアップから ${restored + updated}曲を復元しました`);
+      audioEngine.publishDebugState();
+    } catch (_) {
+      showToast('⚠️ バックアップの読み込みに失敗しました');
+    }
+  }
+
   async function importLocalFiles(fileList) {
     if (state.localImportBusy) {
       showToast('インポート中です。少しお待ちください');
@@ -3567,11 +3828,13 @@
       dom.localImportStatus.textContent = `📥 インポート中 (0/${files.length})...`;
     }
     setLocalImportBusyUI(true);
+    // Ask the browser to protect our stored audio from automatic eviction (best effort, never blocks the import)
+    if (state.localPersisted !== true) { try { await requestStoragePersistence(); } catch (_) {} }
 
     let added = 0;
     let updated = 0;
     let failed = 0;
-    let quotaSkipped = 0;
+    const quotaFailedNames = [];
     try {
       try {
         await openLocalDb();
@@ -3587,11 +3850,24 @@
           const id = `local_${hashStr(`${file.name}|${file.size}|${file.lastModified || 0}`).toString(36)}`;
           const existing = state.localLibrary.find((t) => t.id === id) || null;
 
+          // Read the whole file ONCE and build an independent in-memory copy (plain Blob) of the bytes.
+          // The library never keeps a handle/reference to the original device file, so deleting the
+          // original MP3/M4A etc. later does not affect anything stored in the app.
+          let fullBuf = null;
+          let copyBlob = null;
+          try {
+            fullBuf = await file.arrayBuffer();
+            copyBlob = new Blob([fullBuf], { type: file.type || mimeFromFileName(file.name) || 'application/octet-stream' });
+          } catch (_) {
+            fullBuf = null;
+            copyBlob = null;
+          }
+
           let meta = {};
           try {
-            const headLen = Math.min(file.size || 0, 2 * 1024 * 1024);
-            if (headLen > 0) {
-              const headBuf = await file.slice(0, headLen).arrayBuffer();
+            if (fullBuf && fullBuf.byteLength > 0) {
+              const headLen = Math.min(fullBuf.byteLength, 2 * 1024 * 1024);
+              const headBuf = fullBuf.slice(0, headLen);
               const hb = new Uint8Array(headBuf);
               if (hb[0] === 0x49 && hb[1] === 0x44 && hb[2] === 0x33) {
                 meta = parseId3v2Tags(headBuf);
@@ -3599,10 +3875,9 @@
                 meta = parseFlacTags(headBuf);
               } else {
                 meta = parseM4aTags(headBuf);
-                if ((!meta.title || !meta.artist) && (file.size || 0) > headLen) {
-                  const tailLen = Math.min(file.size, 1536 * 1024);
-                  const tailBuf = await file.slice(file.size - tailLen).arrayBuffer();
-                  const tailMeta = parseM4aTags(tailBuf);
+                if ((!meta.title || !meta.artist) && fullBuf.byteLength > headLen) {
+                  const tailLen = Math.min(fullBuf.byteLength, 1536 * 1024);
+                  const tailMeta = parseM4aTags(fullBuf.slice(fullBuf.byteLength - tailLen));
                   meta = {
                     title: meta.title || tailMeta.title,
                     artist: meta.artist || tailMeta.artist,
@@ -3615,37 +3890,42 @@
           } catch (_) {}
 
           const cover = meta.picture ? await pictureToDataUrl(meta.picture) : '';
-          const blobUrl = URL.createObjectURL(file);
+          const blobUrl = copyBlob ? URL.createObjectURL(copyBlob) : '';
           const keepArt = cover || (existing && existing.artwork && existing.artwork.startsWith('data:') ? existing.artwork : '');
           const track = buildLocalTrack(file, meta, id, keepArt, blobUrl);
           track.addedAt = existing ? existing.addedAt : Date.now();
+          track.fileSize = copyBlob ? copyBlob.size : (file.size || 0);
 
-          if (state.localDbAvailable) {
+          let stored = false;
+          if (state.localDbAvailable && copyBlob) {
             try {
-              await idbPut('files', { id, blob: file, name: file.name, type: file.type || '', size: file.size || 0, savedAt: Date.now() });
-              track.blobStored = true;
+              await idbPut('files', { id, blob: copyBlob, name: file.name, type: copyBlob.type, size: copyBlob.size, savedAt: Date.now(), copyVersion: 2 });
+              stored = true;
             } catch (_) {
-              track.blobStored = false;
-              quotaSkipped += 1;
+              stored = false;
             }
-            try { await idbPut('tracks', serializeLocalTrackForStorage(track)); } catch (_) {}
-          } else {
-            track.blobStored = false;
           }
+          track.blobStored = stored;
+          if (!stored && copyBlob) {
+            // Keep the copy in memory for this session so it still plays, and warn the user explicitly
+            state.localMemBlobs.set(id, copyBlob);
+            quotaFailedNames.push(file.name);
+          }
+          if (state.localDbAvailable) { try { await idbPut('tracks', serializeLocalTrackForStorage(track)); } catch (_) {} }
 
           try {
-            const durSec = await probeAudioDuration(blobUrl);
+            const durSec = blobUrl ? await probeAudioDuration(blobUrl) : 0;
             if (durSec > 0) track.durationMs = Math.round(durSec * 1000);
           } catch (_) {}
 
           if (existing) {
             const oldUrl = state.localBlobUrls.get(id);
             if (oldUrl && oldUrl !== blobUrl) { try { URL.revokeObjectURL(oldUrl); } catch (_) {} }
-            state.localBlobUrls.set(id, blobUrl);
+            if (blobUrl) state.localBlobUrls.set(id, blobUrl); else state.localBlobUrls.delete(id);
             Object.assign(existing, track);
             updated += 1;
           } else {
-            state.localBlobUrls.set(id, blobUrl);
+            if (blobUrl) state.localBlobUrls.set(id, blobUrl);
             state.localLibrary.push(track);
             added += 1;
           }
@@ -3661,24 +3941,35 @@
     state.localLibrary.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
     renderLocalLibrary();
     renderLiveQueue();
+    refreshStorageEstimate();
     const total = added + updated;
-    const msg = `✅ ローカル音源 ${total}曲を読み込みました${updated ? `（更新${updated}曲）` : ''}${quotaSkipped ? ` ・ 容量不足のため${quotaSkipped}曲はメタデータのみ保存（再選択で再生可）` : ''}${failed ? ` ・ ${failed}曲は読み込み失敗` : ''}`;
+    const msg = `✅ ローカル音源 ${total}曲を端末内に保存しました（元のファイルを削除しても再生できます）${updated ? `（更新${updated}曲）` : ''}${quotaFailedNames.length ? ` ・ ⚠ 容量不足で${quotaFailedNames.length}曲の本体を保存できませんでした` : ''}${failed ? ` ・ ${failed}曲は読み込み失敗` : ''}`;
     if (dom.localImportStatus) {
       dom.localImportStatus.textContent = msg;
       dom.localImportStatus.classList.remove('hidden');
     }
-    showToast(`📂 ローカル音源 ${total}曲をライブラリに追加しました！`);
+    if (quotaFailedNames.length) showLocalQuotaWarning(quotaFailedNames);
+    else showToast(`📂 ローカル音源 ${total}曲を保存しました（元のファイルを消しても残ります）`);
     audioEngine.publishDebugState();
   }
 
   async function ensureLocalTrackUrl(track) {
     if (!track) return '';
-    if (track.previewUrl && track.previewUrl.startsWith('blob:')) return track.previewUrl;
     const cached = state.localBlobUrls.get(track.id);
     if (cached) {
       track.previewUrl = cached;
       return cached;
     }
+    // In-memory copy kept for this session when the IndexedDB save hit the storage quota
+    const memBlob = state.localMemBlobs.get(track.id);
+    if (memBlob) {
+      const url = URL.createObjectURL(memBlob);
+      state.localBlobUrls.set(track.id, url);
+      track.previewUrl = url;
+      return url;
+    }
+    // Always rebuild the Blob URL from the independent copy stored in IndexedDB.
+    // The original device file is never needed again (it may already be deleted).
     try {
       const fileRec = await idbGet('files', track.localAudioId || track.id);
       if (fileRec && fileRec.blob) {
@@ -3689,11 +3980,13 @@
         return url;
       }
     } catch (_) {}
+    if (track.previewUrl && track.previewUrl.startsWith('blob:')) return track.previewUrl;
     return '';
   }
 
   async function initLocalLibrary() {
     renderLocalLibrary();
+    renderStorageStatus();
     try {
       await openLocalDb();
       state.localDbAvailable = true;
@@ -3705,6 +3998,7 @@
     let records = [];
     try { records = await idbGetAll('tracks'); } catch (_) { records = []; }
     records.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    const legacyRefs = [];
     for (const rec of records) {
       if (!rec || !rec.id) continue;
       const track = Object.assign({}, rec, { source: 'local_file', previewUrl: '', blobStored: Boolean(rec.blobStored) });
@@ -3712,6 +4006,8 @@
         try {
           const fileRec = await idbGet('files', rec.id);
           if (fileRec && fileRec.blob) {
+            if (isLegacyFileReference(fileRec.blob)) legacyRefs.push({ rec, fileRec });
+            // Fresh Blob URL generated from IndexedDB on every page load
             const url = URL.createObjectURL(fileRec.blob);
             state.localBlobUrls.set(rec.id, url);
             track.previewUrl = url;
@@ -3728,6 +4024,39 @@
     renderLocalLibrary();
     renderLiveQueue();
     audioEngine.publishDebugState();
+    // Ask the browser to protect stored audio from eviction, then show persisted state + usage/quota
+    if (state.localDbAvailable) { try { await requestStoragePersistence(); } catch (_) {} }
+    refreshStorageEstimate();
+    // Background migration: older builds stored the browser's File reference; replace it with an independent Blob copy
+    if (legacyRefs.length) migrateLegacyFileRefs(legacyRefs);
+  }
+
+  async function migrateLegacyFileRefs(list) {
+    let migrated = 0;
+    for (const item of list) {
+      const rec = item.rec;
+      const fileRec = item.fileRec;
+      try {
+        const buf = await fileRec.blob.arrayBuffer();
+        const copy = new Blob([buf], { type: fileRec.type || fileRec.blob.type || mimeFromFileName(fileRec.name) || 'application/octet-stream' });
+        await idbPut('files', Object.assign({}, fileRec, { blob: copy, type: copy.type, size: copy.size, savedAt: Date.now(), copyVersion: 2 }));
+        const track = state.localLibrary.find((t) => t.id === rec.id);
+        if (track) {
+          const oldUrl = state.localBlobUrls.get(rec.id);
+          if (oldUrl) { try { URL.revokeObjectURL(oldUrl); } catch (_) {} }
+          const url = URL.createObjectURL(copy);
+          state.localBlobUrls.set(rec.id, url);
+          track.previewUrl = url;
+          track.blobStored = true;
+        }
+        migrated += 1;
+      } catch (_) {}
+    }
+    if (migrated > 0) {
+      renderLocalLibrary();
+      renderLiveQueue();
+      refreshStorageEstimate();
+    }
   }
 
   function renderLocalLibrary() {
@@ -3735,7 +4064,7 @@
     if (dom.localLibraryCount) dom.localLibraryCount.textContent = `${list.length}曲`;
     if (dom.localLibraryToolbar) {
       const has = list.length > 0;
-      [dom.localAddAllToQueueBtn, dom.localPlayAllBtn, dom.localGalaxyBtn, dom.localClearLibraryBtn].forEach((b) => {
+      [dom.localAddAllToQueueBtn, dom.localPlayAllBtn, dom.localGalaxyBtn, dom.localClearLibraryBtn, dom.localExportBackupBtn].forEach((b) => {
         if (b) b.disabled = !has;
       });
       if (dom.localConstellationBtn) dom.localConstellationBtn.disabled = list.length < 2;
@@ -3750,9 +4079,10 @@
       const active = state.currentTrack && state.currentTrack.id === t.id ? 'active' : '';
       const dur = t.durationMs ? formatTime(t.durationMs / 1000) : '';
       const sizeLabel = formatBytes(t.fileSize || 0);
-      const badge = t.previewUrl
-        ? '<span class="badge-local">フル尺</span>'
-        : '<span class="badge-local missing">要再選択</span>';
+      let badge;
+      if (t.blobStored) badge = '<span class="badge-local" title="音源本体をアプリ内（IndexedDB）に保存済み。元のファイルを消しても再生できます">本体保存済み</span>';
+      else if (t.previewUrl) badge = '<span class="badge-local warn" title="容量不足で本体を保存できていません。このセッション中のみ再生できます">⚠ 本体未保存</span>';
+      else badge = '<span class="badge-local missing">要再選択</span>';
       const subBits = [t.artistName, dur, sizeLabel, t.collectionName && t.collectionName !== 'ローカルライブラリ' ? t.collectionName : ''].filter(Boolean).join(' ・ ');
       return `
         <div class="track-row ${active}" data-local-id="${escapeHtml(t.id)}">
@@ -3781,6 +4111,7 @@
       try { URL.revokeObjectURL(url); } catch (_) {}
       state.localBlobUrls.delete(id);
     }
+    state.localMemBlobs.delete(id);
     const qIdx = state.liveQueue.findIndex((t) => t.id === id);
     if (qIdx >= 0) {
       state.liveQueue.splice(qIdx, 1);
@@ -3793,6 +4124,7 @@
     }
     renderLocalLibrary();
     renderLiveQueue();
+    refreshStorageEstimate();
     showToast(`🗑 「${track.trackName}」をローカルライブラリから削除しました`);
     audioEngine.publishDebugState();
   }
@@ -3802,6 +4134,8 @@
     const count = state.localLibrary.length;
     state.localBlobUrls.forEach((url) => { try { URL.revokeObjectURL(url); } catch (_) {} });
     state.localBlobUrls.clear();
+    state.localMemBlobs.clear();
+    if (dom.localQuotaWarning) dom.localQuotaWarning.classList.add('hidden');
     state.localLibrary = [];
     state.liveQueue = state.liveQueue.filter((t) => t.source !== 'local_file');
     state.liveQueueIndex = Math.min(state.liveQueueIndex, state.liveQueue.length - 1);
@@ -3811,6 +4145,7 @@
     }
     renderLocalLibrary();
     renderLiveQueue();
+    refreshStorageEstimate();
     showToast(`🗑 ローカル音源 ${count}曲を削除しました`);
     audioEngine.publishDebugState();
   }
@@ -3900,8 +4235,11 @@
         if (match && isAudioFile(match)) {
           try {
             await openLocalDb();
-            await idbPut('files', { id: pendingTrack.id, blob: match, name: match.name, type: match.type || '', size: match.size || 0, savedAt: Date.now() });
-            const url = URL.createObjectURL(match);
+            // Store an independent Blob copy of the bytes (not the browser's File reference)
+            const relinkBuf = await match.arrayBuffer();
+            const relinkBlob = new Blob([relinkBuf], { type: match.type || mimeFromFileName(match.name) || 'application/octet-stream' });
+            await idbPut('files', { id: pendingTrack.id, blob: relinkBlob, name: match.name, type: relinkBlob.type, size: relinkBlob.size, savedAt: Date.now(), copyVersion: 2 });
+            const url = URL.createObjectURL(relinkBlob);
             const old = state.localBlobUrls.get(pendingTrack.id);
             if (old) { try { URL.revokeObjectURL(old); } catch (_) {} }
             state.localBlobUrls.set(pendingTrack.id, url);
@@ -3914,7 +4252,8 @@
             if (durSec > 0) pendingTrack.durationMs = Math.round(durSec * 1000);
             renderLocalLibrary();
             renderLiveQueue();
-            showToast(`🔁 「${pendingTrack.trackName}」の音源を再リンクしました`);
+            refreshStorageEstimate();
+            showToast(`🔁 「${pendingTrack.trackName}」の音源を再リンクして保存しました（元のファイルを消しても残ります）`);
             return;
           } catch (_) {}
         }
@@ -8114,6 +8453,31 @@
     dom.localClearLibraryBtn.addEventListener('click', () => {
       if (!state.localLibrary.length) return;
       if (window.confirm('ローカルライブラリの全曲を削除しますか？（端末の元ファイルは消えません）')) clearLocalLibrary();
+    });
+  }
+  if (dom.localPersistBtn) {
+    dom.localPersistBtn.addEventListener('click', async () => {
+      const ok = await requestStoragePersistence();
+      refreshStorageEstimate();
+      showToast(ok ? '🔒 永続保存を有効にしました（自動削除の対象外になります）' : '🔒 永続保存はブラウザの判断で許可されませんでした（ホーム画面に追加して使うと許可されやすくなります）');
+    });
+  }
+  if (dom.localExportBackupBtn) dom.localExportBackupBtn.addEventListener('click', exportLocalLibraryBackup);
+  if (dom.localImportBackupBtn && dom.localBackupInput) {
+    dom.localImportBackupBtn.addEventListener('click', () => { dom.localBackupInput.value = ''; dom.localBackupInput.click(); });
+  }
+  if (dom.localBackupInput) {
+    dom.localBackupInput.addEventListener('change', () => {
+      const f = dom.localBackupInput.files && dom.localBackupInput.files[0];
+      dom.localBackupInput.value = '';
+      if (f) importLocalLibraryBackup(f);
+    });
+  }
+  if (dom.localRetrySaveBtn) dom.localRetrySaveBtn.addEventListener('click', retryPendingLocalSaves);
+  if (dom.localDismissWarningBtn) {
+    dom.localDismissWarningBtn.addEventListener('click', () => {
+      if (dom.localQuotaWarning) dom.localQuotaWarning.classList.add('hidden');
+      showToast('メタデータのみ保存しました。本体は「要再選択」から再リンクできます');
     });
   }
   bindSeekBar(dom.stageProgressBar);

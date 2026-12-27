@@ -3385,3 +3385,48 @@ button:active {
 .track-row-sub .badge-encore {
   flex: 0 0 auto;
 }
+
+/* ===== Local library: persistence / backup / quota warning ===== */
+.local-storage-status {
+  margin: 8px 0 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim, #9aa7c7);
+  word-break: break-word;
+}
+.local-storage-status.ok {
+  color: #7ef0c4;
+}
+.local-storage-status.warn {
+  color: #ffc766;
+}
+.local-backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+.local-quota-warning {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 107, 107, 0.65);
+  background: rgba(255, 70, 70, 0.14);
+  color: #ffe1e1;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.local-quota-warning p {
+  margin: 0 0 8px;
+}
+.local-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.badge-local.warn,
+.badge-local.badge-local-warn {
+  background: rgba(255, 176, 32, 0.18);
+  color: #ffc766;
+  border-color: rgba(255, 176, 32, 0.5);
+}

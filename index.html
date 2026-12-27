@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227g" />
+  <link rel="stylesheet" href="styles.css?v=20261227h" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -565,7 +565,7 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">📂 ローカル音源ライブラリ（フル尺再生）</h2>
-              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、8会場の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。ファイルはこの端末内（IndexedDB）に保存され、次回起動時も使えます。</p>
+              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、8会場の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。インポート時にファイル本体を<strong>アプリ内へ独立コピー</strong>して IndexedDB に保存するので、<strong>端末の元ファイルを削除しても曲は消えず、そのまま再生できます</strong>。</p>
             </div>
             <span id="localLibraryCount" class="muted-count">0曲</span>
           </div>
@@ -574,6 +574,20 @@
             <button type="button" id="localImportFolderBtn" class="btn-mini-outline">🗂 フォルダ一括インポート</button>
             <input id="localFileInput" type="file" accept="audio/*,.mp3,.m4a,.aac,.opus,.webm,.flac,.wav,.ogg" multiple hidden />
             <input id="localFolderInput" type="file" webkitdirectory directory multiple hidden />
+          </div>
+          <p id="localStorageStatus" class="local-storage-status">🔎 永続保存: 確認中…</p>
+          <div class="local-backup-actions">
+            <button type="button" id="localPersistBtn" class="btn-mini-outline hidden">🔒 永続保存を有効にする</button>
+            <button type="button" id="localExportBackupBtn" class="btn-mini-outline" disabled>📦 バックアップ書き出し</button>
+            <button type="button" id="localImportBackupBtn" class="btn-mini-outline">📥 バックアップ読み込み</button>
+            <input id="localBackupInput" type="file" accept=".sglb,application/octet-stream" hidden />
+          </div>
+          <div id="localQuotaWarning" class="local-quota-warning hidden" role="alert">
+            <p id="localQuotaWarningText"></p>
+            <div class="local-warning-actions">
+              <button type="button" id="localRetrySaveBtn" class="btn-mini-glow">💾 再保存を試す</button>
+              <button type="button" id="localDismissWarningBtn" class="btn-ghost">メタデータのみで残す</button>
+            </div>
           </div>
           <p id="localImportStatus" class="import-status hidden"></p>
           <div class="local-library-toolbar" id="localLibraryToolbar">
@@ -797,7 +811,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227g"></script>
-  <script src="app.js?v=20261227g"></script>
+  <script src="favorites-data.js?v=20261227h"></script>
+  <script src="app.js?v=20261227h"></script>
 </body>
 </html>
