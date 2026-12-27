@@ -367,7 +367,7 @@
       name: '🎸 Zepp Haneda (TOKYO)',
       shortName: 'Zepp Haneda',
       isRealVenue: true,
-      seatLabels: { front: '1F最前列', center: '1F中央・PA前', back: '2F後方席' },
+      seatLabels: { front: '1F最前列付近', center: '1F中央付近', back: '2F後方付近' },
       desc: 'スタンディング2,925人のZepp最大級ホール。JBLラインアレイ×DiGiCo Quantum 338 PAの押し出し感・温かい中域とタイトな制御残響を近似',
       evidenceFacts: '公式：2020年7月開業、羽田イノベーションシティ内のZepp国内最大規模ライブホール（スタンディング計2,925人＝1F 2,410人・2F席319人・2F立見196人／椅子時1,207人）。段差の少ない1F広床面＋高めステージ＋2Fバルコニー構成。ヒビノ公式事例：国内全ZeppのFOH卓にDiGiCo Quantum 338（SD-Rack 96kHz/32bit伝送）と常設JBLラインアレイPAを備え、押し出し感・音のヌケ感と温かみのあるミッドが特徴と紹介。',
       modelNote: '公開一次資料で純室内容積・内側寸法・天井高・満席/空席RT60・JBL詳細型番・舞台→各席実測距離は未確認。アプリ内では約2,900人規模ライブホールの仮定代理ジオメトリ（幅28×奥行38×平均高11.5m相当）とタイトな制御RT60（低0.92s／中0.76s／高0.58s）＋JBLラインアレイ風PA帯域プロファイルを使用。',
@@ -417,12 +417,13 @@
       seatLabels: { front: 'Aブロック前方', center: 'Bブロック中央', back: 'Cブロック後方' },
       desc: '収容3,053名の伝説的オープンエア野外音楽堂。天井こもりのない抜ける高域と短い舞台シェル反射・開放PAサウンドを近似',
       evidenceFacts: '東京都建設局・全国公立文化施設協会公式：1923年開設、1983年全面改築（3代目）の野外音楽堂。敷地面積0.57ha、収容3,053名（座席2,653・立見385・車椅子15）、舞台規模は間口21m×奥行14m×高さ10m（2019年改修で客席座面に多摩産ヒノキ採用）。ステージ上に屋根（キャノピー）を備え、客席は空へ開けた扇形オープンエア構造。',
-      modelNote: '野外開放施設のため公開一次資料に実測RT60・各席IRの公表値はなし（2025年10月より再整備のため休止中）。アプリ内では舞台屋根シェルと周囲の緑地・後方構造物からのごく短い開放反射を想定した代理ジオメトリ（幅68×奥行62×仮想上空高42m、極低天井反射率）と短い開放モデル減衰（低0.62s／中0.52s／高0.38s）を使用。',
+      modelNote: '再整備前の姿を題材にしたモデル。公開一次資料で各席の実測IR・減衰値は未確認。屋外では室内のRT60と同じ意味には扱えず、表示値は合成残響の減衰設定。仮想上空はほぼ無反射とし、舞台上の有限な屋根と床・仮想周辺面の反射を近似。仮定の空間幅68×奥行62×上空高42m、減衰 低0.62s／中0.52s／高0.38s。会場は2025年10月から使用休止。',
       sources: [
         { label: '全国公立文化施設協会 (舞台・3,053席)', url: 'https://www.zenkoubun.jp/search/hall_0132546.html' },
         { label: '東京都建設局 事業報告書 (PDF)', url: 'https://www.kensetsu.metro.tokyo.lg.jp/documents/d/kensetsu/000071152' },
         { label: '東京都建設局 施設概要・沿革 (PDF)', url: 'https://www.spt.metro.tokyo.lg.jp/tosei/hodohappyo/press/2021/07/15/documents/10_00b.pdf' },
-        { label: '日比谷公園大音楽堂 公式', url: 'http://hibiya-kokaido.com/' }
+        { label: '日比谷公園大音楽堂 公式', url: 'http://hibiya-kokaido.com/' },
+        { label: 'Casa BRUTUS 建築紹介（補足）', url: 'https://casabrutus.com/categories/architecture/401844' }
       ],
       irProfile: 'hibiya_yaon',
       rt60Model: { low: 0.62, mid: 0.52, high: 0.38 },
@@ -440,6 +441,10 @@
         ceilRefl: 0.03,
         rearRefl: 0.22,
         floorRefl: 0.30,
+        canopyHeight: 10,
+        canopyEndY: 14,
+        canopyHalfWidth: 10.5,
+        canopyRefl: 0.48,
         earlyGain: 0.30,
         lateBalance: [0.85, 0.88, 0.72]
       },
@@ -461,10 +466,10 @@
       name: '🎻 サントリーホール 大ホール',
       shortName: 'サントリーホール',
       isRealVenue: true,
-      seatLabels: { front: '1F前方', center: '1F中央・S席', back: '2Fバルコニー' },
+      seatLabels: { front: '1F前方付近', center: '1F中央付近', back: '2F後方付近' },
       desc: '永田音響設計・室容積21,000m³・公表満席RT60 2.1sのヴィンヤード形式2,006席。白オーク木質の温かな初期反射と豊かな響き（バラード・ボーカル向け）',
       evidenceFacts: 'サントリーホール公式・永田音響設計 Fact Sheet：1986年開館（設計：安井建築設計事務所、音響設計：永田音響設計）。日本初のヴィンヤード形式2,006席（1F 858席／2F 1,148席）、室容積21,000m³、表面積6,700m²、舞台250m²（間口21×奥行12m）、室内騒音NC-15。壁面ホワイトオーク・床/背板オーク材、客席ブロック反射壁・舞台上部透明反射板9枚を備え、公表残響時間（中音域）は満席2.1秒／空席2.6秒。',
-      modelNote: '永田音響設計Fact Sheetに中音域満席2.1s・空席2.6sと帯域グラフが公開されている一方、各席固有の実測IRは非公開。アプリ内では室容積21,000m³・舞台間口21×奥行12mに整合するヴィンヤード代理ジオメトリ（幅38×奥行46×平均高18m相当、近接側壁・反射板反射）と満席2.1s基準の3帯域モデルRT60（低2.28s／中2.10s／高1.72s）で木質の包み込む響きを近似。',
+      modelNote: '永田音響設計Fact Sheetの中音域満席2.1s・空席2.6sを参照。各席固有の実測IRは未確認。仮定の直方体代理ジオメトリ（幅38×奥行46×高12m、約21,000m³）は実際の寸法やヴィンヤード形状ではなく、満席2.1sを基準に低2.28s／中2.10s／高1.72sを合成して響きを近似。',
       sources: [
         { label: 'サントリーホール公式 (大ホール仕様)', url: 'https://www.suntory.co.jp/suntoryhall/facility/hall.html' },
         { label: '永田音響設計 公式プロジェクト', url: 'https://www.nagata.co.jp/projects/2954/' },
@@ -475,7 +480,7 @@
       proxyGeometry: {
         width: 38,
         depth: 46,
-        height: 18,
+        height: 12,
         source: [0, 8.0, 2.2],
         seats: {
           front: [0, 15.0, 1.4],
@@ -2053,6 +2058,18 @@
         { pos: [-2 * halfW - sx, 2 * D - sy, sz], refl: g.wallRefl * g.rearRefl, label: 'left_rear' },
         { pos: [2 * halfW - sx, 2 * D - sy, sz], refl: g.wallRefl * g.rearRefl, label: 'right_rear' }
       ];
+
+      // A finite stage canopy is distinct from the open sky: include its image
+      // only when the reflected path intersects the assumed roof footprint.
+      if (g.canopyHeight && g.canopyEndY && g.canopyHalfWidth && g.canopyRefl) {
+        const imageZ = 2 * g.canopyHeight - sz;
+        const fraction = (g.canopyHeight - lz) / (imageZ - lz);
+        const hitX = lx + fraction * (sx - lx);
+        const hitY = ly + fraction * (sy - ly);
+        if (fraction > 0 && fraction < 1 && Math.abs(hitX) <= g.canopyHalfWidth && hitY >= 0 && hitY <= g.canopyEndY) {
+          images.push({ pos: [sx, sy, imageZ], refl: g.canopyRefl, label: 'stage_canopy' });
+        }
+      }
 
       const taps = [];
       let minRelSec = Infinity;
