@@ -363,130 +363,160 @@
       warmMix: 0.22,
       ambience: 'budokan'
     },
-    livehouse: {
-      name: '🎸 ライブハウス',
-      shortName: 'ライブハウス',
-      isRealVenue: false,
-      desc: '【仮想サウンドデザイン】至近距離のタイトなキック音圧・アナログPAサチュレーション・濃い小空間ルーム反射',
-      evidenceFacts: '実在の特定会場ではなく、中規模ライブハウスをイメージした創作サウンドデザインです。',
-      modelNote: '仮想代理ジオメトリ（幅16×奥行24×高6m）とモデルRT60（低0.88s／中0.70s／高0.48s）による音響演出。',
-      sources: [],
-      irProfile: 'livehouse',
-      rt60Model: { low: 0.88, mid: 0.70, high: 0.48 },
+    zepp_haneda: {
+      name: '🎸 Zepp Haneda (TOKYO)',
+      shortName: 'Zepp Haneda',
+      isRealVenue: true,
+      seatLabels: { front: '1F最前列', center: '1F中央・PA前', back: '2F後方席' },
+      desc: 'スタンディング2,925人のZepp最大級ホール。JBLラインアレイ×DiGiCo Quantum 338 PAの押し出し感・温かい中域とタイトな制御残響を近似',
+      evidenceFacts: '公式：2020年7月開業、羽田イノベーションシティ内のZepp国内最大規模ライブホール（スタンディング計2,925人＝1F 2,410人・2F席319人・2F立見196人／椅子時1,207人）。段差の少ない1F広床面＋高めステージ＋2Fバルコニー構成。ヒビノ公式事例：国内全ZeppのFOH卓にDiGiCo Quantum 338（SD-Rack 96kHz/32bit伝送）と常設JBLラインアレイPAを備え、押し出し感・音のヌケ感と温かみのあるミッドが特徴と紹介。',
+      modelNote: '公開一次資料で純室内容積・内側寸法・天井高・満席/空席RT60・JBL詳細型番・舞台→各席実測距離は未確認。アプリ内では約2,900人規模ライブホールの仮定代理ジオメトリ（幅28×奥行38×平均高11.5m相当）とタイトな制御RT60（低0.92s／中0.76s／高0.58s）＋JBLラインアレイ風PA帯域プロファイルを使用。',
+      sources: [
+        { label: 'Zepp Haneda 公式 (フロア・キャパ)', url: 'https://www.zepp.co.jp/hall/haneda/' },
+        { label: 'Zepp Haneda 公式座席図 (PDF)', url: 'https://www.zepp.co.jp/~pj-zepp/wordpress/wp-content/uploads/2020/02/15040716/hn_seat.pdf' },
+        { label: 'ヒビノ公式事例 (Quantum 338 & JBL PA)', url: 'https://www.hibino-intersound.co.jp/cases/case124/' },
+        { label: 'Sony Music公式 Zepp Navi', url: 'https://note.cocotame.jp/n/n4e662ace8d26' }
+      ],
+      irProfile: 'zepp_haneda',
+      rt60Model: { low: 0.92, mid: 0.76, high: 0.58 },
       proxyGeometry: {
-        width: 16,
-        depth: 24,
-        height: 6,
-        source: [0, 3, 2.0],
+        width: 28,
+        depth: 38,
+        height: 11.5,
+        source: [0, 4.5, 3.2],
         seats: {
-          front: [0, 6, 1.6],
-          center: [0, 12, 1.6],
-          back: [0, 20, 1.8]
+          front: [0, 9.5, 1.6],
+          center: [0, 20.5, 1.7],
+          back: [0, 32.5, 5.4]
         },
-        wallRefl: 0.58,
-        ceilRefl: 0.48,
-        rearRefl: 0.52,
-        floorRefl: 0.36,
-        earlyGain: 0.56,
-        lateBalance: [1.10, 1.0, 0.70]
+        wallRefl: 0.52,
+        ceilRefl: 0.40,
+        rearRefl: 0.44,
+        floorRefl: 0.34,
+        earlyGain: 0.54,
+        lateBalance: [1.06, 1.0, 0.76]
       },
-      wet: 0.24,
-      dry: 0.98,
-      wetLpFreq: 6000,
-      subGain: 4.8,
-      bodyGain: 2.2,
-      vocalGain: 2.8,
-      highGain: 0.8,
-      airFreq: 15000,
-      slapSec: 0.030,
-      slapGain: 0.05,
-      warmDrive: 0.50,
-      warmMix: 0.34,
-      ambience: 'livehouse'
-    },
-    fes: {
-      name: '🎪 野外フェス',
-      shortName: '野外フェス',
-      isRealVenue: false,
-      desc: '【仮想サウンドデザイン】開放的な野外PA重低音・抜けの良いエアリー高域・遠方構造物からのスラップバックエコー',
-      evidenceFacts: '実在の特定会場ではなく、屋外フェス会場をイメージした創作サウンドデザインです。',
-      modelNote: '屋外開放を想定した仮想反射（遠方反射＋低密度モデルRT60：低1.25s／中1.05s／高0.70s）とスラップバックエコー。',
-      sources: [],
-      irProfile: 'fes',
-      rt60Model: { low: 1.25, mid: 1.05, high: 0.70 },
-      proxyGeometry: {
-        width: 140,
-        depth: 160,
-        height: 80,
-        source: [0, 14, 7.0],
-        seats: {
-          front: [0, 30, 1.6],
-          center: [0, 68, 1.6],
-          back: [0, 118, 2.5]
-        },
-        wallRefl: 0.18,
-        ceilRefl: 0.04,
-        rearRefl: 0.24,
-        floorRefl: 0.26,
-        earlyGain: 0.28,
-        lateBalance: [0.92, 0.85, 0.65]
-      },
-      wet: 0.17,
-      dry: 0.96,
-      wetLpFreq: 9400,
-      subGain: 4.2,
-      bodyGain: -1.2,
-      vocalGain: 1.8,
-      highGain: 3.4,
-      airFreq: 19200,
-      slapSec: 0.155,
-      slapGain: 0.16,
-      warmDrive: 0.20,
-      warmMix: 0.18,
-      ambience: 'fes'
-    },
-    drive: {
-      name: '🚗 深夜ドライブ',
-      shortName: '深夜ドライブ',
-      isRealVenue: false,
-      desc: '【仮想サウンドデザイン】タイトな車内キャビン初期反射・深みある車載サブウーファー重低音・親密な温もり',
-      evidenceFacts: '実在の特定会場ではなく、深夜の車内オーディオ空間をイメージした創作サウンドデザインです。',
-      modelNote: '仮想キャビン寸法（幅1.8×奥行3.0×高1.3m）と短いモデルRT60（低0.42s／中0.32s／高0.22s）による音響演出。',
-      sources: [],
-      irProfile: 'drive',
-      rt60Model: { low: 0.42, mid: 0.32, high: 0.22 },
-      proxyGeometry: {
-        width: 1.8,
-        depth: 3.0,
-        height: 1.3,
-        source: [0, 0.4, 0.7],
-        seats: {
-          front: [-0.35, 1.2, 0.95],
-          center: [0.0, 1.5, 0.95],
-          back: [0.25, 2.2, 0.95]
-        },
-        wallRefl: 0.56,
-        ceilRefl: 0.42,
-        rearRefl: 0.50,
-        floorRefl: 0.30,
-        earlyGain: 0.62,
-        lateBalance: [1.15, 0.95, 0.55]
-      },
-      wet: 0.19,
-      dry: 0.96,
-      wetLpFreq: 4800,
-      subGain: 6.2,
-      bodyGain: 1.8,
-      vocalGain: 1.4,
-      highGain: -1.8,
-      airFreq: 13400,
-      slapSec: 0.018,
+      wet: 0.22,
+      dry: 0.99,
+      wetLpFreq: 6800,
+      subGain: 4.5,
+      bodyGain: 2.0,
+      vocalGain: 2.6,
+      highGain: 1.4,
+      airFreq: 16800,
+      slapSec: 0.028,
       slapGain: 0.04,
-      warmDrive: 0.26,
-      warmMix: 0.22,
-      ambience: 'drive'
+      warmDrive: 0.34,
+      warmMix: 0.26,
+      ambience: 'zepp_haneda'
+    },
+    hibiya_yaon: {
+      name: '🌳 日比谷公園大音楽堂（日比谷野音）',
+      shortName: '日比谷野音',
+      isRealVenue: true,
+      seatLabels: { front: 'Aブロック前方', center: 'Bブロック中央', back: 'Cブロック後方' },
+      desc: '収容3,053名の伝説的オープンエア野外音楽堂。天井こもりのない抜ける高域と短い舞台シェル反射・開放PAサウンドを近似',
+      evidenceFacts: '東京都建設局・全国公立文化施設協会公式：1923年開設、1983年全面改築（3代目）の野外音楽堂。敷地面積0.57ha、収容3,053名（座席2,653・立見385・車椅子15）、舞台規模は間口21m×奥行14m×高さ10m（2019年改修で客席座面に多摩産ヒノキ採用）。ステージ上に屋根（キャノピー）を備え、客席は空へ開けた扇形オープンエア構造。',
+      modelNote: '野外開放施設のため公開一次資料に実測RT60・各席IRの公表値はなし（2025年10月より再整備のため休止中）。アプリ内では舞台屋根シェルと周囲の緑地・後方構造物からのごく短い開放反射を想定した代理ジオメトリ（幅68×奥行62×仮想上空高42m、極低天井反射率）と短い開放モデル減衰（低0.62s／中0.52s／高0.38s）を使用。',
+      sources: [
+        { label: '全国公立文化施設協会 (舞台・3,053席)', url: 'https://www.zenkoubun.jp/search/hall_0132546.html' },
+        { label: '東京都建設局 事業報告書 (PDF)', url: 'https://www.kensetsu.metro.tokyo.lg.jp/documents/d/kensetsu/000071152' },
+        { label: '東京都建設局 施設概要・沿革 (PDF)', url: 'https://www.spt.metro.tokyo.lg.jp/tosei/hodohappyo/press/2021/07/15/documents/10_00b.pdf' },
+        { label: '日比谷公園大音楽堂 公式', url: 'http://hibiya-kokaido.com/' }
+      ],
+      irProfile: 'hibiya_yaon',
+      rt60Model: { low: 0.62, mid: 0.52, high: 0.38 },
+      proxyGeometry: {
+        width: 68,
+        depth: 62,
+        height: 42,
+        source: [0, 7.0, 3.8],
+        seats: {
+          front: [0, 14.0, 1.6],
+          center: [0, 29.0, 3.4],
+          back: [0, 48.0, 6.2]
+        },
+        wallRefl: 0.14,
+        ceilRefl: 0.03,
+        rearRefl: 0.22,
+        floorRefl: 0.30,
+        earlyGain: 0.30,
+        lateBalance: [0.85, 0.88, 0.72]
+      },
+      wet: 0.15,
+      dry: 0.98,
+      wetLpFreq: 10200,
+      subGain: 3.4,
+      bodyGain: -1.4,
+      vocalGain: 2.0,
+      highGain: 3.2,
+      airFreq: 19400,
+      slapSec: 0.118,
+      slapGain: 0.09,
+      warmDrive: 0.18,
+      warmMix: 0.15,
+      ambience: 'hibiya_yaon'
+    },
+    suntory_hall: {
+      name: '🎻 サントリーホール 大ホール',
+      shortName: 'サントリーホール',
+      isRealVenue: true,
+      seatLabels: { front: '1F前方', center: '1F中央・S席', back: '2Fバルコニー' },
+      desc: '永田音響設計・室容積21,000m³・公表満席RT60 2.1sのヴィンヤード形式2,006席。白オーク木質の温かな初期反射と豊かな響き（バラード・ボーカル向け）',
+      evidenceFacts: 'サントリーホール公式・永田音響設計 Fact Sheet：1986年開館（設計：安井建築設計事務所、音響設計：永田音響設計）。日本初のヴィンヤード形式2,006席（1F 858席／2F 1,148席）、室容積21,000m³、表面積6,700m²、舞台250m²（間口21×奥行12m）、室内騒音NC-15。壁面ホワイトオーク・床/背板オーク材、客席ブロック反射壁・舞台上部透明反射板9枚を備え、公表残響時間（中音域）は満席2.1秒／空席2.6秒。',
+      modelNote: '永田音響設計Fact Sheetに中音域満席2.1s・空席2.6sと帯域グラフが公開されている一方、各席固有の実測IRは非公開。アプリ内では室容積21,000m³・舞台間口21×奥行12mに整合するヴィンヤード代理ジオメトリ（幅38×奥行46×平均高18m相当、近接側壁・反射板反射）と満席2.1s基準の3帯域モデルRT60（低2.28s／中2.10s／高1.72s）で木質の包み込む響きを近似。',
+      sources: [
+        { label: 'サントリーホール公式 (大ホール仕様)', url: 'https://www.suntory.co.jp/suntoryhall/facility/hall.html' },
+        { label: '永田音響設計 公式プロジェクト', url: 'https://www.nagata.co.jp/projects/2954/' },
+        { label: '永田音響設計 Fact Sheet (PDF)', url: 'https://www.nagata.co.jp/wp-nagata-corp/wp-content/uploads/2024/07/suntory.pdf' }
+      ],
+      irProfile: 'suntory_hall',
+      rt60Model: { low: 2.28, mid: 2.10, high: 1.72 },
+      proxyGeometry: {
+        width: 38,
+        depth: 46,
+        height: 18,
+        source: [0, 8.0, 2.2],
+        seats: {
+          front: [0, 15.0, 1.4],
+          center: [0, 25.0, 2.4],
+          back: [0, 38.0, 7.6]
+        },
+        wallRefl: 0.72,
+        ceilRefl: 0.66,
+        rearRefl: 0.60,
+        floorRefl: 0.44,
+        earlyGain: 0.60,
+        lateBalance: [1.08, 1.04, 0.88]
+      },
+      wet: 0.42,
+      dry: 0.88,
+      wetLpFreq: 8600,
+      subGain: 1.8,
+      bodyGain: 1.6,
+      vocalGain: 1.2,
+      highGain: 1.0,
+      airFreq: 17800,
+      slapSec: 0.036,
+      slapGain: 0.03,
+      warmDrive: 0.08,
+      warmMix: 0.10,
+      ambience: 'suntory_hall'
     }
   };
+
+  const LEGACY_VENUE_ALIASES = {
+    livehouse: 'zepp_haneda',
+    fes: 'hibiya_yaon',
+    drive: 'suntory_hall'
+  };
+
+  function resolveVenueKey(venueKey) {
+    const mapped = LEGACY_VENUE_ALIASES[venueKey] || venueKey;
+    return VENUES[mapped] ? mapped : 'tokyo_dome';
+  }
+
+  const SEAT_ICONS = { front: '🔥', center: '🎛️', back: '🔭' };
 
   const SEAT_POSITIONS = {
     front: {
@@ -514,6 +544,12 @@
       vocalAdd: -1.2
     }
   };
+
+  function getSeatLabel(venueKey, seatKey) {
+    const v = VENUES[resolveVenueKey(venueKey)] || VENUES.tokyo_dome;
+    if (v.seatLabels && v.seatLabels[seatKey]) return v.seatLabels[seatKey];
+    return (SEAT_POSITIONS[seatKey] || SEAT_POSITIONS.center).label;
+  }
 
   // Full-Concert (~20-song) LIVE Setlist Presets (Main Set 17 + ENCORE 3)
   const LIVE_SETLIST_PRESETS = {
@@ -2280,9 +2316,9 @@
         arena: { bp: 740, q: 0.75, lp: 2000, gain: 0.058 },
         k_arena: { bp: 680, q: 0.85, lp: 1700, gain: 0.042 },
         budokan: { bp: 860, q: 0.7, lp: 2200, gain: 0.065 },
-        livehouse: { bp: 980, q: 0.6, lp: 2600, gain: 0.055 },
-        fes: { bp: 1150, q: 0.5, lp: 3400, gain: 0.062 },
-        drive: { bp: 180, q: 0.7, lp: 520, gain: 0.052 }
+        zepp_haneda: { bp: 940, q: 0.65, lp: 2500, gain: 0.052 },
+        hibiya_yaon: { bp: 1180, q: 0.52, lp: 3400, gain: 0.058 },
+        suntory_hall: { bp: 380, q: 0.9, lp: 1100, gain: 0.022 }
       };
       const prof = ambProfiles[preset.ambience] || ambProfiles.dome;
       try {
@@ -2311,7 +2347,7 @@
     }
 
     applyVenue(venueKey) {
-      if (VENUES[venueKey]) state.venue = venueKey;
+      state.venue = resolveVenueKey(venueKey);
       this.applyAcousticSettings();
     }
 
@@ -2973,7 +3009,7 @@
           ? '🔋 画面オフ安定（直接再生）'
           : state.dspBypass
             ? '🎧 原音フラット'
-            : `${(VENUES[state.venue] || VENUES.tokyo_dome).name} (${(SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center).label})`;
+            : `${(VENUES[state.venue] || VENUES.tokyo_dome).name} (${getSeatLabel(state.venue, state.seatPosition)})`;
         const setlistLabel = state.liveQueueTitle ? ` ・ ${state.liveQueueTitle}` : '';
         navigator.mediaSession.metadata = new MediaMetadata({
           title: t.trackName,
@@ -3923,7 +3959,7 @@
   // -----------------------------
   function syncAcousticControlUI() {
     const v = VENUES[state.venue] || VENUES.tokyo_dome;
-    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+    const seatLabel = getSeatLabel(state.venue, state.seatPosition);
 
     dom.venuePresetGrid.querySelectorAll('.venue-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.venue === state.venue);
@@ -3931,7 +3967,11 @@
     dom.venuePresetGrid.classList.toggle('bypassed', state.dspBypass);
 
     dom.seatPositionGroup.querySelectorAll('.seat-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.seat === state.seatPosition);
+      const sk = b.dataset.seat;
+      b.classList.toggle('active', sk === state.seatPosition);
+      if (sk && SEAT_POSITIONS[sk]) {
+        b.textContent = `${SEAT_ICONS[sk] || '💺'} ${getSeatLabel(state.venue, sk)}`;
+      }
     });
     dom.seatPositionGroup.classList.toggle('bypassed', state.dspBypass);
 
@@ -3946,14 +3986,14 @@
       : audioEngine.corsFallback
         ? '標準再生中：会場DSPは適用されません'
         : dspOn
-          ? `現在: ${v.name}（${seat.label}）音響設定中`
+          ? `現在: ${v.name}（${seatLabel}）音響設定中`
           : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
 
     dom.stageVenueBadge.textContent = state.bgSafeMode
       ? '🔋 画面オフ安定（直接再生）'
       : audioEngine.corsFallback
         ? '🎵 標準再生（会場DSP未適用）'
-        : dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
+        : dspOn ? `${v.name} ・ ${seatLabel}` : '🎧 原音フラット（比較中）';
     dom.venueAcousticDesc.textContent = dspOn
       ? v.desc
       : '原音フラットバイパス中 — 右の「原音 OFF」をタップで即座に会場音響とA/B比較できます';
@@ -4011,8 +4051,9 @@
   }
 
   function setVenueMode(venueKey, silent = false) {
-    if (!VENUES[venueKey]) return;
-    state.venue = venueKey;
+    const resolvedKey = resolveVenueKey(venueKey);
+    if (!VENUES[resolvedKey]) return;
+    state.venue = resolvedKey;
     // Selecting a venue automatically enables acoustics for instant hearing
     if (state.dspBypass && !silent) {
       state.dspBypass = false;
@@ -4023,7 +4064,7 @@
     syncPlayerUI();
     if (!silent) {
       vibrate(14);
-      showToast(`${VENUES[venueKey].name} 音響へ切替！`);
+      showToast(`${VENUES[resolvedKey].name} 音響へ切替！`);
     }
   }
 
@@ -4038,7 +4079,7 @@
     updateMediaSession();
     if (!silent) {
       vibrate(10);
-      showToast(`💺 座席ポジション: ${SEAT_POSITIONS[seatKey].label}`);
+      showToast(`💺 座席ポジション: ${getSeatLabel(state.venue, seatKey)}`);
     }
   }
 
@@ -5101,15 +5142,19 @@
       bg.addColorStop(0, '#1b0d09');
       bg.addColorStop(0.55, '#2e1510');
       bg.addColorStop(1, '#080506');
-    } else if (state.venue === 'livehouse') {
-      bg.addColorStop(0, '#1c0710');
-      bg.addColorStop(0.55, '#2b0d19');
-      bg.addColorStop(1, '#070408');
-    } else if (state.venue === 'fes') {
-      bg.addColorStop(0, '#040b1e');
-      bg.addColorStop(0.45, '#101d3b');
-      bg.addColorStop(0.75, '#231936');
-      bg.addColorStop(1, '#050612');
+    } else if (state.venue === 'zepp_haneda') {
+      bg.addColorStop(0, '#07142b');
+      bg.addColorStop(0.55, '#132b54');
+      bg.addColorStop(1, '#040813');
+    } else if (state.venue === 'hibiya_yaon') {
+      bg.addColorStop(0, '#04131c');
+      bg.addColorStop(0.48, '#0e2d32');
+      bg.addColorStop(0.78, '#163024');
+      bg.addColorStop(1, '#050a12');
+    } else if (state.venue === 'suntory_hall') {
+      bg.addColorStop(0, '#1b0e08');
+      bg.addColorStop(0.55, '#3b1f12');
+      bg.addColorStop(1, '#0b0504');
     } else {
       bg.addColorStop(0, '#020617');
       bg.addColorStop(0.52, '#0b1530');
@@ -5129,39 +5174,43 @@
         sCtx.lineTo(w - 16, gy);
         sCtx.stroke();
       }
-    } else if (state.venue === 'drive') {
-      // Midnight Neon Highway Perspective
-      const horizonY = h * 0.44;
-      sCtx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      sCtx.lineWidth = 1.2;
-      for (let i = -6; i <= 6; i++) {
+    } else if (state.venue === 'suntory_hall') {
+      // Suntory Hall Main Hall: Golden Pipe Organ & Curved White-Oak Vineyard Canopy
+      sCtx.save();
+      // Curved wood canopy ribs
+      sCtx.strokeStyle = `rgba(251, 191, 36, ${(0.18 + bass * 0.16).toFixed(2)})`;
+      sCtx.lineWidth = 1.6;
+      for (let r = 0; r < 3; r++) {
         sCtx.beginPath();
-        sCtx.moveTo(w * 0.5 + i * 16, horizonY);
-        sCtx.lineTo(w * 0.5 + i * 95, h);
+        sCtx.ellipse(w * 0.5, h * 0.12, w * (0.28 + r * 0.14), h * (0.12 + r * 0.06), 0, 0, Math.PI);
         sCtx.stroke();
       }
-      // Scrolling horizontal road bars
-      for (let i = 0; i < 7; i++) {
-        const p = ((t * 0.7 + i / 7) % 1);
-        const ry = horizonY + Math.pow(p, 2.2) * (h - horizonY);
-        sCtx.strokeStyle = `rgba(244, 63, 94, ${p * 0.45})`;
-        sCtx.beginPath();
-        sCtx.moveTo(0, ry);
-        sCtx.lineTo(w, ry);
-        sCtx.stroke();
+      // Rieger 74-stop Pipe Organ silhouette at center stage
+      const organPipes = 15;
+      const organW = Math.min(w * 0.36, 150);
+      const organStartX = (w - organW) * 0.5;
+      for (let p = 0; p < organPipes; p++) {
+        const norm = Math.abs((p / (organPipes - 1)) - 0.5) * 2;
+        const pipeH = (1 - norm * 0.45) * h * 0.28 + bass * 8;
+        const px = organStartX + (p / (organPipes - 1)) * organW;
+        const pGrad = sCtx.createLinearGradient(px, h * 0.42 - pipeH, px, h * 0.42);
+        pGrad.addColorStop(0, 'rgba(254, 243, 199, 0.48)');
+        pGrad.addColorStop(1, 'rgba(217, 119, 6, 0.12)');
+        sCtx.fillStyle = pGrad;
+        sCtx.fillRect(px - 2.2, h * 0.42 - pipeH, 4.4, pipeH);
       }
-      // Passing city neon bokeh
-      for (let i = 0; i < 16; i++) {
-        const bx = ((i * 73 + t * 28) % (w + 60)) - 30;
-        const by = horizonY - 10 - (i % 4) * 18;
-        sCtx.fillStyle = i % 2 === 0 ? 'rgba(56, 189, 248, 0.35)' : 'rgba(251, 191, 36, 0.35)';
-        sCtx.beginPath();
-        sCtx.arc(bx, by, 4 + bass * 6, 0, Math.PI * 2);
-        sCtx.fill();
-      }
+      // Warm champagne acoustic glow from stage
+      sCtx.globalCompositeOperation = 'lighter';
+      const halo = sCtx.createRadialGradient(w * 0.5, h * 0.38, 10, w * 0.5, h * 0.38, w * 0.48);
+      halo.addColorStop(0, `rgba(251, 191, 36, ${(0.22 + bass * 0.22).toFixed(2)})`);
+      halo.addColorStop(0.55, `rgba(225, 29, 72, ${(0.08 + bass * 0.08).toFixed(2)})`);
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      sCtx.fillStyle = halo;
+      sCtx.fillRect(0, 0, w, h);
+      sCtx.restore();
     } else {
-      // Open-air starry night sky for Outdoor Fes
-      if (state.venue === 'fes') {
+      // Open-air starry night sky & park canopy glow for Hibiya Yaon
+      if (state.venue === 'hibiya_yaon') {
         for (let i = 0; i < 34; i++) {
           const sx = ((i * 97) % 100) / 100 * w;
           const sy = ((i * 53) % 42) / 100 * h + 10;
@@ -5171,6 +5220,15 @@
           sCtx.arc(sx, sy, (i % 3 === 0 ? 1.8 : 1.1), 0, Math.PI * 2);
           sCtx.fill();
         }
+        // Stage canopy arch silhouette
+        sCtx.save();
+        sCtx.strokeStyle = `rgba(52, 211, 153, ${(0.22 + bass * 0.22).toFixed(2)})`;
+        sCtx.lineWidth = 2;
+        sCtx.beginPath();
+        sCtx.moveTo(w * 0.18, h * 0.36);
+        sCtx.quadraticCurveTo(w * 0.5, h * 0.22, w * 0.82, h * 0.36);
+        sCtx.stroke();
+        sCtx.restore();
       }
       // Octagonal ceiling halo for Nippon Budokan
       if (state.venue === 'budokan') {
@@ -5194,14 +5252,16 @@
       const beamCount = state.venue === 'tokyo_dome' || state.venue === 'vantelin_dome' ? 6 : state.venue === 'k_arena' ? 5 : 4;
       for (let i = 0; i < beamCount; i++) {
         const originX = (w / (beamCount + 1)) * (i + 1);
-        const sweepSpeed = state.venue === 'livehouse' ? 2.4 : state.venue === 'k_arena' ? 1.4 : 1.05;
+        const sweepSpeed = state.venue === 'zepp_haneda' ? 2.2 : state.venue === 'k_arena' ? 1.4 : 1.05;
         const angle = Math.sin(t * sweepSpeed + i * 1.3) * 0.55;
-        const spread = state.venue === 'vantelin_dome' ? 30 : state.venue === 'fes' ? 54 : 40;
+        const spread = state.venue === 'vantelin_dome' ? 30 : state.venue === 'hibiya_yaon' ? 54 : state.venue === 'zepp_haneda' ? 34 : 40;
         const beamColor = state.venue === 'k_arena' && i % 2 === 1
           ? '#fbbf24'
           : state.venue === 'vantelin_dome' && i % 2 === 1
             ? '#e0f2fe'
-            : (i % 2 === 0 ? mainColor : altColor);
+            : state.venue === 'zepp_haneda'
+              ? (i % 2 === 0 ? '#38bdf8' : '#f43f5e')
+              : (i % 2 === 0 ? mainColor : altColor);
 
         sCtx.save();
         sCtx.globalCompositeOperation = 'lighter';
@@ -5254,16 +5314,18 @@
     sCtx.globalAlpha = 1;
 
     // Crowd Penlight Ocean (except Drive & Direct Bypass mode)
-    if (state.venue !== 'drive' && !state.dspBypass) {
-      const swayAmp = 4 + bass * 10;
+    if (!state.dspBypass) {
+      const swayAmp = state.venue === 'suntory_hall' ? (1.2 + bass * 2.5) : (4 + bass * 10);
       for (let i = 0; i < crowdLights.length; i++) {
         const c = crowdLights[i];
-        const sway = Math.sin(t * (3.6 + bass * 2.5) + c.phase) * swayAmp;
+        const sway = Math.sin(t * (state.venue === 'suntory_hall' ? 1.4 : (3.6 + bass * 2.5)) + c.phase) * swayAmp;
         const cx = c.x * w + sway;
-        const cy = c.y * h - bass * 6 * c.row;
-        const col = resolvePenlightColor(i);
+        const cy = c.y * h - bass * (state.venue === 'suntory_hall' ? 2 : 6) * c.row;
+        const col = state.venue === 'suntory_hall'
+          ? (i % 3 === 0 ? '#fde68a' : i % 3 === 1 ? '#fbbf24' : '#f59e0b')
+          : resolvePenlightColor(i);
         sCtx.fillStyle = col;
-        sCtx.globalAlpha = 0.45 + c.row * 0.45;
+        sCtx.globalAlpha = state.venue === 'suntory_hall' ? (0.24 + c.row * 0.28) : (0.45 + c.row * 0.45);
         sCtx.beginPath();
         sCtx.arc(cx, cy, 2.1 + c.row * 1.8, 0, Math.PI * 2);
         sCtx.fill();
@@ -5567,8 +5629,8 @@
     state.stagingEventsCount += 1;
 
     const venue = VENUES[state.venue] || VENUES.tokyo_dome;
-    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
-    dom.blackoutVenueLabel.textContent = `${venue.name} ・ ${seat.label}`;
+    const seatLabel = getSeatLabel(state.venue, state.seatPosition);
+    dom.blackoutVenueLabel.textContent = `${venue.name} ・ ${seatLabel}`;
     dom.blackoutTrackName.textContent = firstTrack.trackName;
     dom.blackoutTrackArtist.textContent = firstTrack.artistName;
     dom.blackoutTrackPreview.classList.add('hidden');
@@ -5923,9 +5985,9 @@
     ariake_arena:  { bg1: '#15082e', bg2: '#2e125c', bg3: '#080515', accent1: '#c084fc', accent2: '#f43f5e', gold: '#fbbf24' },
     k_arena:       { bg1: '#0c0921', bg2: '#27194d', bg3: '#05040e', accent1: '#fbbf24', accent2: '#a855f7', gold: '#fde68a' },
     budokan:       { bg1: '#210c09', bg2: '#471812', bg3: '#0b0506', accent1: '#fbbf24', accent2: '#f97316', gold: '#fef08a' },
-    livehouse:     { bg1: '#210612', bg2: '#450d26', bg3: '#090307', accent1: '#f43f5e', accent2: '#ec4899', gold: '#fbbf24' },
-    fes:           { bg1: '#051526', bg2: '#173352', bg3: '#080b18', accent1: '#34d399', accent2: '#38bdf8', gold: '#fbbf24' },
-    drive:         { bg1: '#020617', bg2: '#0f1f45', bg3: '#02040d', accent1: '#22d3ee', accent2: '#818cf8', gold: '#fbbf24' }
+    zepp_haneda:   { bg1: '#07142b', bg2: '#132b54', bg3: '#040813', accent1: '#38bdf8', accent2: '#f43f5e', gold: '#fbbf24' },
+    hibiya_yaon:   { bg1: '#05191c', bg2: '#123836', bg3: '#060c12', accent1: '#34d399', accent2: '#38bdf8', gold: '#fbbf24' },
+    suntory_hall:  { bg1: '#1c0e08', bg2: '#422214', bg3: '#0b0504', accent1: '#fbbf24', accent2: '#e11d48', gold: '#fef3c7' }
   };
 
   function buildTicketStubData(customTitle, customTracks, reason = 'manual') {
@@ -5951,7 +6013,7 @@
     const dd = String(now.getDate()).padStart(2, '0');
     const serialSuffix = String(Math.floor(1000 + Math.random() * 9000));
     const venue = VENUES[state.venue] || VENUES.tokyo_dome;
-    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+    const seatLabel = getSeatLabel(state.venue, state.seatPosition);
     return {
       id: `stub_${Date.now()}_${serialSuffix}`,
       serial: `SG-${yyyy}${mm}${dd}-${serialSuffix}`,
@@ -5960,7 +6022,7 @@
       venueName: venue.name,
       venueShort: venue.shortName,
       seatKey: state.seatPosition,
-      seatLabel: seat.label,
+      seatLabel,
       acousticLabel: state.bgSafeMode ? '画面オフ安定・直接再生' : state.dspBypass ? '原音フラット' : `RT60 ${venue.rt60Model.mid}s 会場音響`,
       title: (customTitle || state.liveQueueTitle || 'SONIC GALAXY LIVE').replace(/^[🎵🏟️⚡💖🔀📋✨]+\s*/, ''),
       reason,
@@ -5988,7 +6050,7 @@
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
-    const pal = VENUE_TICKET_PALETTES[stub.venueKey] || VENUE_TICKET_PALETTES.tokyo_dome;
+    const pal = VENUE_TICKET_PALETTES[resolveVenueKey(stub.venueKey)] || VENUE_TICKET_PALETTES.tokyo_dome;
 
     // Outer dark cosmic frame
     ctx.fillStyle = '#03050e';
@@ -6354,7 +6416,7 @@
       return;
     }
     dom.ticketStubsContainer.innerHTML = state.ticketStubs.map((s) => {
-      const pal = VENUE_TICKET_PALETTES[s.venueKey] || VENUE_TICKET_PALETTES.tokyo_dome;
+      const pal = VENUE_TICKET_PALETTES[resolveVenueKey(s.venueKey)] || VENUE_TICKET_PALETTES.tokyo_dome;
       return `
         <article class="stub-card" data-stub-id="${escapeHtml(s.id)}" style="background: linear-gradient(135deg, ${pal.bg1}, ${pal.bg2}); border-color: ${pal.accent1}66;">
           <div class="stub-card-top">
