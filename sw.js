@@ -1,11 +1,11 @@
 /* SONIC GALAXY Lightweight PWA Service Worker */
-const CACHE_NAME = 'sonic-galaxy-shell-v4';
+const CACHE_NAME = 'sonic-galaxy-shell-v5';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './favorites-data.js',
-  './app.js',
+  './styles.css?v=20261227c',
+  './favorites-data.js?v=20261227c',
+  './app.js?v=20261227c',
   './manifest.json',
   './favicon.svg'
 ];
@@ -36,7 +36,7 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for app shell so updates deploy immediately, with cache fallback
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
