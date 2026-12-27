@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227c" />
+  <link rel="stylesheet" href="styles.css?v=20261227d" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -299,6 +299,10 @@
             <span id="dspStatusBadge" class="dsp-badge">DSP 待機中</span>
           </div>
 
+          <div id="stageEncoreBanner" class="stage-encore-banner hidden" aria-live="polite">
+            <span id="stageEncoreBannerText">✨ ENCORE ✨</span>
+          </div>
+
           <div class="stage-overlay-bottom">
             <div class="stage-now-playing">
               <img id="stageArt" class="stage-art" src="" alt="" />
@@ -327,6 +331,32 @@
           </div>
         </div>
 
+        <!-- LIVE Experience Upgrade Action Bar -->
+        <div class="glass-card live-exp-card">
+          <div class="live-exp-actions">
+            <button type="button" id="blackoutStartBtn" class="live-exp-btn live-exp-blackout">
+              <span class="exp-ic">🌑</span>
+              <span class="exp-txt">開演暗転スタート</span>
+            </button>
+            <button type="button" id="openDualPenlightBtn" class="live-exp-btn live-exp-penlight">
+              <span class="exp-ic">🔦</span>
+              <span class="exp-txt">2本持ち全画面</span>
+            </button>
+            <button type="button" id="openTicketCardBtn" class="live-exp-btn live-exp-ticket">
+              <span class="exp-ic">🎫</span>
+              <span class="exp-txt">参戦チケット作成</span>
+            </button>
+          </div>
+          <div class="live-exp-toggles">
+            <button type="button" id="liveStagingToggleBtn" class="toggle-pill active" aria-pressed="true" title="開演暗転・曲間拍手・アンコール演出のON/OFF">
+              <span class="dot"></span><span id="liveStagingToggleLabel">✨ LIVE演出 ON</span>
+            </button>
+            <button type="button" id="bassHapticsToggleBtn" class="toggle-pill" aria-pressed="false" title="Android低音ピーク連動バイブレーション">
+              <span class="dot"></span><span id="bassHapticsToggleLabel">📳 低音バイブ OFF</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Venue Acoustic & Lighting Presets -->
         <div class="glass-card venue-presets-card">
           <div class="card-head-row">
@@ -334,7 +364,7 @@
               <h2 class="card-title">🎛️ 会場アコースティック ＆ 音響エンジン</h2>
               <p id="venueAcousticDesc" class="card-desc">公開建築資料と3帯域RT60・簡略鏡像反射モデル（仮定値を含む）で会場ごとの響きを再現</p>
             </div>
-            <span id="bgReadyBadge" class="bg-ready-pill" title="通知バー・ロック画面操作＆バックグラウンド連続再生対応">📱 BG再生対応</span>
+            <span id="bgReadyBadge" class="bg-ready-pill" title="通知バー・ロック画面操作＆画面オフ連続再生強化対応">📱 BG再生強化済</span>
           </div>
 
           <!-- Prominent 1-Tap Acoustic ON/OFF (Direct Comparison) Toggle -->
@@ -346,6 +376,17 @@
             <button type="button" id="dspBypassToggleBtn" class="dsp-master-btn active" aria-pressed="true">
               <span class="dsp-led"></span>
               <span id="dspBypassToggleLabel">音響 ON</span>
+            </button>
+          </div>
+
+          <!-- Optional Background-Safe Direct Playback Toggle (for aggressive Android OEMs) -->
+          <div id="bgSafeBar" class="bg-safe-bar">
+            <div class="bg-safe-info">
+              <span class="bg-safe-title">🔋 画面オフ安定モード（音響OFF・直接再生）</span>
+              <span id="bgSafeSub" class="bg-safe-sub">画面オフで音が止まるAndroid端末向け：Web Audioを使わず直接再生</span>
+            </div>
+            <button type="button" id="bgSafeToggleBtn" class="toggle-pill bg-safe-toggle" aria-pressed="false">
+              <span class="dot"></span><span id="bgSafeToggleLabel">OFF</span>
             </button>
           </div>
 
@@ -540,9 +581,26 @@
               <p class="section-sub">一筆書きで描いた星座メドレーや夢の対バンセトリを、いつでも再演・シェアできます。</p>
             </div>
           </div>
-          <button type="button" id="mintNowTicketBtn" class="btn-secondary-glow full-width">
-            ✨ 現在のセットリストをライブチケット化
-          </button>
+          <div class="tickets-intro-btns">
+            <button type="button" id="mintNowTicketBtn" class="btn-secondary-glow">
+              ✨ 現在のセトリを保存
+            </button>
+            <button type="button" id="mintTicketCardFromTabBtn" class="btn-primary-glow">
+              🖼 参戦チケットPNG作成
+            </button>
+          </div>
+        </div>
+
+        <!-- Commemorative Digital Ticket Stub Collection -->
+        <div class="glass-card stubs-section-card">
+          <div class="card-head-row">
+            <div>
+              <h3 class="card-title">🎟️ 参戦記念デジタル半券コレクション</h3>
+              <p class="card-desc">高解像度セトリ画像カード（PNG）をいつでも再表示＆保存できます</p>
+            </div>
+            <span id="stubCountBadge" class="muted-count">0枚</span>
+          </div>
+          <div id="ticketStubsContainer" class="stubs-grid"></div>
         </div>
 
         <div id="ticketsContainer" class="tickets-grid"></div>
@@ -589,7 +647,130 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="favorites-data.js?v=20261227c"></script>
-  <script src="app.js?v=20261227c"></script>
+  <!-- Overlay 1: Opening Blackout Live Start Sequence -->
+  <div id="liveBlackoutOverlay" class="blackout-overlay hidden" role="dialog" aria-modal="true" aria-label="開演暗転演出">
+    <div class="blackout-beams" aria-hidden="true">
+      <div class="bo-beam bo-beam-1"></div>
+      <div class="bo-beam bo-beam-2"></div>
+      <div class="bo-beam bo-beam-3"></div>
+      <div class="bo-beam bo-beam-4"></div>
+    </div>
+    <div class="blackout-flash" aria-hidden="true"></div>
+    <div class="blackout-center">
+      <span id="blackoutVenueLabel" class="blackout-venue-pill">🏟️ 東京ドーム</span>
+      <div id="blackoutPhaseTitle" class="blackout-phase-title">間もなく開演いたします</div>
+      <p id="blackoutPhaseSub" class="blackout-phase-sub">場内のざわめきが高まっています…</p>
+      <div id="blackoutTrackPreview" class="blackout-track-preview hidden">
+        <span class="bo-m01">M01 // OPENING</span>
+        <strong id="blackoutTrackName" class="bo-track-name">---</strong>
+        <span id="blackoutTrackArtist" class="bo-track-artist">---</span>
+      </div>
+    </div>
+    <button type="button" id="blackoutSkipBtn" class="blackout-skip-btn">スキップして今すぐ開始 ⏭</button>
+  </div>
+
+  <!-- Overlay 2: Fullscreen Dual Penlight Mode -->
+  <div id="dualPenlightOverlay" class="dual-penlight-overlay hidden" role="dialog" aria-modal="true" aria-label="2本持ちペンライト全画面モード">
+    <canvas id="dualPenlightCanvas" class="dual-penlight-canvas"></canvas>
+
+    <div id="dualPenlightTopHud" class="dp-top-hud">
+      <div class="dp-now-info">
+        <span id="dpVenueBadge" class="dp-venue-badge">🏟️ 東京ドーム</span>
+        <div id="dpTrackTitle" class="dp-track-title">ライブ待機中</div>
+        <div id="dpTrackArtist" class="dp-track-artist">左右スワイプで2本持ちペンライトを振ろう</div>
+      </div>
+      <div class="dp-top-btns">
+        <button type="button" id="dpHideHudBtn" class="dp-icon-btn" title="UIを隠す/表示">👁</button>
+        <button type="button" id="dpCloseBtn" class="dp-icon-btn dp-close" aria-label="閉じる">✕</button>
+      </div>
+    </div>
+
+    <button type="button" id="dpRestoreHudBtn" class="dp-restore-hud-btn hidden">👁 操作パネルを表示</button>
+
+    <div id="dualPenlightBottomHud" class="dp-bottom-hud">
+      <div class="dp-presets-row" id="dpPresetsRow">
+        <button type="button" class="dp-preset-chip" data-left="#a855f7" data-right="#ffffff">💜 紫×白</button>
+        <button type="button" class="dp-preset-chip" data-left="#38bdf8" data-right="#f43f5e">🔥 青×紅</button>
+        <button type="button" class="dp-preset-chip" data-left="#fbbf24" data-right="#38bdf8">⚡ 金×水</button>
+        <button type="button" class="dp-preset-chip" data-left="#34d399" data-right="#fbbf24">🍏 緑×黄</button>
+        <button type="button" class="dp-preset-chip" data-left="#fb7185" data-right="#f8fafc">🌸 桃×白</button>
+        <button type="button" class="dp-preset-chip" data-left="#ef4444" data-right="#f97316">🔥 赤×橙</button>
+      </div>
+
+      <div class="dp-sticks-config">
+        <div class="dp-stick-col">
+          <div class="dp-stick-head">
+            <span class="dp-stick-label">L 左スティック</span>
+            <label class="dp-color-picker-wrap" title="左スティックのカスタム色">
+              <input type="color" id="dualLeftColorPicker" value="#38bdf8" aria-label="左ペンライト色" />
+              <span>自由色</span>
+            </label>
+          </div>
+          <div class="dp-swatches" id="dpLeftSwatches">
+            <button type="button" class="dp-sw" data-side="left" data-color="#38bdf8" style="--sw:#38bdf8" aria-label="左シアン"></button>
+            <button type="button" class="dp-sw" data-side="left" data-color="#a855f7" style="--sw:#a855f7" aria-label="左パープル"></button>
+            <button type="button" class="dp-sw" data-side="left" data-color="#f43f5e" style="--sw:#f43f5e" aria-label="左レッドピンク"></button>
+            <button type="button" class="dp-sw" data-side="left" data-color="#fbbf24" style="--sw:#fbbf24" aria-label="左ゴールド"></button>
+            <button type="button" class="dp-sw" data-side="left" data-color="#34d399" style="--sw:#34d399" aria-label="左グリーン"></button>
+            <button type="button" class="dp-sw" data-side="left" data-color="#ffffff" style="--sw:#ffffff" aria-label="左ホワイト"></button>
+          </div>
+        </div>
+
+        <div class="dp-stick-col">
+          <div class="dp-stick-head">
+            <span class="dp-stick-label">R 右スティック</span>
+            <label class="dp-color-picker-wrap" title="右スティックのカスタム色">
+              <input type="color" id="dualRightColorPicker" value="#f43f5e" aria-label="右ペンライト色" />
+              <span>自由色</span>
+            </label>
+          </div>
+          <div class="dp-swatches" id="dpRightSwatches">
+            <button type="button" class="dp-sw" data-side="right" data-color="#f43f5e" style="--sw:#f43f5e" aria-label="右レッドピンク"></button>
+            <button type="button" class="dp-sw" data-side="right" data-color="#ffffff" style="--sw:#ffffff" aria-label="右ホワイト"></button>
+            <button type="button" class="dp-sw" data-side="right" data-color="#38bdf8" style="--sw:#38bdf8" aria-label="右シアン"></button>
+            <button type="button" class="dp-sw" data-side="right" data-color="#a855f7" style="--sw:#a855f7" aria-label="右パープル"></button>
+            <button type="button" class="dp-sw" data-side="right" data-color="#fbbf24" style="--sw:#fbbf24" aria-label="右ゴールド"></button>
+            <button type="button" class="dp-sw" data-side="right" data-color="#34d399" style="--sw:#34d399" aria-label="右グリーン"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="dp-transport-row">
+        <button type="button" id="dpPrevBtn" class="dp-tr-btn" aria-label="前の曲">⏮</button>
+        <button type="button" id="dpPlayBtn" class="dp-tr-btn dp-tr-play" aria-label="再生/一時停止">▶</button>
+        <button type="button" id="dpNextBtn" class="dp-tr-btn" aria-label="次の曲">⏭</button>
+        <button type="button" id="dpCheerBtn" class="dp-tr-pill">🙌 歓声</button>
+        <button type="button" id="dpVibeBtn" class="dp-tr-pill" aria-pressed="false">📳 バイブ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay 3: Commemorative Digital Ticket & Setlist Card PNG Modal -->
+  <div id="ticketCardModal" class="ticket-modal hidden" role="dialog" aria-modal="true" aria-label="参戦記念デジタルチケットカード">
+    <div class="ticket-modal-backdrop" id="ticketModalBackdrop"></div>
+    <div class="ticket-modal-sheet">
+      <div class="ticket-modal-head">
+        <div>
+          <span id="ticketModalBadge" class="ticket-modal-badge">🎫 LIVE ATTENDANCE CARD</span>
+          <h3 id="ticketModalHeading" class="ticket-modal-title">参戦記念デジタルチケット</h3>
+        </div>
+        <button type="button" id="closeTicketCardModalBtn" class="dp-icon-btn dp-close" aria-label="閉じる">✕</button>
+      </div>
+
+      <div class="ticket-preview-stage">
+        <img id="ticketCardPreviewImg" class="ticket-preview-img" src="" alt="参戦記念デジタルチケット＆セトリ画像カード" />
+      </div>
+
+      <p id="ticketModalMeta" class="ticket-modal-meta">高解像度 PNG (1080×1760) ・ 1タップ保存＆半券コレクション対応</p>
+
+      <div class="ticket-modal-actions">
+        <button type="button" id="downloadTicketPngBtn" class="btn-primary-glow">💾 PNG画像を保存</button>
+        <button type="button" id="saveTicketStubBtn" class="btn-secondary-glow">🗂️ 半券コレクションへ保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="favorites-data.js?v=20261227d"></script>
+  <script src="app.js?v=20261227d"></script>
 </body>
 </html>

@@ -660,12 +660,30 @@
     venue: 'tokyo_dome',
     seatPosition: 'center', // 'front' | 'center' | 'back'
     dspBypass: false, // true = clean flat direct bypass (A/B comparison)
+    bgSafeMode: false, // true = direct non-WebAudio <audio> for aggressive Android OEMs
     ambienceEnabled: false,
     penlightColor: 'auto',
     autoRelay: true,
     liveQueue: [],
     liveQueueTitle: '銀河のおすすめセットリスト',
     liveQueueIndex: -1,
+
+    // LIVE Experience Upgrades (Opening Blackout, Applause/Encore, Bass Haptics, Dual Penlight, Ticket Stubs)
+    liveStagingEnabled: true,
+    bassHapticsEnabled: false,
+    bassHapticsState: { avg: 0.36, lastVibeAt: 0, count: 0 },
+    blackoutActive: false,
+    blackoutOpId: 0,
+    lastStagingEvent: null,
+    stagingEventsCount: 0,
+    dualPenlightOpen: false,
+    dualLeftColor: '#38bdf8',
+    dualRightColor: '#f43f5e',
+    dualHudHidden: false,
+    ticketStubs: [],
+    activeTicketStub: null,
+    activeTicketDataUrl: '',
+    pendingFinaleOffer: null,
 
     // Background & Rendering Lifecycle
     isDocumentHidden: Boolean(document.hidden),
@@ -797,6 +815,20 @@
     dspBypassToggleBtn: $('dspBypassToggleBtn'),
     dspBypassToggleLabel: $('dspBypassToggleLabel'),
     dspMasterSub: $('dspMasterSub'),
+    bgReadyBadge: $('bgReadyBadge'),
+    bgSafeBar: $('bgSafeBar'),
+    bgSafeToggleBtn: $('bgSafeToggleBtn'),
+    bgSafeToggleLabel: $('bgSafeToggleLabel'),
+    bgSafeSub: $('bgSafeSub'),
+    stageEncoreBanner: $('stageEncoreBanner'),
+    stageEncoreBannerText: $('stageEncoreBannerText'),
+    blackoutStartBtn: $('blackoutStartBtn'),
+    openDualPenlightBtn: $('openDualPenlightBtn'),
+    openTicketCardBtn: $('openTicketCardBtn'),
+    liveStagingToggleBtn: $('liveStagingToggleBtn'),
+    liveStagingToggleLabel: $('liveStagingToggleLabel'),
+    bassHapticsToggleBtn: $('bassHapticsToggleBtn'),
+    bassHapticsToggleLabel: $('bassHapticsToggleLabel'),
     seatPositionGroup: $('seatPositionGroup'),
     acousticMetricsReadout: $('acousticMetricsReadout'),
     ambienceToggleBtn: $('ambienceToggleBtn'),
@@ -821,6 +853,9 @@
 
     // Tickets
     mintNowTicketBtn: $('mintNowTicketBtn'),
+    mintTicketCardFromTabBtn: $('mintTicketCardFromTabBtn'),
+    stubCountBadge: $('stubCountBadge'),
+    ticketStubsContainer: $('ticketStubsContainer'),
     ticketsContainer: $('ticketsContainer'),
     ticketCountBadge: $('ticketCountBadge'),
 
@@ -834,6 +869,47 @@
     miniPlayBtn: $('miniPlayBtn'),
     miniNextBtn: $('miniNextBtn'),
     miniStageBtn: $('miniStageBtn'),
+
+    // Overlays & Modals
+    liveBlackoutOverlay: $('liveBlackoutOverlay'),
+    blackoutVenueLabel: $('blackoutVenueLabel'),
+    blackoutPhaseTitle: $('blackoutPhaseTitle'),
+    blackoutPhaseSub: $('blackoutPhaseSub'),
+    blackoutTrackPreview: $('blackoutTrackPreview'),
+    blackoutTrackName: $('blackoutTrackName'),
+    blackoutTrackArtist: $('blackoutTrackArtist'),
+    blackoutSkipBtn: $('blackoutSkipBtn'),
+
+    dualPenlightOverlay: $('dualPenlightOverlay'),
+    dualPenlightCanvas: $('dualPenlightCanvas'),
+    dualPenlightTopHud: $('dualPenlightTopHud'),
+    dualPenlightBottomHud: $('dualPenlightBottomHud'),
+    dpVenueBadge: $('dpVenueBadge'),
+    dpTrackTitle: $('dpTrackTitle'),
+    dpTrackArtist: $('dpTrackArtist'),
+    dpHideHudBtn: $('dpHideHudBtn'),
+    dpCloseBtn: $('dpCloseBtn'),
+    dpRestoreHudBtn: $('dpRestoreHudBtn'),
+    dpPresetsRow: $('dpPresetsRow'),
+    dpLeftSwatches: $('dpLeftSwatches'),
+    dpRightSwatches: $('dpRightSwatches'),
+    dualLeftColorPicker: $('dualLeftColorPicker'),
+    dualRightColorPicker: $('dualRightColorPicker'),
+    dpPrevBtn: $('dpPrevBtn'),
+    dpPlayBtn: $('dpPlayBtn'),
+    dpNextBtn: $('dpNextBtn'),
+    dpCheerBtn: $('dpCheerBtn'),
+    dpVibeBtn: $('dpVibeBtn'),
+
+    ticketCardModal: $('ticketCardModal'),
+    ticketModalBackdrop: $('ticketModalBackdrop'),
+    ticketModalBadge: $('ticketModalBadge'),
+    ticketModalHeading: $('ticketModalHeading'),
+    closeTicketCardModalBtn: $('closeTicketCardModalBtn'),
+    ticketCardPreviewImg: $('ticketCardPreviewImg'),
+    ticketModalMeta: $('ticketModalMeta'),
+    downloadTicketPngBtn: $('downloadTicketPngBtn'),
+    saveTicketStubBtn: $('saveTicketStubBtn'),
 
     toast: $('toast')
   };
@@ -851,7 +927,9 @@
 
   function vibrate(ms = 14) {
     try {
-      if (navigator.vibrate) navigator.vibrate(ms);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
     } catch (_) {}
   }
 
@@ -904,7 +982,37 @@
   // Imported YouTube Music Favorites Playlist & Lazy iTunes Matching
   // -----------------------------
   const YT_ITUNES_CACHE_KEY = 'sonic_galaxy_yt_itunes_cache_v1';
+  const BG_SAFE_MODE_KEY = 'sonic_galaxy_bg_safe_v1';
+  const LIVE_STAGING_KEY = 'sonic_galaxy_live_staging_v1';
+  const BASS_HAPTICS_KEY = 'sonic_galaxy_bass_haptics_v1';
+  const DUAL_PENLIGHT_KEY = 'sonic_galaxy_dual_penlight_v1';
+  const TICKET_STUBS_KEY = 'sonic_galaxy_ticket_stubs_v1';
   const pendingYtMatchPromises = new Map();
+  const prefetchQueueItems = [];
+  const prefetchQueuedVids = new Set();
+  let activePrefetchWorkers = 0;
+  const MAX_PREFETCH_CONCURRENCY = 2;
+
+  function loadPersistedPreferences() {
+    try {
+      state.bgSafeMode = localStorage.getItem(BG_SAFE_MODE_KEY) === '1';
+    } catch (_) {}
+    try {
+      const st = localStorage.getItem(LIVE_STAGING_KEY);
+      state.liveStagingEnabled = st === null ? true : st === '1';
+    } catch (_) {}
+    try {
+      state.bassHapticsEnabled = localStorage.getItem(BASS_HAPTICS_KEY) === '1';
+    } catch (_) {}
+    try {
+      const dp = JSON.parse(localStorage.getItem(DUAL_PENLIGHT_KEY) || 'null');
+      if (dp && typeof dp === 'object') {
+        if (typeof dp.left === 'string' && /^#[0-9a-f]{6}$/i.test(dp.left)) state.dualLeftColor = dp.left;
+        if (typeof dp.right === 'string' && /^#[0-9a-f]{6}$/i.test(dp.right)) state.dualRightColor = dp.right;
+      }
+    } catch (_) {}
+  }
+  loadPersistedPreferences();
 
   function loadYtItunesCache() {
     try {
@@ -922,6 +1030,26 @@
   }
 
   state.ytItunesCache = loadYtItunesCache();
+
+  function hydrateTrackFromCache(track) {
+    if (!track || track.source !== 'yt_favorites' || !track.videoId) return Boolean(track && track.previewUrl);
+    if (track.previewUrl) {
+      track.itunesMatchState = 'matched';
+      return true;
+    }
+    const cached = state.ytItunesCache[track.videoId];
+    if (!cached) return false;
+    track.itunesMatchState = cached.status;
+    if (cached.status === 'matched' && cached.previewUrl) {
+      track.previewUrl = cached.previewUrl;
+      if (cached.year) track.year = cached.year;
+      if (cached.collectionName) track.collectionName = cached.collectionName;
+      if (cached.artistId) track.artistId = cached.artistId;
+      if (cached.genre) track.genre = cached.genre;
+      return true;
+    }
+    return false;
+  }
 
   function parseDurationToMs(durStr) {
     if (!durStr) return 225000;
@@ -1158,19 +1286,50 @@
     return job;
   }
 
-  function prefetchUpcomingYtTracks(list, startIndex, count = 2) {
-    if (!Array.isArray(list) || !list.length) return;
-    let scheduled = 0;
-    for (let step = 1; step <= Math.min(list.length - 1, 6) && scheduled < count; step++) {
-      const idx = (startIndex + step) % list.length;
-      const t = list[idx];
-      if (t && t.source === 'yt_favorites' && !t.previewUrl && t.itunesMatchState === 'idle') {
-        scheduled += 1;
-        lazyResolveYtTrackPreview(t).then(() => {
-          if (state.activeTab === 'live') renderLiveQueue();
-        }).catch(() => {});
+  function pumpPrefetchWorkers() {
+    while (activePrefetchWorkers < MAX_PREFETCH_CONCURRENCY && prefetchQueueItems.length > 0) {
+      const track = prefetchQueueItems.shift();
+      if (!track || !track.videoId) continue;
+      if (hydrateTrackFromCache(track) || track.itunesMatchState === 'none') {
+        prefetchQueuedVids.delete(track.videoId);
+        continue;
       }
+      activePrefetchWorkers += 1;
+      lazyResolveYtTrackPreview(track)
+        .then(() => {
+          if (!state.isDocumentHidden && state.activeTab === 'live') renderLiveQueue();
+          if (typeof audioEngine !== 'undefined' && audioEngine) audioEngine.publishDebugState();
+        })
+        .catch(() => {})
+        .finally(() => {
+          activePrefetchWorkers -= 1;
+          prefetchQueuedVids.delete(track.videoId);
+          pumpPrefetchWorkers();
+        });
     }
+  }
+
+  function prefetchUpcomingYtTracks(list, startIndex, count = 4) {
+    if (!Array.isArray(list) || !list.length) return;
+    const safeStart = isFinite(startIndex) ? startIndex : -1;
+    const targetLookahead = clamp(count, 3, 5);
+    const scanLimit = Math.min(list.length, targetLookahead + 4);
+    let scheduled = 0;
+    for (let step = 1; step <= scanLimit && scheduled < targetLookahead; step++) {
+      const idx = (safeStart + step + list.length) % list.length;
+      const t = list[idx];
+      if (!t || t.source !== 'yt_favorites' || !t.videoId) continue;
+      if (hydrateTrackFromCache(t)) continue;
+      if (t.itunesMatchState === 'none') continue;
+      if (prefetchQueuedVids.has(t.videoId) || pendingYtMatchPromises.has(t.videoId)) {
+        scheduled += 1;
+        continue;
+      }
+      prefetchQueuedVids.add(t.videoId);
+      prefetchQueueItems.push(t);
+      scheduled += 1;
+    }
+    pumpPrefetchWorkers();
   }
 
   function escapeHtml(str) {
@@ -1399,6 +1558,20 @@
       this.fallbackAudio.playsInline = true;
       this.fallbackAudio.setAttribute('playsinline', '');
 
+      // Tiny in-memory looping silent WAV keep-alive bridge (standard non-DSP <audio>)
+      // Keeps Android Chrome audio focus alive across brief buffering gaps between 30s previews
+      this.silentWavUrl = this.createSilentWavUrl();
+      this.keepAliveAudio = new Audio();
+      this.keepAliveAudio.loop = true;
+      this.keepAliveAudio.volume = 0.001;
+      this.keepAliveAudio.preload = 'auto';
+      this.keepAliveAudio.playsInline = true;
+      this.keepAliveAudio.setAttribute('playsinline', '');
+      if (this.silentWavUrl) {
+        this.keepAliveAudio.src = this.silentWavUrl;
+      }
+      this.keepAliveActive = false;
+
       this.ctx = null;
       this.sfxCtx = null;
       this.sourceNode = null;
@@ -1436,7 +1609,13 @@
       this.freqData = new Uint8Array(128);
       this.peakHold = new Float32Array(32);
       this.dspReady = false;
-      this.useFallback = false;
+      this.corsFallback = false;
+      this.isTransitioning = false;
+      this.playOpId = 0;
+      this.ctxResumeAttempts = 0;
+      this.syncAdvanceCount = 0;
+      this.lastSyncAdvance = false;
+      this.boundCtxs = new WeakSet();
       this.liveFftConfirmed = false;
       this.lastRealFftPeak = 0;
       this.lastRealFftSum = 0;
@@ -1446,6 +1625,82 @@
       this.bindEvents(this.fallbackAudio, true);
       this.installMobileUnlock();
       this.publishDebugState();
+    }
+
+    get useFallback() {
+      return Boolean(state.bgSafeMode || this.corsFallback);
+    }
+
+    set useFallback(val) {
+      this.corsFallback = Boolean(val);
+    }
+
+    createSilentWavUrl() {
+      try {
+        const sampleRate = 8000;
+        const numSamples = sampleRate; // 1.0s mono 16-bit PCM silence (~16 KB in memory)
+        const dataSize = numSamples * 2;
+        const buffer = new ArrayBuffer(44 + dataSize);
+        const view = new DataView(buffer);
+        const writeStr = (offset, str) => {
+          for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+        };
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, dataSize, true);
+        const blob = new Blob([buffer], { type: 'audio/wav' });
+        return URL.createObjectURL(blob);
+      } catch (_) {
+        return '';
+      }
+    }
+
+    startKeepAlive() {
+      if (!this.keepAliveAudio || !this.silentWavUrl) return;
+      this.keepAliveActive = true;
+      try {
+        this.keepAliveAudio.volume = 0.001;
+        if (this.keepAliveAudio.paused) {
+          const p = this.keepAliveAudio.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    stopKeepAlive() {
+      this.keepAliveActive = false;
+      try {
+        if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
+          this.keepAliveAudio.pause();
+        }
+      } catch (_) {}
+    }
+
+    bindCtxStateChange(ctx) {
+      if (!ctx || this.boundCtxs.has(ctx)) return;
+      this.boundCtxs.add(ctx);
+      const handleState = () => {
+        if ((ctx.state === 'suspended' || ctx.state === 'interrupted') && (state.isPlaying || this.isTransitioning) && !this.useFallback) {
+          this.ctxResumeAttempts += 1;
+          ctx.resume().catch(() => {});
+        }
+        this.publishDebugState();
+      };
+      if (typeof ctx.addEventListener === 'function') {
+        ctx.addEventListener('statechange', handleState);
+      } else {
+        ctx.onstatechange = handleState;
+      }
     }
 
     installMobileUnlock() {
@@ -1463,6 +1718,10 @@
     bindEvents(el, isFallback) {
       el.addEventListener('timeupdate', () => {
         if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!isFallback && state.isPlaying && this.ctx && this.ctx.state !== 'running') {
+          this.ctxResumeAttempts += 1;
+          this.ctx.resume().catch(() => {});
+        }
         this.onTimeUpdate(el.currentTime, el.duration || 30);
       });
       el.addEventListener('ended', () => {
@@ -1472,9 +1731,10 @@
       el.addEventListener('play', () => {
         if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
         state.isPlaying = true;
-        if (this.ctx && this.ctx.state !== 'running') {
+        if (!isFallback && this.ctx && this.ctx.state !== 'running') {
           this.ctx.resume().catch(() => {});
         }
+        this.startKeepAlive();
         this.updateAmbienceState();
         updateMediaSession();
         syncPlayerUI();
@@ -1482,6 +1742,8 @@
       });
       el.addEventListener('pause', () => {
         if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        // Never drop playing state or MediaSession during an active automatic/seamless track swap
+        if (this.isTransitioning) return;
         if (!el.ended) {
           state.isPlaying = false;
           this.updateAmbienceState();
@@ -1501,7 +1763,10 @@
     ensureSfxContext() {
       if (!this.sfxCtx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) this.sfxCtx = new AudioCtx({ latencyHint: 'playback' });
+        if (AudioCtx) {
+          this.sfxCtx = new AudioCtx({ latencyHint: 'playback' });
+          this.bindCtxStateChange(this.sfxCtx);
+        }
       }
       if (this.sfxCtx && this.sfxCtx.state === 'suspended') {
         this.sfxCtx.resume().catch(() => {});
@@ -1527,6 +1792,7 @@
         if (!AudioCtx) throw new Error('No WebAudio');
         this.ctx = this.sfxCtx || new AudioCtx({ latencyHint: 'playback' });
         this.sfxCtx = this.ctx;
+        this.bindCtxStateChange(this.ctx);
 
         this.sourceNode = this.ctx.createMediaElementSource(this.audio);
         this.inputGain = this.ctx.createGain();
@@ -1945,7 +2211,9 @@
 
       // Update live acoustic metrics UI readout
       if (dom.acousticMetricsReadout) {
-        if (this.useFallback) {
+        if (state.bgSafeMode) {
+          dom.acousticMetricsReadout.textContent = '🔋 画面オフ安定モード中（Web Audio無効・直接再生）';
+        } else if (this.corsFallback) {
           dom.acousticMetricsReadout.textContent = '標準再生中（会場DSP・環境音は未適用）';
         } else if (p.bypass) {
           dom.acousticMetricsReadout.textContent = '原音バイパス中（会場処理・環境音なし）';
@@ -2027,7 +2295,9 @@
 
     updateDspBadge() {
       if (!dom.dspStatusBadge) return;
-      if (this.useFallback) {
+      if (state.bgSafeMode) {
+        dom.dspStatusBadge.textContent = '🔋 画面オフ安定（直接再生）';
+      } else if (this.corsFallback) {
         dom.dspStatusBadge.textContent = '🎵 標準再生（CORS回避）';
       } else if (!this.dspReady) {
         dom.dspStatusBadge.textContent = '🎛️ DSP 待機中';
@@ -2047,10 +2317,20 @@
 
     publishDebugState() {
       const eff = this.computeEffectiveParams();
+      const prefetchedQueueReady = state.liveQueue.filter((t) => Boolean(t && t.previewUrl)).length;
       window.__SONIC_DSP_DEBUG__ = {
         dspReady: this.dspReady,
         useFallback: this.useFallback,
+        bgSafeMode: state.bgSafeMode,
+        corsFallback: this.corsFallback,
         ctxState: this.ctx ? this.ctx.state : 'uninitialized',
+        ctxResumeAttempts: this.ctxResumeAttempts,
+        keepAliveActive: this.keepAliveActive,
+        keepAlivePaused: this.keepAliveAudio ? this.keepAliveAudio.paused : true,
+        isTransitioning: this.isTransitioning,
+        syncAdvanceCount: this.syncAdvanceCount,
+        lastSyncAdvance: this.lastSyncAdvance,
+        prefetchedQueueReady,
         liveFftConfirmed: this.liveFftConfirmed,
         lastRealFftPeak: this.lastRealFftPeak,
         lastRealFftSum: this.lastRealFftSum,
@@ -2066,53 +2346,170 @@
         ambienceEnabled: state.ambienceEnabled,
         isPlaying: state.isPlaying,
         queueLength: state.liveQueue.length,
+        liveQueueIndex: state.liveQueueIndex,
         ytFavoritesCount: Array.isArray(window.SONIC_YT_FAVORITES) ? window.SONIC_YT_FAVORITES.length : 0,
         mediaSessionSupported: 'mediaSession' in navigator,
         mediaSessionState: ('mediaSession' in navigator) ? navigator.mediaSession.playbackState : 'unsupported',
-        isDocumentHidden: state.isDocumentHidden
+        isDocumentHidden: state.isDocumentHidden,
+        liveStagingEnabled: state.liveStagingEnabled,
+        lastStagingEvent: state.lastStagingEvent,
+        stagingEventsCount: state.stagingEventsCount,
+        blackoutActive: state.blackoutActive,
+        bassHapticsEnabled: state.bassHapticsEnabled,
+        bassVibeCount: state.bassHapticsState.count,
+        dualPenlightOpen: state.dualPenlightOpen,
+        dualLeftColor: state.dualLeftColor,
+        dualRightColor: state.dualRightColor,
+        ticketStubsCount: state.ticketStubs.length
       };
     }
 
     switchToFallback() {
-      this.useFallback = true;
+      this.corsFallback = true;
       state.audioFallbackMode = true;
       this.applyAcousticSettings();
       syncAcousticControlUI();
+      this.isTransitioning = true;
+      const prevTime = isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
       try { this.audio.pause(); } catch (_) {}
       if (this.currentUrl) {
         this.fallbackAudio.src = this.currentUrl;
-        this.fallbackAudio.play().catch(() => {});
+        try { if (prevTime > 0) this.fallbackAudio.currentTime = prevTime; } catch (_) {}
+        const p = this.fallbackAudio.play();
+        if (p && typeof p.finally === 'function') {
+          p.catch(() => {}).finally(() => { this.isTransitioning = false; this.publishDebugState(); });
+        } else {
+          this.isTransitioning = false;
+        }
+      } else {
+        this.isTransitioning = false;
       }
+    }
+
+    setBgSafeMode(enabled) {
+      const nextVal = Boolean(enabled);
+      if (state.bgSafeMode === nextVal) return;
+      const prevEl = this.activeEl();
+      const wasPlaying = state.isPlaying || (prevEl && !prevEl.paused && !prevEl.ended);
+      const resumeTime = prevEl && isFinite(prevEl.currentTime) ? prevEl.currentTime : 0;
+      const resumeUrl = this.currentUrl || (prevEl ? prevEl.src : '');
+
+      state.bgSafeMode = nextVal;
+      try { localStorage.setItem(BG_SAFE_MODE_KEY, nextVal ? '1' : '0'); } catch (_) {}
+      state.audioFallbackMode = this.useFallback;
+
+      this.isTransitioning = true;
+      try { prevEl.pause(); } catch (_) {}
+
+      if (!nextVal && !this.corsFallback) {
+        this.initDsp();
+        if (this.ctx && this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      const nextEl = this.activeEl();
+      if (resumeUrl) {
+        this.currentUrl = resumeUrl;
+        nextEl.src = resumeUrl;
+        const seekIfValid = () => {
+          if (resumeTime > 0.2 && isFinite(nextEl.duration) && resumeTime < nextEl.duration - 0.5) {
+            try { nextEl.currentTime = resumeTime; } catch (_) {}
+          }
+        };
+        if (nextEl.readyState >= 1) {
+          seekIfValid();
+        } else {
+          nextEl.addEventListener('loadedmetadata', seekIfValid, { once: true });
+        }
+        if (wasPlaying) {
+          this.startKeepAlive();
+          const p = nextEl.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              state.isPlaying = true;
+              this.isTransitioning = false;
+              this.updateAmbienceState();
+              updateMediaSession();
+              syncPlayerUI();
+              this.publishDebugState();
+            }).catch(() => {
+              this.isTransitioning = false;
+              this.publishDebugState();
+            });
+          } else {
+            this.isTransitioning = false;
+          }
+        } else {
+          this.isTransitioning = false;
+        }
+      } else {
+        this.isTransitioning = false;
+      }
+
+      syncAcousticControlUI();
+      this.applyAcousticSettings();
+      updateMediaSession();
+      syncPlayerUI();
     }
 
     activeEl() {
       return this.useFallback ? this.fallbackAudio : this.audio;
     }
 
-    async playUrl(url) {
+    playUrl(url, options = {}) {
       if (!url) {
         showToast('この曲の試聴音源が見つかりません（YT Musicでフル再生できます）');
-        return false;
+        return Promise.resolve(false);
       }
+      const { seamless = false } = options;
+      const opId = ++this.playOpId;
       this.currentUrl = url;
+      this.isTransitioning = true;
+      this.startKeepAlive();
+
       if (!this.useFallback) {
         this.initDsp();
         if (this.ctx && this.ctx.state !== 'running') {
-          try { await this.ctx.resume(); } catch (_) {}
+          // Kick resume synchronously without awaiting before el.play() so Android ended->play stays synchronous
+          this.ctx.resume().catch(() => {});
         }
       }
+
+      // Pause inactive element quietly without touching active element's playing state
+      const inactiveEl = this.useFallback ? this.audio : this.fallbackAudio;
+      try { if (!inactiveEl.paused) inactiveEl.pause(); } catch (_) {}
+
       const el = this.activeEl();
+      // Keep MediaSession 'playing' continuously across automatic track transitions
+      state.isPlaying = true;
+      updateMediaSession();
+
+      let playPromise;
       try {
-        el.pause();
+        // Swap src and call play() synchronously without calling el.pause() first
         el.src = url;
-        el.currentTime = 0;
-        await el.play();
+        try { el.currentTime = 0; } catch (_) {}
+        playPromise = el.play();
+        if (seamless) {
+          this.syncAdvanceCount += 1;
+          this.lastSyncAdvance = true;
+        }
+      } catch (syncErr) {
+        playPromise = Promise.reject(syncErr);
+      }
+
+      return Promise.resolve(playPromise).then(() => {
+        if (opId !== this.playOpId) return false;
+        this.isTransitioning = false;
         state.isPlaying = true;
         this.updateAmbienceState();
         updateMediaSession();
+        syncPlayerUI();
         this.publishDebugState();
         return true;
-      } catch (err) {
+      }).catch(() => {
+        if (opId !== this.playOpId) return false;
         if (!this.useFallback) {
           this.switchToFallback();
           state.isPlaying = true;
@@ -2120,54 +2517,72 @@
           this.publishDebugState();
           return true;
         }
+        this.isTransitioning = false;
         state.isPlaying = false;
+        this.stopKeepAlive();
         updateMediaSession();
+        syncPlayerUI();
+        this.publishDebugState();
         showToast('再生をタップで開始してください');
         return false;
-      }
+      });
     }
 
     togglePlay() {
       const el = this.activeEl();
       if (!this.currentUrl) return;
       if (el.paused) {
-        if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+        if (!this.useFallback && this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+        this.startKeepAlive();
         el.play().then(() => {
           state.isPlaying = true;
           this.updateAmbienceState();
           updateMediaSession();
           syncPlayerUI();
-        }).catch(() => {});
+          this.publishDebugState();
+        }).catch(() => {
+          this.stopKeepAlive();
+        });
       } else {
+        this.isTransitioning = false;
         el.pause();
+        this.stopKeepAlive();
         state.isPlaying = false;
         this.updateAmbienceState();
         updateMediaSession();
         syncPlayerUI();
+        this.publishDebugState();
       }
     }
 
     resumePlayback() {
       const el = this.activeEl();
       if (!this.currentUrl) return;
-      if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      if (!this.useFallback && this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      this.startKeepAlive();
       if (el.paused) {
         el.play().then(() => {
           state.isPlaying = true;
           this.updateAmbienceState();
           updateMediaSession();
           syncPlayerUI();
-        }).catch(() => {});
+          this.publishDebugState();
+        }).catch(() => {
+          this.stopKeepAlive();
+        });
       }
     }
 
     pause() {
+      this.isTransitioning = false;
+      this.stopKeepAlive();
       try { this.audio.pause(); } catch (_) {}
       try { this.fallbackAudio.pause(); } catch (_) {}
       state.isPlaying = false;
       this.updateAmbienceState();
       updateMediaSession();
       syncPlayerUI();
+      this.publishDebugState();
     }
 
     seekTo(sec) {
@@ -2334,6 +2749,165 @@
       }
     }
 
+    // Procedural SFX for Opening Blackout Sequence ('murmur' | 'blackout' | 'roar')
+    playOpeningSequenceSfx(phase) {
+      const ctx = this.ensureSfxContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      try {
+        if (phase === 'murmur') {
+          const dur = 1.5;
+          const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+          const d = buf.getChannelData(0);
+          let lp = 0;
+          for (let i = 0; i < d.length; i++) {
+            const w = Math.random() * 2 - 1;
+            lp = lp * 0.92 + w * 0.08;
+            d[i] = lp * (0.8 + 0.2 * Math.sin(i / 900));
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 540;
+          bp.Q.value = 0.85;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.24, now + 0.45);
+          g.gain.exponentialRampToValueAtTime(0.002, now + dur);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(ctx.destination);
+          src.start(now);
+        } else if (phase === 'blackout') {
+          const sub = ctx.createOscillator();
+          const sg = ctx.createGain();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(115, now);
+          sub.frequency.exponentialRampToValueAtTime(34, now + 0.7);
+          sg.gain.setValueAtTime(0.32, now);
+          sg.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+          sub.connect(sg);
+          sg.connect(ctx.destination);
+          sub.start(now);
+          sub.stop(now + 0.9);
+
+          const sweep = ctx.createOscillator();
+          const wg = ctx.createGain();
+          sweep.type = 'triangle';
+          sweep.frequency.setValueAtTime(240, now + 0.15);
+          sweep.frequency.exponentialRampToValueAtTime(960, now + 1.15);
+          wg.gain.setValueAtTime(0.001, now + 0.15);
+          wg.gain.linearRampToValueAtTime(0.11, now + 0.65);
+          wg.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+          sweep.connect(wg);
+          wg.connect(ctx.destination);
+          sweep.start(now + 0.15);
+          sweep.stop(now + 1.3);
+        } else if (phase === 'roar') {
+          const dur = 2.0;
+          const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(680, now);
+          bp.frequency.linearRampToValueAtTime(1650, now + 0.55);
+          bp.frequency.linearRampToValueAtTime(920, now + dur);
+          bp.Q.value = 1.15;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.32, now + 0.25);
+          g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(ctx.destination);
+          src.start(now);
+        }
+      } catch (_) {}
+    }
+
+    // Subtle non-blocking inter-track applause + venue reverb tail (layered on sfxCtx)
+    playInterTrackApplause() {
+      const ctx = this.ensureSfxContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      try {
+        const dur = 1.15;
+        const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) {
+          const burst = 0.65 + 0.35 * Math.sin(i / 280) * Math.cos(i / 170);
+          d[i] = (Math.random() * 2 - 1) * burst;
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1150;
+        bp.Q.value = 0.8;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(now);
+      } catch (_) {}
+    }
+
+    // Rhythmic ENCORE clap call + cheer burst (layered seamlessly on ENCORE #1 start)
+    playEncoreCall() {
+      const ctx = this.ensureSfxContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      try {
+        [0, 0.24, 0.48, 0.72].forEach((offset, idx) => {
+          const dur = 0.11;
+          const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+          const d = buf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) {
+            d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.028));
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1220 + idx * 110;
+          bp.Q.value = 0.85;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.24, now + offset);
+          g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+          src.connect(bp);
+          bp.connect(g);
+          g.connect(ctx.destination);
+          src.start(now + offset);
+        });
+        const roarDur = 1.6;
+        const rBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * roarDur), ctx.sampleRate);
+        const rd = rBuf.getChannelData(0);
+        for (let i = 0; i < rd.length; i++) rd[i] = Math.random() * 2 - 1;
+        const rSrc = ctx.createBufferSource();
+        rSrc.buffer = rBuf;
+        const rBp = ctx.createBiquadFilter();
+        rBp.type = 'bandpass';
+        rBp.frequency.setValueAtTime(760, now + 0.65);
+        rBp.frequency.linearRampToValueAtTime(1550, now + 1.25);
+        rBp.Q.value = 1.2;
+        const rG = ctx.createGain();
+        rG.gain.setValueAtTime(0.001, now + 0.65);
+        rG.gain.linearRampToValueAtTime(0.26, now + 1.0);
+        rG.gain.exponentialRampToValueAtTime(0.001, now + 0.65 + roarDur);
+        rSrc.connect(rBp);
+        rBp.connect(rG);
+        rG.connect(ctx.destination);
+        rSrc.start(now + 0.65);
+      } catch (_) {}
+    }
+
     onTimeUpdate(cur, dur) {
       const targetDur = dur || 30;
       const pct = clamp((cur / targetDur) * 100, 0, 100);
@@ -2352,7 +2926,7 @@
 
     onEnded() {
       // Background-safe continuous playback driven strictly by HTML5 <audio> 'ended' event
-      if (this.ctx && this.ctx.state !== 'running') {
+      if (!this.useFallback && this.ctx && this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
       if (state.isMedleyPlaying) {
@@ -2360,6 +2934,8 @@
         return;
       }
       if (state.autoRelay && state.liveQueue.length > 1 && playNextInQueue({ auto: true })) return;
+      this.isTransitioning = false;
+      this.stopKeepAlive();
       state.isPlaying = false;
       this.updateAmbienceState();
       updateMediaSession();
@@ -2393,9 +2969,11 @@
     try {
       const t = state.currentTrack;
       if (t) {
-        const venueLabel = state.dspBypass
-          ? '🎧 原音フラット'
-          : `${(VENUES[state.venue] || VENUES.tokyo_dome).name} (${(SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center).label})`;
+        const venueLabel = state.bgSafeMode
+          ? '🔋 画面オフ安定（直接再生）'
+          : state.dspBypass
+            ? '🎧 原音フラット'
+            : `${(VENUES[state.venue] || VENUES.tokyo_dome).name} (${(SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center).label})`;
         const setlistLabel = state.liveQueueTitle ? ` ・ ${state.liveQueueTitle}` : '';
         navigator.mediaSession.metadata = new MediaMetadata({
           title: t.trackName,
@@ -2403,7 +2981,8 @@
           album: `${venueLabel}${setlistLabel}`,
           artwork: buildMediaSessionArtwork(t.artwork)
         });
-        navigator.mediaSession.playbackState = state.isPlaying ? 'playing' : 'paused';
+        // Never drop to 'paused' while an automatic track transition is in flight
+        navigator.mediaSession.playbackState = (state.isPlaying || audioEngine.isTransitioning) ? 'playing' : 'paused';
       } else {
         navigator.mediaSession.playbackState = 'none';
       }
@@ -2476,15 +3055,21 @@
   // -----------------------------
   async function playTrack(track, options = {}) {
     if (!track) return false;
-    const { fromMedley = false, fromQueue = false, autoAdvanceOnMissing = false, skipAttempts = 0 } = options;
+    const {
+      fromMedley = false,
+      fromQueue = false,
+      autoAdvanceOnMissing = false,
+      skipAttempts = 0,
+      seamless = false
+    } = options;
     const seq = ++state.playSeq;
-    audioEngine.pause();
     if (!fromMedley) {
       state.isMedleyPlaying = false;
     }
 
     state.currentTrack = track;
     state.selectedTrack = track;
+    hydrateTrackFromCache(track);
 
     if (!fromQueue) {
       const idx = state.liveQueue.findIndex((t) => t.id === track.id);
@@ -2500,24 +3085,58 @@
       }
     }
 
-    // Show artwork & direct YT Music link immediately (even before lazy iTunes matching completes)
-    updateSpotlight(track);
-    syncPlayerUI();
-    renderLiveQueue();
+    // Kick off 4-track lookahead pre-resolver immediately so future 'ended' transitions stay synchronous
+    if (fromMedley) {
+      prefetchUpcomingYtTracks(state.constellation, state.medleyIndex, 4);
+    } else if (state.liveQueue.length > 1) {
+      prefetchUpcomingYtTracks(state.liveQueue, state.liveQueueIndex, 4);
+    }
 
-    // Lazy iTunes preview matching for imported YouTube Music Favorites tracks
-    if (!track.previewUrl && track.source === 'yt_favorites' && track.itunesMatchState !== 'none') {
-      dom.stageTrackArtist.textContent = `${track.artistName} ・ 🔍 試聴音源を確認中...`;
-      await lazyResolveYtTrackPreview(track);
+    // FAST SYNCHRONOUS PATH: when previewUrl is already known (iTunes track or prefetched/cached YT track),
+    // invoke audio.src = url; audio.play() synchronously BEFORE any await so screen-off 'ended' never stalls.
+    if (track.previewUrl) {
+      const playPromise = audioEngine.playUrl(track.previewUrl, { seamless });
+      if (!state.isDocumentHidden) {
+        updateSpotlight(track);
+        syncPlayerUI();
+        renderLiveQueue();
+      } else {
+        updateMediaSession();
+      }
+      const ok = await playPromise;
       if (seq !== state.playSeq) return false;
+      if (!state.isDocumentHidden) syncPlayerUI();
+      return ok;
+    }
+
+    // ASYNC FALLBACK PATH: previewUrl not yet resolved; keep silent keep-alive & MediaSession 'playing'
+    audioEngine.isTransitioning = true;
+    audioEngine.startKeepAlive();
+    state.isPlaying = true;
+    updateMediaSession();
+
+    if (!state.isDocumentHidden) {
       updateSpotlight(track);
       syncPlayerUI();
       renderLiveQueue();
-      if (state.activeTab === 'galaxy') renderNearbyList();
+    }
+
+    // Lazy iTunes preview matching for imported YouTube Music Favorites tracks
+    if (!track.previewUrl && track.source === 'yt_favorites' && track.itunesMatchState !== 'none') {
+      if (!state.isDocumentHidden) {
+        dom.stageTrackArtist.textContent = `${track.artistName} ・ 🔍 試聴音源を確認中...`;
+      }
+      await lazyResolveYtTrackPreview(track);
+      if (seq !== state.playSeq) return false;
+      if (!state.isDocumentHidden) {
+        updateSpotlight(track);
+        syncPlayerUI();
+        renderLiveQueue();
+        if (state.activeTab === 'galaxy') renderNearbyList();
+      }
     }
 
     if (!track.previewUrl) {
-      audioEngine.pause();
       const links = buildExternalLinks(track);
       if (autoAdvanceOnMissing) {
         if (fromMedley && state.isMedleyPlaying && skipAttempts < state.constellation.length) {
@@ -2531,6 +3150,7 @@
           return false;
         }
       }
+      audioEngine.pause();
       showToast(
         links.isDirect
           ? 'アプリ内試聴を利用できません。「YT Musicで直接再生」から聴けます'
@@ -2539,16 +3159,9 @@
       return false;
     }
 
-    // Quietly prefetch next 1-2 YT Favorites tracks in the active list
-    if (fromMedley) {
-      prefetchUpcomingYtTracks(state.constellation, state.medleyIndex, 2);
-    } else if (state.liveQueue.length > 1) {
-      prefetchUpcomingYtTracks(state.liveQueue, state.liveQueueIndex, 2);
-    }
-
-    const ok = await audioEngine.playUrl(track.previewUrl);
+    const ok = await audioEngine.playUrl(track.previewUrl, { seamless: false });
     if (seq !== state.playSeq) return false;
-    syncPlayerUI();
+    if (!state.isDocumentHidden) syncPlayerUI();
     return ok;
   }
 
@@ -2559,16 +3172,36 @@
       showToast('キュー内にアプリ内試聴できる曲がありません（各曲のYT Musicリンクから直接再生できます）');
       return false;
     }
+    const prevIdx = state.liveQueueIndex;
+    const prevTrack = prevIdx >= 0 ? state.liveQueue[prevIdx] : null;
+
     for (let step = 1; step <= state.liveQueue.length; step++) {
-      const nextIdx = (state.liveQueueIndex + step) % state.liveQueue.length;
+      const rawIdx = prevIdx + step;
+      // When auto-relay finishes the final track of the setlist, trigger LIVE FINALE & offer memorial ticket PNG
+      if (auto && prevIdx >= 0 && rawIdx >= state.liveQueue.length) {
+        audioEngine.pause();
+        handleLiveFinale(state.liveQueueTitle, state.liveQueue);
+        return false;
+      }
+      const nextIdx = ((rawIdx % state.liveQueue.length) + state.liveQueue.length) % state.liveQueue.length;
       const cand = state.liveQueue[nextIdx];
+      hydrateTrackFromCache(cand);
       const canTry = Boolean(cand.previewUrl) || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
       if (canTry) {
         state.liveQueueIndex = nextIdx;
+        // Non-blocking LIVE inter-track applause / ENCORE call (never delays synchronous el.play())
+        if (auto && state.liveStagingEnabled) {
+          if (prevTrack && prevTrack.section !== 'ENCORE' && cand.section === 'ENCORE') {
+            triggerEncoreStaging(cand);
+          } else if (prevTrack) {
+            triggerInterTrackApplause();
+          }
+        }
         playTrack(cand, {
           fromQueue: true,
           autoAdvanceOnMissing: auto || state.autoRelay,
-          skipAttempts: skipAttempts + (step - 1)
+          skipAttempts: skipAttempts + (step - 1),
+          seamless: auto
         });
         return true;
       }
@@ -2604,6 +3237,7 @@
     state.liveQueueTitle = `✨ 星座メドレー (${state.constellation.length}曲)`;
     state.liveQueueIndex = 0;
     renderConstellationPanel();
+    prefetchUpcomingYtTracks(state.constellation, -1, 4);
     playTrack(state.constellation[0], { fromMedley: true, fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
     showToast('✨ 星座メドレー開幕！（試聴音源の終了後に次の曲へ）');
   }
@@ -2617,13 +3251,23 @@
       audioEngine.pause();
       renderConstellationPanel();
       showToast('✨ 星座メドレー完結！ライブセトリに保存できます');
+      handleLiveFinale(state.liveQueueTitle, state.constellation);
       return;
+    }
+    if (state.liveStagingEnabled) {
+      triggerInterTrackApplause();
     }
     state.medleyIndex = next;
     state.liveQueueIndex = next;
     state.cometProgress = 0;
     renderConstellationPanel();
-    playTrack(state.constellation[next], { fromMedley: true, fromQueue: true, autoAdvanceOnMissing: true, skipAttempts });
+    playTrack(state.constellation[next], {
+      fromMedley: true,
+      fromQueue: true,
+      autoAdvanceOnMissing: true,
+      skipAttempts,
+      seamless: true
+    });
   }
 
   function syncPlayerUI() {
@@ -2671,6 +3315,15 @@
     dom.playConstellationBtn.textContent = state.isMedleyPlaying
       ? `✨ リレー中 (${state.medleyIndex + 1}/${state.constellation.length})`
       : '▶ 星座メドレー再生';
+
+    if (dom.dpPlayBtn) dom.dpPlayBtn.textContent = playIcon;
+    if (dom.dpTrackTitle) dom.dpTrackTitle.textContent = t ? t.trackName : '曲を選んでライブ再生';
+    if (dom.dpTrackArtist) dom.dpTrackArtist.textContent = t ? `${t.artistName} ・ ${t.year}年` : 'SONIC GALAXY';
+    if (dom.dpVenueBadge) {
+      dom.dpVenueBadge.textContent = state.bgSafeMode
+        ? '🔋 画面オフ安定'
+        : (VENUES[state.venue] || VENUES.tokyo_dome).name;
+    }
   }
 
   // -----------------------------
@@ -2719,6 +3372,7 @@
         state.liveQueueTitle = options.queueTitle || `${labelText || '銀河'} セトリ`;
         state.liveQueueIndex = 0;
         renderLiveQueue();
+        prefetchUpcomingYtTracks(state.liveQueue, -1, 4);
       }
     }
 
@@ -2750,6 +3404,7 @@
         state.liveQueueTitle = `💖 お気に入り20曲ライブセトリ（全${favTracks.length}曲から編成）`;
         state.liveQueueIndex = 0;
         renderLiveQueue();
+        prefetchUpcomingYtTracks(state.liveQueue, -1, 5);
       }
       showToast(`💖 YT Music「お気に入り」全${favTracks.length}曲を感情マップに展開しました！`);
       return;
@@ -3286,18 +3941,41 @@
     dom.dspBypassToggleBtn.classList.toggle('active', dspOn);
     dom.dspBypassToggleBtn.setAttribute('aria-pressed', String(dspOn));
     dom.dspBypassToggleLabel.textContent = dspOn ? '音響 ON' : '原音 OFF';
-    dom.dspMasterSub.textContent = audioEngine.useFallback
-      ? '標準再生中：会場DSPは適用されません'
-      : dspOn
-        ? `現在: ${v.name}（${seat.label}）音響設定中`
-        : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
+    dom.dspMasterSub.textContent = state.bgSafeMode
+      ? '🔋 画面オフ安定モード中（Web Audio無効・直接再生）'
+      : audioEngine.corsFallback
+        ? '標準再生中：会場DSPは適用されません'
+        : dspOn
+          ? `現在: ${v.name}（${seat.label}）音響設定中`
+          : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
 
-    dom.stageVenueBadge.textContent = audioEngine.useFallback
-      ? '🎵 標準再生（会場DSP未適用）'
-      : dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
+    dom.stageVenueBadge.textContent = state.bgSafeMode
+      ? '🔋 画面オフ安定（直接再生）'
+      : audioEngine.corsFallback
+        ? '🎵 標準再生（会場DSP未適用）'
+        : dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
     dom.venueAcousticDesc.textContent = dspOn
       ? v.desc
       : '原音フラットバイパス中 — 右の「原音 OFF」をタップで即座に会場音響とA/B比較できます';
+
+    if (dom.bgSafeBar) dom.bgSafeBar.classList.toggle('active', state.bgSafeMode);
+    if (dom.bgSafeToggleBtn) {
+      dom.bgSafeToggleBtn.classList.toggle('active', state.bgSafeMode);
+      dom.bgSafeToggleBtn.setAttribute('aria-pressed', String(state.bgSafeMode));
+    }
+    if (dom.bgSafeToggleLabel) {
+      dom.bgSafeToggleLabel.textContent = state.bgSafeMode ? '安定モード ON' : '標準 (DSP)';
+    }
+    if (dom.bgSafeSub) {
+      dom.bgSafeSub.textContent = state.bgSafeMode
+        ? '直接 <audio> 再生中（Web Audio無効・画面オフ耐性 最大）'
+        : '現在: 強化DSP再生（先読み＋無音維持＋自動復帰）';
+    }
+    if (dom.bgReadyBadge) {
+      dom.bgReadyBadge.textContent = state.bgSafeMode ? '🔋 画面オフ安定（直接再生）' : '🔒 画面オフ再生・強化済';
+    }
+
+    syncLiveExperienceUI();
 
     dom.ambienceToggleBtn.classList.toggle('active', state.ambienceEnabled);
     dom.ambienceToggleBtn.setAttribute('aria-pressed', String(state.ambienceEnabled));
@@ -3663,6 +4341,7 @@
       : `💖 お気に入り20曲ライブセトリ（全${allFavs.length}曲から編成）`;
     state.liveQueueIndex = 0;
     renderLiveQueue();
+    prefetchUpcomingYtTracks(setlist, -1, 5);
 
     dom.importStatusText.textContent = `💖 「お気に入り」全${allFavs.length}曲から20曲（本編17曲＋ENCORE 3曲）を${shuffle ? 'シャッフル' : ''}編成！再生時に試聴音源を遅延マッチします（試聴未対応曲はYT直接再生＆自動スキップ対応）`;
     dom.importStatusText.classList.remove('hidden');
@@ -3789,6 +4468,7 @@
 
     if (!state.liveQueue.length) {
       dom.liveQueueList.innerHTML = `<p class="card-desc">プリセットやコピペ取り込み、感情マップから曲を選ぶとここに並びます。</p>`;
+      audioEngine.publishDebugState();
       return;
     }
 
@@ -3828,6 +4508,7 @@
         </div>
       `;
     }).join('');
+    audioEngine.publishDebugState();
   }
 
   function loadTickets() {
@@ -4190,6 +4871,9 @@
     }
 
     drawStage(now);
+    if (state.dualPenlightOpen) {
+      drawDualPenlight(now);
+    }
     state.rafId = requestAnimationFrame(drawGalaxy);
   }
 
@@ -4208,12 +4892,19 @@
         state.rafId = null;
       }
     } else {
-      if (state.isPlaying && audioEngine.ctx && audioEngine.ctx.state !== 'running') {
+      if (state.isPlaying && !audioEngine.useFallback && audioEngine.ctx && audioEngine.ctx.state !== 'running') {
+        audioEngine.ctxResumeAttempts += 1;
         audioEngine.ctx.resume().catch(() => {});
       }
       syncPlayerUI();
       updateMediaSession();
       ensureRenderLoop();
+      if (state.pendingFinaleOffer) {
+        const offer = state.pendingFinaleOffer;
+        state.pendingFinaleOffer = null;
+        const stub = buildTicketStubData(offer.title, offer.tracks, 'finale');
+        openTicketCardModal(stub, { isFinale: true });
+      }
     }
     audioEngine.publishDebugState();
   });
@@ -4310,7 +5001,13 @@
 
   function triggerStageSfx(type) {
     audioEngine.playStageSfx(type);
-    vibrate(type === 'cannon' ? 35 : 18);
+    const hapticPatterns = {
+      cheer: [18, 45, 28, 45, 22],
+      clap: [14, 70, 14, 70, 18],
+      spotlight: [24],
+      cannon: [45, 35, 65]
+    };
+    vibrate(hapticPatterns[type] || 18);
 
     const rect = sCanvas.getBoundingClientRect();
     const w = rect.width || 360;
@@ -4372,6 +5069,7 @@
     let bass = 0;
     for (let i = 0; i < 8; i++) bass += spec[i];
     bass = bass / (8 * 255); // 0..1
+    processBassHaptics(spec, now);
 
     const t = now * 0.001;
     const mainColor = resolvePenlightColor(0);
@@ -4699,6 +5397,1001 @@
   sCanvas.addEventListener('pointercancel', endStagePointer);
 
   // -----------------------------
+  // LIVE Experience Upgrades:
+  // 1) Opening Blackout & Inter-track Applause / ENCORE Call
+  // 2) Android Bass Haptics & Fullscreen Dual Penlight Mode
+  // 3) Post-Show Memorial Digital Ticket & Setlist PNG Card + Stub Collection
+  // -----------------------------
+  function syncLiveExperienceUI() {
+    if (dom.liveStagingToggleBtn) {
+      dom.liveStagingToggleBtn.classList.toggle('active', state.liveStagingEnabled);
+      dom.liveStagingToggleBtn.setAttribute('aria-pressed', String(state.liveStagingEnabled));
+    }
+    if (dom.liveStagingToggleLabel) {
+      dom.liveStagingToggleLabel.textContent = state.liveStagingEnabled ? 'ON' : 'OFF';
+    }
+    if (dom.bassHapticsToggleBtn) {
+      dom.bassHapticsToggleBtn.classList.toggle('active', state.bassHapticsEnabled);
+      dom.bassHapticsToggleBtn.setAttribute('aria-pressed', String(state.bassHapticsEnabled));
+    }
+    if (dom.bassHapticsToggleLabel) {
+      dom.bassHapticsToggleLabel.textContent = state.bassHapticsEnabled ? 'ON' : 'OFF';
+    }
+    if (dom.dpVibeBtn) {
+      dom.dpVibeBtn.classList.toggle('active', state.bassHapticsEnabled);
+      dom.dpVibeBtn.textContent = state.bassHapticsEnabled ? '📳 バイブ ON' : '📳 バイブ OFF';
+    }
+  }
+
+  function toggleLiveStaging() {
+    state.liveStagingEnabled = !state.liveStagingEnabled;
+    try { localStorage.setItem(LIVE_STAGING_KEY, state.liveStagingEnabled ? '1' : '0'); } catch (_) {}
+    syncLiveExperienceUI();
+    audioEngine.publishDebugState();
+    vibrate(12);
+    showToast(state.liveStagingEnabled ? '✨ LIVE演出（開演暗転・曲間拍手・アンコール）ON' : '🔇 LIVE演出 OFF');
+  }
+
+  function toggleBassHaptics() {
+    state.bassHapticsEnabled = !state.bassHapticsEnabled;
+    try { localStorage.setItem(BASS_HAPTICS_KEY, state.bassHapticsEnabled ? '1' : '0'); } catch (_) {}
+    syncLiveExperienceUI();
+    audioEngine.publishDebugState();
+    if (state.bassHapticsEnabled) {
+      vibrate([22, 55, 28]);
+      const supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+      showToast(supported ? '📳 低音バイブ連動 ON（重低音ビートに連動振動）' : '📳 低音バイブ ON（対応Android端末で振動します）');
+    } else {
+      showToast('📳 低音バイブ OFF');
+    }
+  }
+
+  function processBassHaptics(spec, now) {
+    if (!state.bassHapticsEnabled || !state.isPlaying || state.isDocumentHidden) return;
+    if (!spec || spec.length < 7) return;
+    let sum = 0;
+    for (let i = 0; i < 7; i++) sum += spec[i];
+    const bass = sum / (7 * 255);
+    const hs = state.bassHapticsState;
+    hs.avg = hs.avg * 0.90 + bass * 0.10;
+    const threshold = Math.max(0.36, hs.avg * 1.24);
+    if (bass >= threshold && (now - hs.lastVibeAt) >= 240) {
+      hs.lastVibeAt = now;
+      hs.count += 1;
+      const pulseMs = clamp(Math.round(14 + (bass - 0.30) * 28), 16, 28);
+      vibrate(pulseMs);
+      audioEngine.publishDebugState();
+    }
+  }
+
+  let encoreBannerTimer = null;
+  function showEncoreBanner(text) {
+    if (!dom.stageEncoreBanner || !dom.stageEncoreBannerText) return;
+    dom.stageEncoreBannerText.textContent = text;
+    dom.stageEncoreBanner.classList.remove('hidden');
+    clearTimeout(encoreBannerTimer);
+    encoreBannerTimer = setTimeout(() => {
+      if (dom.stageEncoreBanner) dom.stageEncoreBanner.classList.add('hidden');
+    }, 3800);
+  }
+
+  function triggerInterTrackApplause() {
+    state.lastStagingEvent = 'applause';
+    state.stagingEventsCount += 1;
+    audioEngine.playInterTrackApplause();
+    if (state.bassHapticsEnabled) vibrate([12, 40, 12]);
+    audioEngine.publishDebugState();
+  }
+
+  function triggerEncoreStaging(track) {
+    state.lastStagingEvent = 'encore';
+    state.stagingEventsCount += 1;
+    audioEngine.playEncoreCall();
+    vibrate([20, 90, 20, 90, 32]);
+    showEncoreBanner(`✨ ENCORE CALL!! — ${track ? track.trackName : 'アンコール突入'} ✨`);
+    state.stageEffects.flash = 0.72;
+    const rect = sCanvas.getBoundingClientRect();
+    const w = rect.width || 360;
+    const h = rect.height || 320;
+    for (let i = 0; i < 30; i++) {
+      state.stageEffects.particles.push({
+        x: Math.random() * w,
+        y: h * (0.62 + Math.random() * 0.25),
+        vy: -(1.6 + Math.random() * 2.8),
+        vx: (Math.random() - 0.5) * 1.4,
+        r: 2.8 + Math.random() * 3.4,
+        color: i % 2 === 0 ? '#fbbf24' : '#f43f5e',
+        life: 1
+      });
+    }
+    audioEngine.publishDebugState();
+  }
+
+  let blackoutTimers = [];
+  function clearBlackoutTimers() {
+    blackoutTimers.forEach((id) => clearTimeout(id));
+    blackoutTimers = [];
+  }
+
+  function closeBlackoutOverlay() {
+    clearBlackoutTimers();
+    state.blackoutActive = false;
+    if (dom.liveBlackoutOverlay) {
+      dom.liveBlackoutOverlay.classList.add('hidden');
+      dom.liveBlackoutOverlay.classList.remove('phase-murmur', 'phase-blackout', 'phase-roar');
+    }
+    audioEngine.publishDebugState();
+  }
+
+  function startOpeningBlackoutLive() {
+    if (!state.liveQueue.length && state.tracks.length) {
+      state.liveQueue = state.tracks.slice(0, 20);
+      state.liveQueueTitle = '銀河ライブセットリスト';
+      state.liveQueueIndex = 0;
+      renderLiveQueue();
+    }
+    if (!state.liveQueue.length) {
+      showToast('先に曲またはセットリストを読み込んでください');
+      return;
+    }
+
+    let targetIdx = state.liveQueue.findIndex((t) => {
+      hydrateTrackFromCache(t);
+      return Boolean(t.previewUrl) || (t.source === 'yt_favorites' && t.itunesMatchState !== 'none');
+    });
+    if (targetIdx < 0) targetIdx = 0;
+    const firstTrack = state.liveQueue[targetIdx];
+
+    // Synchronously unlock mobile audio & pre-resolve upcoming tracks during the blackout sequence
+    audioEngine.ensureSfxContext();
+    if (!audioEngine.useFallback) audioEngine.initDsp();
+    audioEngine.startKeepAlive();
+    prefetchUpcomingYtTracks(state.liveQueue, -1, 5);
+    if (firstTrack && !firstTrack.previewUrl && firstTrack.source === 'yt_favorites' && firstTrack.itunesMatchState !== 'none') {
+      lazyResolveYtTrackPreview(firstTrack).catch(() => {});
+    }
+
+    switchTab('live');
+
+    // If LIVE staging is turned OFF, jump straight into track #1 without blackout animation
+    if (!state.liveStagingEnabled || !dom.liveBlackoutOverlay) {
+      state.liveQueueIndex = targetIdx;
+      playTrack(firstTrack, { fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
+      return;
+    }
+
+    clearBlackoutTimers();
+    const opId = ++state.blackoutOpId;
+    state.blackoutActive = true;
+    state.lastStagingEvent = 'opening_blackout';
+    state.stagingEventsCount += 1;
+
+    const venue = VENUES[state.venue] || VENUES.tokyo_dome;
+    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+    dom.blackoutVenueLabel.textContent = `${venue.name} ・ ${seat.label}`;
+    dom.blackoutTrackName.textContent = firstTrack.trackName;
+    dom.blackoutTrackArtist.textContent = firstTrack.artistName;
+    dom.blackoutTrackPreview.classList.add('hidden');
+
+    const launchFirstTrack = () => {
+      if (opId !== state.blackoutOpId) return;
+      state.blackoutOpId += 1;
+      closeBlackoutOverlay();
+      state.liveQueueIndex = targetIdx;
+      state.stageEffects.flash = 0.85;
+      playTrack(firstTrack, { fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
+      showToast(`🏟️ ${venue.shortName} 開演！ M1「${firstTrack.trackName}」`);
+    };
+
+    dom.liveBlackoutOverlay.classList.remove('hidden', 'phase-blackout', 'phase-roar');
+    dom.liveBlackoutOverlay.classList.add('phase-murmur');
+    dom.blackoutPhaseTitle.textContent = '場内アナウンス・開演前のざわめき...';
+    dom.blackoutPhaseSub.textContent = 'ペンライトを点灯して開演をお待ちください';
+    audioEngine.playOpeningSequenceSfx('murmur');
+    vibrate([12, 80, 12]);
+    audioEngine.publishDebugState();
+
+    blackoutTimers.push(setTimeout(() => {
+      if (opId !== state.blackoutOpId) return;
+      dom.liveBlackoutOverlay.classList.remove('phase-murmur');
+      dom.liveBlackoutOverlay.classList.add('phase-blackout');
+      dom.blackoutPhaseTitle.textContent = 'LIGHTS OUT — 客電暗転';
+      dom.blackoutPhaseSub.textContent = 'スポットライト掃射... ステージに注目！';
+      audioEngine.playOpeningSequenceSfx('blackout');
+      vibrate([24, 60, 32]);
+    }, 1150));
+
+    blackoutTimers.push(setTimeout(() => {
+      if (opId !== state.blackoutOpId) return;
+      dom.liveBlackoutOverlay.classList.remove('phase-blackout');
+      dom.liveBlackoutOverlay.classList.add('phase-roar');
+      dom.blackoutPhaseTitle.textContent = '大歓声！！ SHOWTIME！';
+      dom.blackoutPhaseSub.textContent = 'M01 開幕 — 会場のボルテージ最高潮！';
+      dom.blackoutTrackPreview.classList.remove('hidden');
+      audioEngine.playOpeningSequenceSfx('roar');
+      vibrate([35, 45, 50]);
+    }, 2350));
+
+    blackoutTimers.push(setTimeout(launchFirstTrack, 3300));
+    dom.liveBlackoutOverlay._skipLaunch = launchFirstTrack;
+  }
+
+  // ---- Upgrade 2: Fullscreen Dual Penlight Mode ----
+  const DUAL_PENLIGHT_PRESETS = [
+    { label: '紫×白（乃木坂風）', left: '#a855f7', right: '#f8fafc' },
+    { label: '青×赤（対バン）', left: '#38bdf8', right: '#f43f5e' },
+    { label: '緑×黄（フェス）', left: '#22c55e', right: '#facc15' },
+    { label: '桃×水（エモ）', left: '#ec4899', right: '#22d3ee' },
+    { label: '金×橙（アンコール）', left: '#fbbf24', right: '#fb923c' },
+    { label: '赤×白（王道ロック）', left: '#ef4444', right: '#f8fafc' }
+  ];
+
+  const DUAL_COLOR_SWATCHES = [
+    '#a855f7', '#38bdf8', '#f43f5e', '#22c55e',
+    '#facc15', '#fb923c', '#ec4899', '#f8fafc'
+  ];
+
+  const dualSticks = {
+    left: { angle: -0.18, targetAngle: -0.18, vel: 0, burst: 0, trail: [], pointerId: null },
+    right: { angle: 0.18, targetAngle: 0.18, vel: 0, burst: 0, trail: [], pointerId: null },
+    sparks: []
+  };
+
+  function persistDualPenlightColors() {
+    try {
+      localStorage.setItem(DUAL_PENLIGHT_KEY, JSON.stringify({
+        left: state.dualLeftColor,
+        right: state.dualRightColor
+      }));
+    } catch (_) {}
+  }
+
+  function setDualPenlightColors(leftHex, rightHex) {
+    if (leftHex) state.dualLeftColor = leftHex;
+    if (rightHex) state.dualRightColor = rightHex;
+    persistDualPenlightColors();
+    if (dom.dualLeftColorPicker) dom.dualLeftColorPicker.value = state.dualLeftColor;
+    if (dom.dualRightColorPicker) dom.dualRightColorPicker.value = state.dualRightColor;
+    if (dom.dpLeftSwatches) {
+      dom.dpLeftSwatches.querySelectorAll('.dp-swatch').forEach((el) => {
+        el.classList.toggle('active', el.dataset.hex.toLowerCase() === state.dualLeftColor.toLowerCase());
+      });
+    }
+    if (dom.dpRightSwatches) {
+      dom.dpRightSwatches.querySelectorAll('.dp-swatch').forEach((el) => {
+        el.classList.toggle('active', el.dataset.hex.toLowerCase() === state.dualRightColor.toLowerCase());
+      });
+    }
+    audioEngine.publishDebugState();
+  }
+
+  function initDualPenlightControls() {
+    if (!dom.dpPresetsRow || !dom.dpLeftSwatches || !dom.dpRightSwatches) return;
+    dom.dpPresetsRow.innerHTML = DUAL_PENLIGHT_PRESETS.map((p, idx) => `
+      <button type="button" class="dp-preset-btn" data-dp-preset="${idx}">
+        <span class="dp-preset-dots">
+          <span class="dp-preset-dot" style="background:${p.left}"></span>
+          <span class="dp-preset-dot" style="background:${p.right}"></span>
+        </span>
+        <span>${escapeHtml(p.label)}</span>
+      </button>
+    `).join('');
+
+    const buildSwatches = (side) => DUAL_COLOR_SWATCHES.map((hex) => `
+      <button type="button" class="dp-swatch" data-dp-side="${side}" data-hex="${hex}" style="background:${hex}" aria-label="${side} ${hex}"></button>
+    `).join('');
+    dom.dpLeftSwatches.innerHTML = buildSwatches('left');
+    dom.dpRightSwatches.innerHTML = buildSwatches('right');
+    setDualPenlightColors(state.dualLeftColor, state.dualRightColor);
+  }
+
+  function openDualPenlight() {
+    if (!dom.dualPenlightOverlay) return;
+    state.dualPenlightOpen = true;
+    state.dualHudHidden = false;
+    dom.dualPenlightOverlay.classList.remove('hidden', 'hud-hidden');
+    if (dom.dpRestoreHudBtn) dom.dpRestoreHudBtn.classList.add('hidden');
+    syncPlayerUI();
+    syncLiveExperienceUI();
+    ensureRenderLoop();
+    if (typeof dom.dualPenlightOverlay.requestFullscreen === 'function') {
+      dom.dualPenlightOverlay.requestFullscreen().catch(() => {});
+    }
+    vibrate(14);
+    audioEngine.publishDebugState();
+  }
+
+  function closeDualPenlight() {
+    state.dualPenlightOpen = false;
+    if (dom.dualPenlightOverlay) {
+      dom.dualPenlightOverlay.classList.add('hidden');
+      dom.dualPenlightOverlay.classList.remove('hud-hidden');
+    }
+    if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      document.exitFullscreen().catch(() => {});
+    }
+    audioEngine.publishDebugState();
+  }
+
+  function toggleDualHud(hide) {
+    state.dualHudHidden = typeof hide === 'boolean' ? hide : !state.dualHudHidden;
+    if (dom.dualPenlightOverlay) {
+      dom.dualPenlightOverlay.classList.toggle('hud-hidden', state.dualHudHidden);
+    }
+    if (dom.dpRestoreHudBtn) {
+      dom.dpRestoreHudBtn.classList.toggle('hidden', !state.dualHudHidden);
+    }
+  }
+
+  function spawnDualSparks(x, y, color, count = 18) {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = 2.0 + Math.random() * 5.2;
+      dualSticks.sparks.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 2.2 + Math.random() * 3.4,
+        color,
+        life: 1
+      });
+    }
+  }
+
+  function drawDualPenlight(now) {
+    if (!state.dualPenlightOpen || !dom.dualPenlightCanvas) return;
+    const dpCanvas = dom.dualPenlightCanvas;
+    const dpCtx = dpCanvas.getContext('2d');
+    const { w, h, dpr } = resizeCanvas(dpCanvas);
+    dpCtx.save();
+    dpCtx.scale(dpr, dpr);
+
+    const spec = audioEngine.getSpectrum();
+    let bass = 0;
+    for (let i = 0; i < 8; i++) bass += spec[i];
+    bass = bass / (8 * 255);
+    processBassHaptics(spec, now);
+
+    const t = now * 0.001;
+    dpCtx.fillStyle = '#02040a';
+    dpCtx.fillRect(0, 0, w, h);
+
+    const stickSpecs = [
+      { key: 'left', pivotX: w * 0.29, pivotY: h * 0.80, color: state.dualLeftColor, baseRest: -0.16, phase: 0 },
+      { key: 'right', pivotX: w * 0.71, pivotY: h * 0.80, color: state.dualRightColor, baseRest: 0.16, phase: 1.55 }
+    ];
+
+    const tubeLen = Math.min(h * 0.42, 290);
+    const handleLen = Math.min(h * 0.12, 76);
+
+    for (const st of stickSpecs) {
+      const s = dualSticks[st.key];
+      if (s.pointerId === null) {
+        const autoSway = Math.sin(t * (state.isPlaying ? 3.8 : 1.9) + st.phase) * (state.isPlaying ? (0.20 + bass * 0.26) : 0.10);
+        s.targetAngle = st.baseRest + autoSway;
+      }
+      s.angle += (s.targetAngle - s.angle) * 0.22;
+      s.burst *= 0.88;
+
+      const tipX = st.pivotX + Math.sin(s.angle) * tubeLen;
+      const tipY = st.pivotY - Math.cos(s.angle) * tubeLen;
+      s.trail.push({ x: tipX, y: tipY });
+      if (s.trail.length > 14) s.trail.shift();
+
+      // Ambient colored screen wash per side
+      dpCtx.save();
+      dpCtx.globalCompositeOperation = 'lighter';
+      const auraR = Math.min(w, h) * (0.44 + bass * 0.16 + s.burst * 0.22);
+      const aura = dpCtx.createRadialGradient(tipX, tipY + tubeLen * 0.28, 12, tipX, tipY + tubeLen * 0.28, auraR);
+      aura.addColorStop(0, st.color);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      dpCtx.globalAlpha = 0.28 + bass * 0.26 + s.burst * 0.34;
+      dpCtx.fillStyle = aura;
+      dpCtx.beginPath();
+      dpCtx.arc(tipX, tipY + tubeLen * 0.28, auraR, 0, Math.PI * 2);
+      dpCtx.fill();
+
+      // Motion light trail
+      if (s.trail.length > 1) {
+        for (let i = 1; i < s.trail.length; i++) {
+          const p0 = s.trail[i - 1];
+          const p1 = s.trail[i];
+          const frac = i / s.trail.length;
+          dpCtx.strokeStyle = st.color;
+          dpCtx.globalAlpha = frac * (0.38 + s.burst * 0.35);
+          dpCtx.lineWidth = 8 + frac * 24;
+          dpCtx.lineCap = 'round';
+          dpCtx.beginPath();
+          dpCtx.moveTo(p0.x, p0.y);
+          dpCtx.lineTo(p1.x, p1.y);
+          dpCtx.stroke();
+        }
+      }
+      dpCtx.restore();
+
+      // Physical glowing penlight stick
+      dpCtx.save();
+      dpCtx.translate(st.pivotX, st.pivotY);
+      dpCtx.rotate(s.angle);
+
+      // Outer translucent glowing acrylic tube
+      dpCtx.shadowBlur = 36 + bass * 26 + s.burst * 38;
+      dpCtx.shadowColor = st.color;
+      dpCtx.fillStyle = st.color;
+      dpCtx.beginPath();
+      dpCtx.roundRect(-17, -tubeLen, 34, tubeLen, 17);
+      dpCtx.fill();
+
+      // White-hot LED core
+      dpCtx.shadowBlur = 16;
+      dpCtx.shadowColor = '#ffffff';
+      dpCtx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      dpCtx.beginPath();
+      dpCtx.roundRect(-7, -tubeLen + 14, 14, tubeLen - 24, 7);
+      dpCtx.fill();
+
+      // Collar ring
+      dpCtx.shadowBlur = 0;
+      dpCtx.fillStyle = '#cbd5e1';
+      dpCtx.fillRect(-19, -4, 38, 12);
+
+      // Metallic grip handle
+      const gripGrad = dpCtx.createLinearGradient(-15, 0, 15, 0);
+      gripGrad.addColorStop(0, '#1e293b');
+      gripGrad.addColorStop(0.5, '#475569');
+      gripGrad.addColorStop(1, '#0f172a');
+      dpCtx.fillStyle = gripGrad;
+      dpCtx.beginPath();
+      dpCtx.roundRect(-15, 8, 30, handleLen, 10);
+      dpCtx.fill();
+
+      // Grip indicator LED
+      dpCtx.fillStyle = st.color;
+      dpCtx.beginPath();
+      dpCtx.arc(0, 26, 4.2, 0, Math.PI * 2);
+      dpCtx.fill();
+
+      dpCtx.restore();
+    }
+
+    // Spark particles on tap/flash
+    for (let i = dualSticks.sparks.length - 1; i >= 0; i--) {
+      const sp = dualSticks.sparks[i];
+      sp.x += sp.vx;
+      sp.y += sp.vy;
+      sp.vx *= 0.96;
+      sp.vy *= 0.96;
+      sp.life -= 0.03;
+      if (sp.life <= 0) {
+        dualSticks.sparks.splice(i, 1);
+        continue;
+      }
+      dpCtx.fillStyle = sp.color;
+      dpCtx.globalAlpha = sp.life;
+      dpCtx.beginPath();
+      dpCtx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      dpCtx.fill();
+    }
+    dpCtx.globalAlpha = 1;
+    dpCtx.restore();
+  }
+
+  if (dom.dualPenlightCanvas) {
+    const dpCanvas = dom.dualPenlightCanvas;
+    const updateStickFromPointer = (e, isDown) => {
+      const rect = dpCanvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      let side = null;
+      if (dualSticks.left.pointerId === e.pointerId) side = 'left';
+      else if (dualSticks.right.pointerId === e.pointerId) side = 'right';
+      else if (isDown) {
+        side = px < rect.width * 0.5 ? 'left' : 'right';
+        dualSticks[side].pointerId = e.pointerId;
+      }
+      if (!side) return;
+      const pivotX = side === 'left' ? rect.width * 0.29 : rect.width * 0.71;
+      const pivotY = rect.height * 0.80;
+      const ang = clamp(Math.atan2(px - pivotX, Math.max(40, pivotY - py)), -1.05, 1.05);
+      dualSticks[side].targetAngle = ang;
+      if (isDown) {
+        dualSticks[side].burst = 1.0;
+        spawnDualSparks(px, py, side === 'left' ? state.dualLeftColor : state.dualRightColor, 18);
+        vibrate(14);
+      }
+    };
+    dpCanvas.addEventListener('pointerdown', (e) => {
+      dpCanvas.setPointerCapture(e.pointerId);
+      updateStickFromPointer(e, true);
+    });
+    dpCanvas.addEventListener('pointermove', (e) => {
+      updateStickFromPointer(e, false);
+    });
+    const releaseDualPointer = (e) => {
+      if (dualSticks.left.pointerId === e.pointerId) dualSticks.left.pointerId = null;
+      if (dualSticks.right.pointerId === e.pointerId) dualSticks.right.pointerId = null;
+    };
+    dpCanvas.addEventListener('pointerup', releaseDualPointer);
+    dpCanvas.addEventListener('pointercancel', releaseDualPointer);
+  }
+
+  // ---- Upgrade 3: Memorial Digital Ticket & Setlist PNG Card + Stub Collection ----
+  const VENUE_TICKET_PALETTES = {
+    tokyo_dome:    { bg1: '#070b24', bg2: '#171d54', bg3: '#050817', accent1: '#38bdf8', accent2: '#a855f7', gold: '#fbbf24' },
+    vantelin_dome: { bg1: '#04142b', bg2: '#0e3463', bg3: '#040915', accent1: '#38bdf8', accent2: '#60a5fa', gold: '#fde047' },
+    ariake_arena:  { bg1: '#15082e', bg2: '#2e125c', bg3: '#080515', accent1: '#c084fc', accent2: '#f43f5e', gold: '#fbbf24' },
+    k_arena:       { bg1: '#0c0921', bg2: '#27194d', bg3: '#05040e', accent1: '#fbbf24', accent2: '#a855f7', gold: '#fde68a' },
+    budokan:       { bg1: '#210c09', bg2: '#471812', bg3: '#0b0506', accent1: '#fbbf24', accent2: '#f97316', gold: '#fef08a' },
+    livehouse:     { bg1: '#210612', bg2: '#450d26', bg3: '#090307', accent1: '#f43f5e', accent2: '#ec4899', gold: '#fbbf24' },
+    fes:           { bg1: '#051526', bg2: '#173352', bg3: '#080b18', accent1: '#34d399', accent2: '#38bdf8', gold: '#fbbf24' },
+    drive:         { bg1: '#020617', bg2: '#0f1f45', bg3: '#02040d', accent1: '#22d3ee', accent2: '#818cf8', gold: '#fbbf24' }
+  };
+
+  function buildTicketStubData(customTitle, customTracks, reason = 'manual') {
+    const srcTracks = (Array.isArray(customTracks) && customTracks.length)
+      ? customTracks
+      : (state.liveQueue.length ? state.liveQueue : state.tracks.slice(0, 20));
+    const tracks = srcTracks.slice(0, 20).map((t) => ({
+      id: t.id,
+      trackName: t.trackName || 'Untitled',
+      artistName: t.artistName || 'Artist',
+      year: t.year || 2026,
+      section: t.section === 'ENCORE' ? 'ENCORE' : 'MAIN',
+      previewUrl: t.previewUrl || '',
+      artwork: t.artwork || 'favicon.svg',
+      source: t.source || null,
+      videoId: t.videoId || null,
+      playlistId: t.playlistId || null,
+      color: t.color || '#38bdf8'
+    }));
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    const serialSuffix = String(Math.floor(1000 + Math.random() * 9000));
+    const venue = VENUES[state.venue] || VENUES.tokyo_dome;
+    const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
+    return {
+      id: `stub_${Date.now()}_${serialSuffix}`,
+      serial: `SG-${yyyy}${mm}${dd}-${serialSuffix}`,
+      date: `${yyyy}.${mm}.${dd}`,
+      venueKey: state.venue,
+      venueName: venue.name,
+      venueShort: venue.shortName,
+      seatKey: state.seatPosition,
+      seatLabel: seat.label,
+      acousticLabel: state.bgSafeMode ? '画面オフ安定・直接再生' : state.dspBypass ? '原音フラット' : `RT60 ${venue.rt60Model.mid}s 会場音響`,
+      title: (customTitle || state.liveQueueTitle || 'SONIC GALAXY LIVE').replace(/^[🎵🏟️⚡💖🔀📋✨]+\s*/, ''),
+      reason,
+      tracks
+    };
+  }
+
+  function truncateCanvasText(ctx, text, maxWidth) {
+    const str = String(text || '');
+    if (ctx.measureText(str).width <= maxWidth) return str;
+    let lo = 0;
+    let hi = str.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (ctx.measureText(str.slice(0, mid) + '…').width <= maxWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    return str.slice(0, Math.max(1, lo)) + '…';
+  }
+
+  function renderTicketCardPng(stub) {
+    const W = 1080;
+    const H = 1760;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    const pal = VENUE_TICKET_PALETTES[stub.venueKey] || VENUE_TICKET_PALETTES.tokyo_dome;
+
+    // Outer dark cosmic frame
+    ctx.fillStyle = '#03050e';
+    ctx.fillRect(0, 0, W, H);
+
+    // Ticket card body with rounded corners & side perforation cutouts
+    const cardX = 48;
+    const cardY = 48;
+    const cardW = W - 96;
+    const cardH = H - 96;
+    const tearY = 448;
+    const stubY = 1488;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 40);
+    ctx.clip();
+
+    // Rich venue lighting gradient background
+    const bg = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+    bg.addColorStop(0, pal.bg1);
+    bg.addColorStop(0.45, pal.bg2);
+    bg.addColorStop(1, pal.bg3);
+    ctx.fillStyle = bg;
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+
+    // Sweeping venue spotlight beams
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    [0.18, 0.42, 0.65, 0.86].forEach((pos, idx) => {
+      const ox = cardX + cardW * pos;
+      const beam = ctx.createLinearGradient(ox, cardY, ox + (idx % 2 === 0 ? 180 : -180), cardY + 760);
+      beam.addColorStop(0, idx % 2 === 0 ? pal.accent1 : pal.accent2);
+      beam.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = beam;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(ox - 16, cardY);
+      ctx.lineTo(ox + 16, cardY);
+      ctx.lineTo(ox + (idx % 2 === 0 ? 270 : -110), cardY + 760);
+      ctx.lineTo(ox + (idx % 2 === 0 ? 90 : -290), cardY + 760);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Subtle glowing crowd bokeh along bottom
+    for (let i = 0; i < 36; i++) {
+      const bx = cardX + ((hashStr(`bx:${stub.serial}:${i}`) * 0.92 + 0.04) * cardW);
+      const by = stubY + 24 + hashStr(`by:${stub.serial}:${i}`) * 180;
+      const br = 8 + hashStr(`br:${stub.serial}:${i}`) * 22;
+      const glow = ctx.createRadialGradient(bx, by, 1, bx, by, br);
+      glow.addColorStop(0, i % 3 === 0 ? pal.gold : (i % 2 === 0 ? pal.accent1 : pal.accent2));
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Top metallic holographic stripe
+    const stripe = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY);
+    stripe.addColorStop(0, pal.accent1);
+    stripe.addColorStop(0.5, pal.gold);
+    stripe.addColorStop(1, pal.accent2);
+    ctx.fillStyle = stripe;
+    ctx.fillRect(cardX, cardY, cardW, 14);
+
+    // Header Kicker & Serial
+    ctx.fillStyle = pal.gold;
+    ctx.font = '800 24px Outfit, "Noto Sans JP", sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('SONIC GALAXY  //  LIVE MEMORIAL TICKET', cardX + 52, cardY + 46);
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.76)';
+    ctx.font = '700 24px Outfit, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(stub.serial, cardX + cardW - 52, cardY + 46);
+
+    // Venue & Seat Pill
+    ctx.textAlign = 'left';
+    const pillText = `${stub.venueName}  •  座席: ${stub.seatLabel}`;
+    ctx.font = '700 28px "Noto Sans JP", sans-serif';
+    const pillW = Math.min(cardW - 104, ctx.measureText(pillText).width + 52);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.74)';
+    ctx.strokeStyle = pal.accent1;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cardX + 52, cardY + 96, pillW, 56, 28);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(truncateCanvasText(ctx, pillText, pillW - 44), cardX + 78, cardY + 111);
+
+    // Date & Acoustic Badge
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.84)';
+    ctx.font = '700 25px Outfit, "Noto Sans JP", sans-serif';
+    ctx.fillText(`DATE: ${stub.date}   |   ${stub.acousticLabel}`, cardX + 52, cardY + 174);
+
+    // Main Setlist Title (up to 2 lines)
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 46px "Noto Sans JP", Outfit, sans-serif';
+    const maxTitleW = cardW - 104;
+    const titleStr = String(stub.title || 'SONIC GALAXY LIVE');
+    let line1 = titleStr;
+    let line2 = '';
+    if (ctx.measureText(titleStr).width > maxTitleW) {
+      let split = Math.floor(titleStr.length * 0.55);
+      while (split > 1 && ctx.measureText(titleStr.slice(0, split)).width > maxTitleW) split--;
+      line1 = titleStr.slice(0, split);
+      line2 = truncateCanvasText(ctx, titleStr.slice(split), maxTitleW);
+    }
+    ctx.fillText(line1, cardX + 52, cardY + 230);
+    if (line2) {
+      ctx.fillText(line2, cardX + 52, cardY + 290);
+    }
+
+    // Perforated dashed tear line (top)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cardX + 36, tearY);
+    ctx.lineTo(cardX + cardW - 36, tearY);
+    ctx.stroke();
+    ctx.restore();
+
+    // Setlist Header
+    ctx.fillStyle = pal.accent1;
+    ctx.font = '800 24px Outfit, "Noto Sans JP", sans-serif';
+    ctx.fillText(`SETLIST  —  ALL ${stub.tracks.length} TRACKS`, cardX + 52, tearY + 28);
+
+    // Render up to 20 tracks cleanly inside [tearY + 72 .. stubY - 24]
+    const listTop = tearY + 74;
+    const listAvailH = stubY - listTop - 22;
+    const tracks = stub.tracks.slice(0, 20);
+    const hasEncore = tracks.some((t) => t.section === 'ENCORE');
+    const totalRows = tracks.length + (hasEncore ? 1 : 0);
+    const rowH = clamp(Math.floor(listAvailH / Math.max(1, totalRows)), 42, 54);
+
+    let curY = listTop;
+    let encoreDrawn = false;
+    tracks.forEach((tr, idx) => {
+      if (tr.section === 'ENCORE' && !encoreDrawn) {
+        encoreDrawn = true;
+        // Golden ENCORE divider
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cardX + 52, curY + rowH * 0.48);
+        ctx.lineTo(cardX + cardW * 0.34, curY + rowH * 0.48);
+        ctx.moveTo(cardX + cardW * 0.66, curY + rowH * 0.48);
+        ctx.lineTo(cardX + cardW - 52, curY + rowH * 0.48);
+        ctx.stroke();
+        ctx.fillStyle = pal.gold;
+        ctx.font = '800 23px Outfit, "Noto Sans JP", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('✨ ENCORE ✨', cardX + cardW * 0.5, curY + 8);
+        ctx.textAlign = 'left';
+        ctx.restore();
+        curY += rowH;
+      }
+
+      // Subtle alternating row plate
+      if (idx % 2 === 0) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+        ctx.beginPath();
+        ctx.roundRect(cardX + 44, curY - 3, cardW - 88, rowH - 4, 12);
+        ctx.fill();
+      }
+
+      const numStr = String(idx + 1).padStart(2, '0');
+      const isEn = tr.section === 'ENCORE';
+      ctx.fillStyle = isEn ? pal.gold : pal.accent1;
+      ctx.font = '800 24px Outfit, monospace';
+      ctx.fillText(numStr, cardX + 60, curY + 7);
+
+      let textX = cardX + 114;
+      if (isEn) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.22)';
+        ctx.strokeStyle = pal.gold;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(textX, curY + 5, 50, 28, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pal.gold;
+        ctx.font = '800 17px Outfit, sans-serif';
+        ctx.fillText('EN', textX + 12, curY + 10);
+        textX += 64;
+      }
+
+      const songMaxW = (cardX + cardW - 60) - textX;
+      ctx.font = '700 25px "Noto Sans JP", sans-serif';
+      const artistPart = ` / ${tr.artistName}`;
+      const artistW = Math.min(260, ctx.measureText(artistPart).width);
+      const titleW = Math.max(220, songMaxW - artistW - 10);
+      const cleanTitle = truncateCanvasText(ctx, tr.trackName, titleW);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(cleanTitle, textX, curY + 6);
+
+      const drawnTitleW = ctx.measureText(cleanTitle).width;
+      ctx.font = '500 21px "Noto Sans JP", sans-serif';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+      const cleanArtist = truncateCanvasText(ctx, artistPart, Math.max(100, songMaxW - drawnTitleW - 6));
+      ctx.fillText(cleanArtist, textX + drawnTitleW + 4, curY + 9);
+
+      curY += rowH;
+    });
+
+    // Bottom tear line
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.moveTo(cardX + 36, stubY);
+    ctx.lineTo(cardX + cardW - 36, stubY);
+    ctx.stroke();
+    ctx.restore();
+
+    // Bottom stub metadata + visual barcode
+    const uniqueArtists = new Set(stub.tracks.map((t) => t.artistName)).size;
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '800 28px Outfit, "Noto Sans JP", sans-serif';
+    ctx.fillText(`ADMIT ONE  •  ${stub.venueShort}`, cardX + 52, stubY + 34);
+
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.82)';
+    ctx.font = '600 22px "Noto Sans JP", sans-serif';
+    ctx.fillText(`全${stub.tracks.length}曲 / ${uniqueArtists}組アーティスト / ${stub.date}`, cardX + 52, stubY + 78);
+    ctx.fillStyle = pal.gold;
+    ctx.font = '700 21px Outfit, sans-serif';
+    ctx.fillText('SONIC GALAXY LIVE ARCHIVE — MEMORIAL STUB', cardX + 52, stubY + 118);
+
+    // Deterministic crisp barcode on bottom-right
+    const bcX = cardX + cardW - 328;
+    const bcY = stubY + 32;
+    const bcH = 112;
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.90)';
+    let bx = bcX;
+    for (let i = 0; i < 42 && bx < cardX + cardW - 52; i++) {
+      const hVal = hashStr(`bc:${stub.serial}:${i}`);
+      const barW = hVal > 0.65 ? 6 : hVal > 0.3 ? 4 : 2;
+      const gap = hVal > 0.5 ? 4 : 3;
+      if (i % 2 === 0 || hVal > 0.25) {
+        ctx.fillRect(bx, bcY, barW, bcH);
+      }
+      bx += barW + gap;
+    }
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.font = '600 18px Outfit, monospace';
+    ctx.fillText(stub.serial, bcX + 26, bcY + bcH + 10);
+
+    ctx.restore();
+
+    // Ticket border outline + semicircular perforation notches on both edges
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 40);
+    ctx.stroke();
+
+    ctx.fillStyle = '#03050e';
+    [tearY, stubY].forEach((ny) => {
+      ctx.beginPath();
+      ctx.arc(cardX, ny, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cardX + cardW, ny, 24, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    return canvas.toDataURL('image/png');
+  }
+
+  function openTicketCardModal(stub, options = {}) {
+    if (!dom.ticketCardModal || !stub) return;
+    const dataUrl = renderTicketCardPng(stub);
+    state.activeTicketStub = stub;
+    state.activeTicketDataUrl = dataUrl;
+
+    if (dom.ticketModalBadge) {
+      dom.ticketModalBadge.textContent = options.isFinale
+        ? '🎉 LIVE FINALE — 終演記念チケット'
+        : '🎫 MEMORIAL DIGITAL TICKET';
+    }
+    if (dom.ticketModalHeading) {
+      dom.ticketModalHeading.textContent = options.isFinale
+        ? '終演おめでとうございます！参戦記念カードを作成しました'
+        : '参戦記念デジタルチケット＆セトリ画像';
+    }
+    if (dom.ticketCardPreviewImg) {
+      dom.ticketCardPreviewImg.src = dataUrl;
+    }
+    if (dom.ticketModalMeta) {
+      dom.ticketModalMeta.textContent = `${stub.venueName}（${stub.seatLabel}） ・ ${stub.date} ・ 全${stub.tracks.length}曲 ・ ${stub.serial}`;
+    }
+    dom.ticketCardModal.classList.remove('hidden');
+    audioEngine.publishDebugState();
+  }
+
+  function closeTicketCardModal() {
+    if (dom.ticketCardModal) dom.ticketCardModal.classList.add('hidden');
+  }
+
+  function downloadActiveTicketPng(stub = state.activeTicketStub, dataUrl = state.activeTicketDataUrl) {
+    if (!stub) return;
+    const url = dataUrl || renderTicketCardPng(stub);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sonic-galaxy-${stub.serial.toLowerCase()}.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    vibrate(18);
+    showToast(`⬇️ 参戦記念チケットPNGを保存しました (${stub.serial}.png)`);
+  }
+
+  function loadTicketStubs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TICKET_STUBS_KEY) || '[]');
+      state.ticketStubs = Array.isArray(raw) ? raw : [];
+    } catch (_) {
+      state.ticketStubs = [];
+    }
+    renderTicketStubs();
+  }
+
+  function saveTicketStubToCollection(stub = state.activeTicketStub) {
+    if (!stub) return;
+    const exists = state.ticketStubs.some((s) => s.id === stub.id || s.serial === stub.serial);
+    if (!exists) {
+      state.ticketStubs.unshift(stub);
+      state.ticketStubs = state.ticketStubs.slice(0, 20);
+      try {
+        localStorage.setItem(TICKET_STUBS_KEY, JSON.stringify(state.ticketStubs));
+      } catch (_) {}
+      renderTicketStubs();
+      audioEngine.publishDebugState();
+      vibrate(16);
+      showToast('🗂️ 半券コレクションに保存しました！');
+    } else {
+      showToast('すでに半券コレクションに保存済みです ✨');
+    }
+  }
+
+  function renderTicketStubs() {
+    if (dom.stubCountBadge) {
+      dom.stubCountBadge.textContent = `${state.ticketStubs.length}枚`;
+    }
+    if (!dom.ticketStubsContainer) return;
+    if (!state.ticketStubs.length) {
+      dom.ticketStubsContainer.innerHTML = `
+        <div class="glass-card empty-tickets">
+          <p>まだ参戦記念の半券カードがありません。</p>
+          <p>「🖼️ 今のライブでPNG作成」またはセトリ終演時に自動で発行・保存できます！</p>
+        </div>
+      `;
+      return;
+    }
+    dom.ticketStubsContainer.innerHTML = state.ticketStubs.map((s) => {
+      const pal = VENUE_TICKET_PALETTES[s.venueKey] || VENUE_TICKET_PALETTES.tokyo_dome;
+      return `
+        <article class="stub-card" data-stub-id="${escapeHtml(s.id)}" style="background: linear-gradient(135deg, ${pal.bg1}, ${pal.bg2}); border-color: ${pal.accent1}66;">
+          <div class="stub-card-top">
+            <span class="stub-serial">${escapeHtml(s.serial)}</span>
+            <span class="stub-date">${escapeHtml(s.date)}</span>
+          </div>
+          <div class="stub-title">${escapeHtml(s.title)}</div>
+          <div class="stub-meta">${escapeHtml(s.venueName)} ・ ${escapeHtml(s.seatLabel)} ・ 全${s.tracks.length}曲</div>
+          <div class="stub-actions">
+            <button type="button" class="btn-primary-glow" data-stub-view="${escapeHtml(s.id)}">🖼️ 画像を見る</button>
+            <button type="button" class="btn-outline" data-stub-dl="${escapeHtml(s.id)}">⬇ PNG</button>
+            <button type="button" class="btn-outline" data-stub-replay="${escapeHtml(s.id)}">🏟️ 再演</button>
+            <button type="button" class="btn-ghost" data-stub-del="${escapeHtml(s.id)}">削除</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  function handleLiveFinale(title, tracks) {
+    if (!Array.isArray(tracks) || !tracks.length) return;
+    state.lastStagingEvent = 'finale';
+    state.stagingEventsCount += 1;
+    if (state.liveStagingEnabled) {
+      audioEngine.playOpeningSequenceSfx('roar');
+    }
+    if (state.isDocumentHidden) {
+      state.pendingFinaleOffer = { title, tracks: [...tracks] };
+      audioEngine.publishDebugState();
+      return;
+    }
+    const stub = buildTicketStubData(title, tracks, 'finale');
+    openTicketCardModal(stub, { isFinale: true });
+    showToast('🎉 全曲終演！参戦記念デジタルチケットを発行しました');
+  }
+
+  // -----------------------------
   // Tab Navigation
   // -----------------------------
   function switchTab(tabName) {
@@ -5023,6 +6716,179 @@
 
   dom.dspBypassToggleBtn.addEventListener('click', toggleDspBypass);
 
+  if (dom.bgSafeToggleBtn) {
+    dom.bgSafeToggleBtn.addEventListener('click', () => {
+      audioEngine.setBgSafeMode(!state.bgSafeMode);
+      vibrate(14);
+      showToast(
+        state.bgSafeMode
+          ? '🔋 画面オフ安定モード ON（直接再生・Web Audio無効）'
+          : '🎛️ 強化DSPモードに復帰しました（先読み＋無音維持ON）'
+      );
+    });
+  }
+
+  // LIVE Experience 3 Upgrades Bindings
+  if (dom.blackoutStartBtn) {
+    dom.blackoutStartBtn.addEventListener('click', startOpeningBlackoutLive);
+  }
+  if (dom.blackoutSkipBtn) {
+    dom.blackoutSkipBtn.addEventListener('click', () => {
+      if (dom.liveBlackoutOverlay && typeof dom.liveBlackoutOverlay._skipLaunch === 'function') {
+        dom.liveBlackoutOverlay._skipLaunch();
+      } else {
+        closeBlackoutOverlay();
+      }
+    });
+  }
+  if (dom.liveStagingToggleBtn) {
+    dom.liveStagingToggleBtn.addEventListener('click', toggleLiveStaging);
+  }
+  if (dom.bassHapticsToggleBtn) {
+    dom.bassHapticsToggleBtn.addEventListener('click', toggleBassHaptics);
+  }
+
+  if (dom.openDualPenlightBtn) {
+    dom.openDualPenlightBtn.addEventListener('click', openDualPenlight);
+  }
+  if (dom.dpCloseBtn) {
+    dom.dpCloseBtn.addEventListener('click', closeDualPenlight);
+  }
+  if (dom.dpHideHudBtn) {
+    dom.dpHideHudBtn.addEventListener('click', () => toggleDualHud(true));
+  }
+  if (dom.dpRestoreHudBtn) {
+    dom.dpRestoreHudBtn.addEventListener('click', () => toggleDualHud(false));
+  }
+  if (dom.dpPresetsRow) {
+    dom.dpPresetsRow.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dp-preset]');
+      if (!btn) return;
+      const p = DUAL_PENLIGHT_PRESETS[parseInt(btn.dataset.dpPreset, 10)];
+      if (!p) return;
+      setDualPenlightColors(p.left, p.right);
+      dualSticks.left.burst = 0.7;
+      dualSticks.right.burst = 0.7;
+      vibrate(14);
+      showToast(`🎇 ペンライト配色: ${p.label}`);
+    });
+  }
+  if (dom.dpLeftSwatches) {
+    dom.dpLeftSwatches.addEventListener('click', (e) => {
+      const sw = e.target.closest('[data-hex]');
+      if (!sw) return;
+      setDualPenlightColors(sw.dataset.hex, null);
+      dualSticks.left.burst = 0.65;
+      vibrate(10);
+    });
+  }
+  if (dom.dpRightSwatches) {
+    dom.dpRightSwatches.addEventListener('click', (e) => {
+      const sw = e.target.closest('[data-hex]');
+      if (!sw) return;
+      setDualPenlightColors(null, sw.dataset.hex);
+      dualSticks.right.burst = 0.65;
+      vibrate(10);
+    });
+  }
+  if (dom.dualLeftColorPicker) {
+    dom.dualLeftColorPicker.addEventListener('input', (e) => {
+      setDualPenlightColors(e.target.value, null);
+    });
+  }
+  if (dom.dualRightColorPicker) {
+    dom.dualRightColorPicker.addEventListener('input', (e) => {
+      setDualPenlightColors(null, e.target.value);
+    });
+  }
+  if (dom.dpPrevBtn) dom.dpPrevBtn.addEventListener('click', playPrevInQueue);
+  if (dom.dpNextBtn) dom.dpNextBtn.addEventListener('click', () => playNextInQueue({ auto: false }));
+  if (dom.dpPlayBtn) {
+    dom.dpPlayBtn.addEventListener('click', () => {
+      if (!state.currentTrack && state.liveQueue.length) {
+        playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+      } else {
+        audioEngine.togglePlay();
+      }
+    });
+  }
+  if (dom.dpCheerBtn) {
+    dom.dpCheerBtn.addEventListener('click', () => {
+      triggerStageSfx('cheer');
+      dualSticks.left.burst = 1.0;
+      dualSticks.right.burst = 1.0;
+    });
+  }
+  if (dom.dpVibeBtn) {
+    dom.dpVibeBtn.addEventListener('click', toggleBassHaptics);
+  }
+
+  const openCurrentTicketCard = () => {
+    const src = state.liveQueue.length ? state.liveQueue : state.tracks.slice(0, 20);
+    if (!src.length) {
+      showToast('先に曲またはセットリストを読み込んでください');
+      return;
+    }
+    const stub = buildTicketStubData(state.liveQueueTitle, src, 'manual');
+    openTicketCardModal(stub, { isFinale: false });
+  };
+  if (dom.openTicketCardBtn) dom.openTicketCardBtn.addEventListener('click', openCurrentTicketCard);
+  if (dom.mintTicketCardFromTabBtn) dom.mintTicketCardFromTabBtn.addEventListener('click', openCurrentTicketCard);
+  if (dom.closeTicketCardModalBtn) dom.closeTicketCardModalBtn.addEventListener('click', closeTicketCardModal);
+  if (dom.ticketModalBackdrop) dom.ticketModalBackdrop.addEventListener('click', closeTicketCardModal);
+  if (dom.downloadTicketPngBtn) dom.downloadTicketPngBtn.addEventListener('click', () => downloadActiveTicketPng());
+  if (dom.saveTicketStubBtn) dom.saveTicketStubBtn.addEventListener('click', () => saveTicketStubToCollection());
+
+  if (dom.ticketStubsContainer) {
+    dom.ticketStubsContainer.addEventListener('click', (e) => {
+      const viewBtn = e.target.closest('[data-stub-view]');
+      const dlBtn = e.target.closest('[data-stub-dl]');
+      const replayBtn = e.target.closest('[data-stub-replay]');
+      const delBtn = e.target.closest('[data-stub-del]');
+      if (viewBtn) {
+        const s = state.ticketStubs.find((x) => x.id === viewBtn.dataset.stubView);
+        if (s) openTicketCardModal(s, { isFinale: s.reason === 'finale' });
+        return;
+      }
+      if (dlBtn) {
+        const s = state.ticketStubs.find((x) => x.id === dlBtn.dataset.stubDl);
+        if (s) downloadActiveTicketPng(s, renderTicketCardPng(s));
+        return;
+      }
+      if (replayBtn) {
+        const s = state.ticketStubs.find((x) => x.id === replayBtn.dataset.stubReplay);
+        if (s && s.tracks.length) {
+          setVenueMode(s.venueKey || 'tokyo_dome', true);
+          setSeatPosition(s.seatKey || 'center', true);
+          state.liveQueue = [...s.tracks];
+          state.liveQueueTitle = s.title;
+          state.liveQueueIndex = 0;
+          renderLiveQueue();
+          switchTab('live');
+          playTrack(s.tracks[0], { fromQueue: true, autoAdvanceOnMissing: true });
+        }
+        return;
+      }
+      if (delBtn) {
+        state.ticketStubs = state.ticketStubs.filter((x) => x.id !== delBtn.dataset.stubDel);
+        try { localStorage.setItem(TICKET_STUBS_KEY, JSON.stringify(state.ticketStubs)); } catch (_) {}
+        renderTicketStubs();
+        audioEngine.publishDebugState();
+        showToast('半券を削除しました');
+      }
+    });
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.dualPenlightOpen) closeDualPenlight();
+      if (dom.ticketCardModal && !dom.ticketCardModal.classList.contains('hidden')) closeTicketCardModal();
+      if (state.blackoutActive && dom.liveBlackoutOverlay && typeof dom.liveBlackoutOverlay._skipLaunch === 'function') {
+        dom.liveBlackoutOverlay._skipLaunch();
+      }
+    }
+  });
+
   dom.seatPositionGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('.seat-btn');
     if (!btn) return;
@@ -5178,7 +7044,9 @@
   }
   syncAcousticControlUI();
   audioEngine.applyAcousticSettings();
+  initDualPenlightControls();
   loadTickets();
+  loadTicketStubs();
   ensureRenderLoop();
   loadUniverse('allstar');
 })();
