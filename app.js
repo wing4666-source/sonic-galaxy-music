@@ -1945,13 +1945,15 @@
 
       // Update live acoustic metrics UI readout
       if (dom.acousticMetricsReadout) {
-        if (p.bypass) {
-          dom.acousticMetricsReadout.textContent = '原音完全バイパス中（処理経路を直結でA/B比較）';
+        if (this.useFallback) {
+          dom.acousticMetricsReadout.textContent = '標準再生中（会場DSP・環境音は未適用）';
+        } else if (p.bypass) {
+          dom.acousticMetricsReadout.textContent = '原音バイパス中（会場処理・環境音なし）';
         } else {
           const dryPct = Math.round(p.dry * 100);
           const wetPct = Math.round(p.wet * 100);
           const rt = p.rt60Model;
-          dom.acousticMetricsReadout.textContent = `仮定距離 ${p.directDistM}m ・ 初反射 +${p.firstEarlyMs}ms ・ モデルRT60 ${rt.low}/${rt.mid}/${rt.high}s ・ Dry ${dryPct}%/Wet ${wetPct}%`;
+          dom.acousticMetricsReadout.textContent = `仮定距離 ${p.directDistM}m ・ 主要面反射 +${p.firstEarlyMs}ms ・ 合成IR減衰 ${rt.low}/${rt.mid}/${rt.high}s ・ Dryゲイン ${dryPct}%/Wetゲイン ${wetPct}%`;
         }
       }
 
@@ -2003,7 +2005,7 @@
       if (!this.dspReady || !this.ctx || !this.ambGain || !this.ambFilter1 || !this.ambFilter2) return;
       const t = this.ctx.currentTime;
       const preset = VENUES[state.venue] || VENUES.tokyo_dome;
-      const active = state.ambienceEnabled && !state.dspBypass && state.isPlaying;
+      const active = state.ambienceEnabled && !state.dspBypass && !this.useFallback && state.isPlaying;
 
       const ambProfiles = {
         dome: { bp: 520, q: 0.65, lp: 1500, gain: 0.068 },
@@ -2074,8 +2076,8 @@
     switchToFallback() {
       this.useFallback = true;
       state.audioFallbackMode = true;
-      this.updateDspBadge();
-      this.publishDebugState();
+      this.applyAcousticSettings();
+      syncAcousticControlUI();
       try { this.audio.pause(); } catch (_) {}
       if (this.currentUrl) {
         this.fallbackAudio.src = this.currentUrl;
@@ -2476,6 +2478,7 @@
     if (!track) return false;
     const { fromMedley = false, fromQueue = false, autoAdvanceOnMissing = false, skipAttempts = 0 } = options;
     const seq = ++state.playSeq;
+    audioEngine.pause();
     if (!fromMedley) {
       state.isMedleyPlaying = false;
     }
@@ -2518,19 +2521,19 @@
       const links = buildExternalLinks(track);
       if (autoAdvanceOnMissing) {
         if (fromMedley && state.isMedleyPlaying && skipAttempts < state.constellation.length) {
-          showToast(`⏭️ YT限定曲「${track.trackName}」をスキップして次へ`);
+          showToast(`⏭️ 試聴未対応の「${track.trackName}」をスキップして次へ`);
           advanceConstellationMedley(skipAttempts + 1);
           return false;
         }
         if (fromQueue && state.autoRelay && state.liveQueue.length > 1 && skipAttempts + 1 < state.liveQueue.length) {
-          showToast(`⏭️ YT限定曲「${track.trackName}」をスキップ（YT Musicで直接再生可）`);
+          showToast(`⏭️ 試聴未対応の「${track.trackName}」をスキップ（YT Musicで直接再生可）`);
           playNextInQueue({ auto: true, skipAttempts: skipAttempts + 1 });
           return false;
         }
       }
       showToast(
         links.isDirect
-          ? 'YouTube限定曲のためアプリ内試聴なし — 下の「YT Musicで直接再生」から1タップ再生できます'
+          ? 'アプリ内試聴を利用できません。「YT Musicで直接再生」から聴けます'
           : 'この曲はアプリ内試聴音源がありません（YT Music等の検索リンクをご利用ください）'
       );
       return false;
@@ -2634,7 +2637,7 @@
       dom.stageArt.src = t.artwork || 'favicon.svg';
       dom.stageTrackTitle.textContent = t.trackName;
       const ytHint = t.source === 'yt_favorites'
-        ? (t.itunesMatchState === 'none' ? ' ・ YT限定（直接再生）' : t.itunesMatchState === 'matching' ? ' ・ 試聴確認中' : '')
+        ? (t.itunesMatchState === 'none' ? ' ・ 試聴未対応（YT直接再生）' : t.itunesMatchState === 'matching' ? ' ・ 試聴確認中' : '')
         : '';
       dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year}年 ・ ${t.moodLabel}${ytHint}`;
       const links = buildExternalLinks(t);
@@ -2655,10 +2658,10 @@
       if (state.selectedTrack && state.selectedTrack.id === t.id) {
         dom.spotPlayBtn.textContent = state.isPlaying
           ? '⏸ 一時停止'
-          : (t.source === 'yt_favorites' && t.itunesMatchState === 'none' ? '🎵 YT限定曲' : '▶ 30秒試聴');
+          : (t.source === 'yt_favorites' && t.itunesMatchState === 'none' ? '🎵 試聴未対応' : '▶ 30秒試聴');
       } else {
         dom.spotPlayBtn.textContent = (state.selectedTrack && state.selectedTrack.source === 'yt_favorites' && state.selectedTrack.itunesMatchState === 'none')
-          ? '🎵 YT限定曲'
+          ? '🎵 試聴未対応'
           : '▶ 30秒試聴';
       }
     } else {
@@ -2673,6 +2676,7 @@
   // -----------------------------
   // Data Loading (Universes, Global Search, Artist Catalog)
   // -----------------------------
+  let galaxyRequestSeq = 0;
   function setLoader(visible, text = '銀河の星々を召喚中...') {
     dom.galaxyLoaderText.textContent = text;
     dom.galaxyLoader.classList.toggle('hidden', !visible);
@@ -2723,7 +2727,9 @@
   }
 
   async function loadUniverse(key) {
+    const requestSeq = ++galaxyRequestSeq;
     if (key === 'yt_favorites') {
+      setLoader(false);
       state.universeKey = key;
       state.expandCandidate = null;
       dom.artistExpandBanner.classList.add('hidden');
@@ -2764,6 +2770,7 @@
       const results = await Promise.allSettled(
         uni.queries.map((q) => fetchItunesSearch(q, uni.perQuery))
       );
+      if (requestSeq !== galaxyRequestSeq) return;
       const allRaw = [];
       for (const r of results) {
         if (r.status === 'fulfilled') allRaw.push(...r.value);
@@ -2774,15 +2781,16 @@
         queueTitle: `🌌 ${uni.label}`
       });
     } catch (_) {
-      showToast('曲の読み込みに失敗しました。もう一度お試しください');
+      if (requestSeq === galaxyRequestSeq) showToast('曲の読み込みに失敗しました。もう一度お試しください');
     } finally {
-      setLoader(false);
+      if (requestSeq === galaxyRequestSeq) setLoader(false);
     }
   }
 
   async function performGlobalSearch(query) {
     const q = query.trim();
     if (!q) return;
+    const requestSeq = ++galaxyRequestSeq;
 
     switchTab('galaxy');
     dom.universeChips.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
@@ -2790,6 +2798,7 @@
 
     try {
       const raw = await fetchItunesSearch(q, 80);
+      if (requestSeq !== galaxyRequestSeq) return;
       const tracks = deduplicateTracks(raw.map((r) => normalizeTrack(r)));
 
       if (!tracks.length) {
@@ -2825,19 +2834,21 @@
         queueTitle: `🔍 「${q}」ライブセトリ`
       });
     } catch (_) {
-      showToast('検索中に通信エラーが発生しました');
+      if (requestSeq === galaxyRequestSeq) showToast('検索中に通信エラーが発生しました');
     } finally {
-      setLoader(false);
+      if (requestSeq === galaxyRequestSeq) setLoader(false);
     }
   }
 
   async function expandArtistFullCatalog() {
     if (!state.expandCandidate) return;
+    const requestSeq = ++galaxyRequestSeq;
     const { artistId, artistName } = state.expandCandidate;
     setLoader(true, `${artistName} の全曲カタログを展開中...`);
     try {
       const lookupRaw = await fetchArtistCatalog(artistId, 180);
       const searchRaw = await fetchItunesSearch(artistName, 50);
+      if (requestSeq !== galaxyRequestSeq) return;
       const tracks = deduplicateTracks(
         [...searchRaw.filter((r) => r.artistId === artistId), ...lookupRaw].map((r) => normalizeTrack(r))
       ).slice(0, 140);
@@ -2849,9 +2860,9 @@
       });
       showToast(`★ ${artistName} の ${tracks.length}曲 を星図に展開しました！`);
     } catch (_) {
-      showToast('全曲カタログの取得に失敗しました');
+      if (requestSeq === galaxyRequestSeq) showToast('全曲カタログの取得に失敗しました');
     } finally {
-      setLoader(false);
+      if (requestSeq === galaxyRequestSeq) setLoader(false);
     }
   }
 
@@ -2880,7 +2891,7 @@
 
     const isThisPlaying = state.currentTrack && state.currentTrack.id === track.id && state.isPlaying;
     const isYtOnly = track.source === 'yt_favorites' && track.itunesMatchState === 'none';
-    dom.spotPlayBtn.textContent = isThisPlaying ? '⏸ 一時停止' : (isYtOnly ? '🎵 YT限定曲' : '▶ 30秒試聴');
+    dom.spotPlayBtn.textContent = isThisPlaying ? '⏸ 一時停止' : (isYtOnly ? '🎵 試聴未対応' : '▶ 30秒試聴');
 
     const links = buildExternalLinks(track);
     dom.spotYtMusicLink.href = links.ytMusic;
@@ -2917,7 +2928,7 @@
         ? (t.itunesMatchState === 'matched'
           ? '<span class="badge-yt-matched">試聴OK</span>'
           : t.itunesMatchState === 'none'
-            ? '<span class="badge-yt-direct">YT限定</span>'
+            ? '<span class="badge-yt-direct">試聴未対応</span>'
             : '<span class="badge-yt-direct">YT直接</span>')
         : '';
       return `
@@ -3275,18 +3286,24 @@
     dom.dspBypassToggleBtn.classList.toggle('active', dspOn);
     dom.dspBypassToggleBtn.setAttribute('aria-pressed', String(dspOn));
     dom.dspBypassToggleLabel.textContent = dspOn ? '音響 ON' : '原音 OFF';
-    dom.dspMasterSub.textContent = dspOn
-      ? `現在: ${v.name}（${seat.label}）音響適用中`
-      : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
+    dom.dspMasterSub.textContent = audioEngine.useFallback
+      ? '標準再生中：会場DSPは適用されません'
+      : dspOn
+        ? `現在: ${v.name}（${seat.label}）音響設定中`
+        : `現在: 原音フラット再生中（ワンタップで ${v.shortName} に復帰）`;
 
-    dom.stageVenueBadge.textContent = dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
+    dom.stageVenueBadge.textContent = audioEngine.useFallback
+      ? '🎵 標準再生（会場DSP未適用）'
+      : dspOn ? `${v.name} ・ ${seat.label}` : '🎧 原音フラット（比較中）';
     dom.venueAcousticDesc.textContent = dspOn
       ? v.desc
       : '原音フラットバイパス中 — 右の「原音 OFF」をタップで即座に会場音響とA/B比較できます';
 
     dom.ambienceToggleBtn.classList.toggle('active', state.ambienceEnabled);
     dom.ambienceToggleBtn.setAttribute('aria-pressed', String(state.ambienceEnabled));
-    dom.ambienceToggleLabel.textContent = state.ambienceEnabled ? 'ON' : 'OFF';
+    dom.ambienceToggleLabel.textContent = state.ambienceEnabled
+      ? (state.dspBypass || audioEngine.useFallback ? 'ON（音響復帰時）' : 'ON')
+      : 'OFF';
 
     if (dom.venueAcousticSpecBox) {
       const rt = v.rt60Model || { low: 0, mid: 0, high: 0 };
@@ -3647,7 +3664,7 @@
     state.liveQueueIndex = 0;
     renderLiveQueue();
 
-    dom.importStatusText.textContent = `💖 「お気に入り」全${allFavs.length}曲から20曲（本編17曲＋ENCORE 3曲）を${shuffle ? 'シャッフル' : ''}編成！再生時に試聴音源を遅延マッチします（YT限定曲は1タップ直接再生＆自動スキップ対応）`;
+    dom.importStatusText.textContent = `💖 「お気に入り」全${allFavs.length}曲から20曲（本編17曲＋ENCORE 3曲）を${shuffle ? 'シャッフル' : ''}編成！再生時に試聴音源を遅延マッチします（試聴未対応曲はYT直接再生＆自動スキップ対応）`;
     dom.importStatusText.classList.remove('hidden');
 
     triggerStageSfx('cheer');
@@ -3788,7 +3805,7 @@
       let ytOnlyTag = '';
       if (t.source === 'yt_favorites') {
         if (t.previewUrl) ytOnlyTag = '<span class="badge-yt-matched">試聴OK</span>';
-        else if (t.itunesMatchState === 'none') ytOnlyTag = '<span class="badge-yt-direct">YT限定・直接再生</span>';
+        else if (t.itunesMatchState === 'none') ytOnlyTag = '<span class="badge-yt-direct">試聴未対応・YT直接</span>';
         else ytOnlyTag = '<span class="badge-yt-direct">YT直接</span>';
       } else if (!t.previewUrl) {
         ytOnlyTag = '<span class="badge-yt-only">YTフル再生</span>';
@@ -4239,12 +4256,15 @@
       dom.galaxyHud.textContent = `${hit.moodLabel} | ${hit.trackName} — ${hit.artistName} (${hit.year})`;
 
       if (isDown) {
+        clearTimeout(state.auditionTimer);
+        state.auditionTimer = null;
         vibrate(8);
         playTrack(hit);
       } else if (state.autoAudition && changed && state.lastAuditionId !== hit.id) {
         state.lastAuditionId = hit.id;
         clearTimeout(state.auditionTimer);
         state.auditionTimer = setTimeout(() => {
+          state.auditionTimer = null;
           playTrack(hit);
         }, 220);
       }
