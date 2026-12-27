@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227j" />
+  <link rel="stylesheet" href="styles.css?v=20261227k" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -295,7 +295,7 @@
           <canvas id="stageCanvas" aria-label="インタラクティブ・ライブステージ"></canvas>
 
           <div class="stage-overlay-top">
-            <span id="stageVenueBadge" class="venue-live-badge">🎻 サントリーホール 大ホール</span>
+            <span id="stageVenueBadge" class="venue-live-badge">🏟️ Kアリーナ横浜</span>
             <span id="dspStatusBadge" class="dsp-badge">DSP 待機中</span>
           </div>
 
@@ -362,8 +362,8 @@
         <div class="glass-card venue-presets-card">
           <div class="card-head-row">
             <div>
-              <h2 class="card-title">🎼 音楽専用8会場アコースティック ＆ 最高音質エンジン</h2>
-              <p id="venueAcousticDesc" class="card-desc">コンサートホール6・ジャズクラブ1・ライブ専用劇場1。公開一次資料のRT60・容積・形状に基づく3帯域RT60＋鏡像反射モデル（未公表部分は仮定値）で音楽専用会場の響きを再現</p>
+              <h2 class="card-title">🎼 音質×LIVE感 世界最高峰の10会場 ＆ 迫力サウンドエンジン</h2>
+              <p id="venueAcousticDesc" class="card-desc">日本4（Kアリーナ横浜・日本武道館・Zepp Haneda・Blue Note Tokyo）＋世界6（エルプフィルハーモニー、Sphere ラスベガス、ムジークフェライン黄金のホール、レッドロックス、ハリウッド・ボウル、ロイヤル・アルバート・ホール）。公開一次資料のRT60・容積・形状・PAに基づく3帯域RT60＋鏡像反射モデル（未公表部分は仮定値）と、低域の量感と締まりを両立する迫力チューニングで再現</p>
             </div>
             <span id="bgReadyBadge" class="bg-ready-pill" title="通知バー・ロック画面操作＆画面オフ連続再生強化対応">📱 BG再生強化済</span>
           </div>
@@ -372,7 +372,7 @@
           <div class="dsp-master-bar">
             <div class="dsp-master-info">
               <span class="dsp-master-title">🎧 音響エンジン（原音A/B比較）</span>
-              <span id="dspMasterSub" class="dsp-master-sub">現在: 🎻 サントリーホール 大ホール 音響適用中</span>
+              <span id="dspMasterSub" class="dsp-master-sub">現在: 🏟️ Kアリーナ横浜 音響適用中</span>
             </div>
             <button type="button" id="dspBypassToggleBtn" class="dsp-master-btn active" aria-pressed="true">
               <span class="dsp-led"></span>
@@ -392,45 +392,55 @@
           </div>
 
           <div class="venue-grid" id="venuePresetGrid">
-            <button type="button" class="venue-btn active" data-venue="suntory_hall">
+            <button type="button" class="venue-btn active" data-venue="k_arena_yokohama">
+              <span class="v-icon">🏟️</span>
+              <span class="v-name">Kアリーナ横浜</span>
+              <span class="v-sub">20,033席・L-Acoustics・音楽特化</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="elbphilharmonie">
+              <span class="v-icon">🌊</span>
+              <span class="v-name">エルプフィルハーモニー</span>
+              <span class="v-sub">2,100席・RT 2.3s・23,000m³</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="sphere_vegas">
+              <span class="v-icon">🔮</span>
+              <span class="v-name">Sphere ラスベガス</span>
+              <span class="v-sub">17,600席・16.7万ドライバー</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="budokan">
+              <span class="v-icon">🥋</span>
+              <span class="v-name">日本武道館</span>
+              <span class="v-sub">14,501人・八角形・音楽の聖地</span>
+            </button>
+            <button type="button" class="venue-btn" data-venue="musikverein">
               <span class="v-icon">🎻</span>
-              <span class="v-name">サントリーホール</span>
-              <span class="v-sub">2,006席・RT 2.1s・21,000m³</span>
+              <span class="v-name">ムジークフェライン</span>
+              <span class="v-sub">黄金のホール・1,744席・RT 2.0s</span>
             </button>
-            <button type="button" class="venue-btn" data-venue="opera_city">
-              <span class="v-icon">🏛️</span>
-              <span class="v-name">東京オペラシティ</span>
-              <span class="v-sub">1,632席・RT 1.96s・天井27.6m</span>
+            <button type="button" class="venue-btn" data-venue="red_rocks">
+              <span class="v-icon">🏜️</span>
+              <span class="v-name">Red Rocks</span>
+              <span class="v-sub">9,525席・天然岩壁の野外</span>
             </button>
-            <button type="button" class="venue-btn" data-venue="muza_kawasaki">
-              <span class="v-icon">🎼</span>
-              <span class="v-name">ミューザ川崎</span>
-              <span class="v-sub">1,997席・RT 2.0s・27,300m³</span>
+            <button type="button" class="venue-btn" data-venue="hollywood_bowl">
+              <span class="v-icon">🌴</span>
+              <span class="v-name">ハリウッド・ボウル</span>
+              <span class="v-sub">17,500席・野外シェル</span>
             </button>
-            <button type="button" class="venue-btn" data-venue="geigeki_hall">
-              <span class="v-icon">🎭</span>
-              <span class="v-name">東京芸術劇場</span>
-              <span class="v-sub">1,999席・RT 2.2s・25,300m³</span>
+            <button type="button" class="venue-btn" data-venue="royal_albert_hall">
+              <span class="v-icon">👑</span>
+              <span class="v-name">ロイヤル・アルバート・ホール</span>
+              <span class="v-sub">5,272席・ドーム・BBC Proms</span>
             </button>
-            <button type="button" class="venue-btn" data-venue="festival_hall">
-              <span class="v-icon">🌆</span>
-              <span class="v-name">大阪フェスティバル</span>
-              <span class="v-sub">2,700席・RT 1.8s・可変音響</span>
-            </button>
-            <button type="button" class="venue-btn" data-venue="kitara">
-              <span class="v-icon">❄️</span>
-              <span class="v-name">Kitara (札幌)</span>
-              <span class="v-sub">2,008席・RT 2.0s・28,800m³</span>
+            <button type="button" class="venue-btn" data-venue="zepp_haneda">
+              <span class="v-icon">✈️</span>
+              <span class="v-name">Zepp Haneda</span>
+              <span class="v-sub">2,925人・ライブ専用ホール</span>
             </button>
             <button type="button" class="venue-btn" data-venue="blue_note_tokyo">
               <span class="v-icon">🎷</span>
               <span class="v-name">Blue Note Tokyo</span>
               <span class="v-sub">ジャズクラブ・約280席</span>
-            </button>
-            <button type="button" class="venue-btn" data-venue="garden_theater">
-              <span class="v-icon">🌃</span>
-              <span class="v-name">東京ガーデンシアター</span>
-              <span class="v-sub">ライブ専用劇場・約8,000人</span>
             </button>
           </div>
 
@@ -566,7 +576,7 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">📂 ローカル音源ライブラリ（フル尺再生）</h2>
-              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、8会場の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。インポート時にファイル本体を<strong>アプリ内へ独立コピー</strong>して IndexedDB に保存するので、<strong>端末の元ファイルを削除しても曲は消えず、そのまま再生できます</strong>。</p>
+              <p class="card-desc">端末に保存した音源（mp3 / m4a / opus / webm / flac 等）を読み込み、10会場（日本4・世界6）の音響DSP・LIVE演出・画面オフ再生をそのまま適用します。インポート時にファイル本体を<strong>アプリ内へ独立コピー</strong>して IndexedDB に保存するので、<strong>端末の元ファイルを削除しても曲は消えず、そのまま再生できます</strong>。</p>
             </div>
             <span id="localLibraryCount" class="muted-count">0曲</span>
           </div>
@@ -699,7 +709,7 @@
     </div>
     <div class="blackout-flash" aria-hidden="true"></div>
     <div class="blackout-center">
-      <span id="blackoutVenueLabel" class="blackout-venue-pill">🎻 サントリーホール 大ホール</span>
+      <span id="blackoutVenueLabel" class="blackout-venue-pill">🏟️ Kアリーナ横浜</span>
       <div id="blackoutPhaseTitle" class="blackout-phase-title">間もなく開演いたします</div>
       <p id="blackoutPhaseSub" class="blackout-phase-sub">場内のざわめきが高まっています…</p>
       <div id="blackoutTrackPreview" class="blackout-track-preview hidden">
@@ -717,7 +727,7 @@
 
     <div id="dualPenlightTopHud" class="dp-top-hud">
       <div class="dp-now-info">
-        <span id="dpVenueBadge" class="dp-venue-badge">🎻 サントリーホール 大ホール</span>
+        <span id="dpVenueBadge" class="dp-venue-badge">🏟️ Kアリーナ横浜</span>
         <div id="dpTrackTitle" class="dp-track-title">ライブ待機中</div>
         <div id="dpTrackArtist" class="dp-track-artist">左右スワイプで2本持ちペンライトを振ろう</div>
       </div>
@@ -812,7 +822,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227j"></script>
-  <script src="app.js?v=20261227j"></script>
+  <script src="favorites-data.js?v=20261227k"></script>
+  <script src="app.js?v=20261227k"></script>
 </body>
 </html>
