@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227m" />
+  <link rel="stylesheet" href="styles.css?v=20261227n" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -372,8 +372,10 @@
             <button type="button" id="lmSubHarmBtn" class="toggle-pill active" aria-pressed="true" title="20〜40Hz帯の倍音を生成して小型イヤホンでも重低音のドンを体感">🔊 超低域 倍音サブ ON</button>
             <button type="button" id="lmEarlyRefBtn" class="toggle-pill active" aria-pressed="true" title="最前列は直接音、後方席は壁・天井の初期反射が増える">🪞 座席別 初期反射 ON</button>
             <button type="button" id="lmBassMonoBtn" class="toggle-pill active" aria-pressed="true" title="低域をセンターに集めるM/S処理。低音がタイトで濁りにくい">🧲 低域モノラルM/S ON</button>
-            <button type="button" id="lmAutoLevelBtn" class="toggle-pill active" aria-pressed="true" title="曲ごとの音量差をゆるやかに最適化（最大±1.3dB）">📈 自動音量最適化 ON</button>
+            <button type="button" id="lmAutoLevelBtn" class="toggle-pill active" aria-pressed="true" title="小さい曲を中心に音量をそろえます（大きい曲は下げません・最大+1.4dB）">📈 自動音量最適化 ON</button>
+            <button type="button" id="lmSongAutoBtn" class="toggle-pill active" aria-pressed="true" title="曲ごとに音を解析してEQ・低域・空気感・残響・リミッターを自動調整">🎼 曲別オートチューン ON</button>
           </div>
+          <div id="lmSongProfile" class="lm-song-profile">🎼 曲を再生すると、その曲に合わせて音質を自動で調整します</div>
           <div class="lm-section-label">🔥 LIVE演出・体験</div>
           <div class="live-max-toggles">
             <button type="button" id="lmChorusBtn" class="toggle-pill active" aria-pressed="true" title="音量と低音エネルギーからサビ入りを検知して歓声・ペンライト爆発・客席熱上昇">🔥 サビ検知オート演出 ON</button>
@@ -874,7 +876,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227m"></script>
-  <script src="app.js?v=20261227m"></script>
+  <script src="favorites-data.js?v=20261227n"></script>
+  <script src="app.js?v=20261227n"></script>
 </body>
 </html>

@@ -910,7 +910,14 @@
     subHarmEnabled: true,        // A2 sub-harmonic bass enhancer (audible harmonics of 20-40Hz)
     earlyRefEnabled: true,       // A3 seat-dependent early reflections
     bassMonoEnabled: true,       // sound quality: bass-mono M/S coherence
-    autoLevelEnabled: true,      // sound quality: slow auto level optimisation
+    autoLevelEnabled: true,      // sound quality: slow auto level optimisation (boost-only, never turns music down)
+    songAutoTuneEnabled: true,   // C: per-song automatic tonal matching (EQ / low-end / air / reverb / limiter)
+    songProfile: null,
+    songProfileState: 'idle',
+    songAnalysisTrackId: null,
+    songAnalysisToken: 0,
+    songProfileCache: new Map(),
+    realtimeSongTune: null,
     chorusDetectEnabled: true,   // B5 chorus / peak detection auto staging
     chorusState: { count: 0, lastAt: 0, energyEma: 0, hot: 0, lastDropAt: 0 },
     motionPenlightEnabled: false, // B4 accelerometer penlight
@@ -1097,6 +1104,8 @@
     lmEarlyRefBtn: $('lmEarlyRefBtn'),
     lmBassMonoBtn: $('lmBassMonoBtn'),
     lmAutoLevelBtn: $('lmAutoLevelBtn'),
+    lmSongAutoBtn: $('lmSongAutoBtn'),
+    lmSongProfile: $('lmSongProfile'),
     lmChorusBtn: $('lmChorusBtn'),
     lmMotionBtn: $('lmMotionBtn'),
     lmMicBtn: $('lmMicBtn'),
@@ -2361,7 +2370,37 @@
         this.autoLevelGain.gain.value = 1.0;
         this.compressor.connect(this.makeupGain);
         this.makeupGain.connect(this.autoLevelGain);
-        this.autoLevelGain.connect(this.processedOutputGain);
+        // 2026-12 loudness fix: post-compressor loudness trim + transparent safety output limiter.
+        // LIVE MAX engines (crossfeed / early reflections / sub-harm) add energy before the mastering
+        // compressor, which pushed peaks past 0 dBFS and let the OS/output stage clip and pull level.
+        this.loudnessTrim = this.ctx.createGain();
+        this.loudnessTrim.gain.value = 1.0;
+        this.outputLimiter = this.ctx.createDynamicsCompressor();
+        this.outputLimiter.threshold.value = -1.5;
+        this.outputLimiter.knee.value = 2;
+        this.outputLimiter.ratio.value = 20;
+        this.outputLimiter.attack.value = 0.001;
+        this.outputLimiter.release.value = 0.06;
+        // Transparent soft-knee safety clipper (only touches residual peaks above ~0.72 FS, asymptote 0.985 FS)
+        this.outputSafetyIn = this.ctx.createGain();
+        this.outputSafetyIn.gain.value = 0.5; // maps ±2.0 FS into the waveshaper's ±1 domain
+        this.outputSafety = this.ctx.createWaveShaper();
+        {
+          const N = 4097, curve = new Float32Array(N), T0 = 0.72, L = 0.985;
+          for (let i = 0; i < N; i++) {
+            const x = ((i / (N - 1)) * 2 - 1) * 2; // actual sample value in [-2, 2]
+            const a = Math.abs(x), sgn = x < 0 ? -1 : 1;
+            const y = a <= T0 ? a : T0 + (L - T0) * Math.tanh((a - T0) / (L - T0));
+            curve[i] = sgn * y;
+          }
+          this.outputSafety.curve = curve;
+          this.outputSafety.oversample = '4x';
+        }
+        this.autoLevelGain.connect(this.loudnessTrim);
+        this.loudnessTrim.connect(this.outputLimiter);
+        this.outputLimiter.connect(this.outputSafetyIn);
+        this.outputSafetyIn.connect(this.outputSafety);
+        this.outputSafety.connect(this.processedOutputGain);
         this.processedOutputGain.connect(this.analyser);
         this.processedOutputGain.connect(this.masterAnalyser);
         this.sourceNode.connect(this.directOutputGain);
@@ -2676,22 +2715,25 @@
           early: { d1: 0.01, g1: 0, d2: 0.02, g2: 0 },
           bassMono: false,
           sideWidth: 1.0,
+          loudnessTrim: 1.0,
+          outLimiterThreshold: -1.5,
+          songTune: null,
           limiter: { threshold: -3.5, knee: 6, ratio: 4.0, attack: 0.004, release: 0.18 }
         };
       }
 
       const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
       const dry = clamp(preset.dry * seat.dryMult, 0.55, 1.08);
-      const wet = clamp(preset.wet * seat.wetMult, 0.04, 0.82);
+      let wet = clamp(preset.wet * seat.wetMult, 0.04, 0.82);
       // Early-reflection relative delays live inside the image-source IR; keep preDelay node at 0 to avoid double-counting.
       const preDelaySec = 0.0;
-      const airFreq = clamp(preset.airFreq * seat.airMult, 7200, 20000);
-      const subGain = clamp(preset.subGain + seat.subAdd, -3, 8.5);
+      let airFreq = clamp(preset.airFreq * seat.airMult, 7200, 20000);
+      let subGain = clamp(preset.subGain + seat.subAdd, -3, 8.5);
       // 迫力: 64Hzキック/サブパンチ帯は最前列でさらに押し出す
-      const punchGain = clamp((preset.punchGain || 0) + (state.seatPosition === 'front' ? 0.5 : 0), 0, 8.0);
-      const vocalGain = clamp(preset.vocalGain + seat.vocalAdd, -4, 5.5);
-      const limThresh = preset.limiterThresh != null ? preset.limiterThresh : (preset.warmMix > 0.01 ? -4.0 : -3.5);
-      const limRatio = preset.limiterRatio != null ? preset.limiterRatio : 4.0;
+      let punchGain = clamp((preset.punchGain || 0) + (state.seatPosition === 'front' ? 0.5 : 0), 0, 8.0);
+      let vocalGain = clamp(preset.vocalGain + seat.vocalAdd, -4, 5.5);
+      let limThresh = preset.limiterThresh != null ? preset.limiterThresh : (preset.warmMix > 0.01 ? -4.0 : -3.5);
+      let limRatio = preset.limiterRatio != null ? preset.limiterRatio : 4.0;
       // LIVE MAX: seat-dependent spatial & early-reflection model.
       // front  = close to the PA stacks: strong direct sound, minimal crossfeed (pinpoint, in-your-face).
       // center = reference seat: moderate crossfeed + ITD, balanced early energy.
@@ -2707,13 +2749,40 @@
       const earlyD2 = clamp(earlyD1 * 1.72, 0.007, 0.14);
       const erMaster = preset.earlyRefGain != null ? preset.earlyRefGain : 1.0;
       const spatial = state.spatialAudioEnabled ? { cf: sp.cf, itd: sp.itd, tone: sp.tone } : null;
-      const subHarmGain = state.subHarmEnabled
+      let subHarmGain = state.subHarmEnabled
         ? clamp(0.055 + Math.max(0, preset.subGain) * 0.027 + Math.max(0, preset.punchGain || 0) * 0.012, 0.06, 0.22)
         : 0;
       const early = state.earlyRefEnabled
         ? { d1: earlyD1, g1: 0.075 * sp.erG * erMaster, d2: earlyD2, g2: 0.046 * sp.erG * erMaster }
         : { d1: earlyD1, g1: 0, d2: earlyD2, g2: 0 };
-      const sideWidth = preset.sideWidth != null ? clamp(preset.sideWidth, 0.9, 1.18) : 1.0;
+      let sideWidth = preset.sideWidth != null ? clamp(preset.sideWidth, 0.9, 1.18) : 1.0;
+      let bodyGain = preset.bodyGain;
+      let highGain = preset.highGain;
+      let makeup = clamp(preset.makeup || 1.0, 0.9, 1.22);
+
+      // 🎼 SONG MATCH: per-song automatic tuning offsets (additive on top of venue + seat + LIVE MAX, never in A/B bypass)
+      const songOff = getActiveSongOffsets();
+      if (songOff) {
+        subGain = clamp(subGain + (songOff.sub || 0), -4, 10);
+        punchGain = clamp(punchGain + (songOff.punch || 0), 0, 10);
+        bodyGain = clamp(bodyGain + (songOff.body || 0), -5.5, 4);
+        vocalGain = clamp(vocalGain + (songOff.vocal || 0), -5, 6.5);
+        highGain = clamp(highGain + (songOff.high || 0), -5, 5);
+        airFreq = clamp(airFreq * (songOff.airMul || 1), 7200, 20000);
+        wet = clamp(wet * (songOff.wetMul || 1), 0.04, 0.82);
+        makeup = clamp(makeup * (songOff.makeupMul || 1), 0.88, 1.32);
+        sideWidth = clamp(sideWidth * (songOff.sideWidthMul || 1), 0.86, 1.22);
+        subHarmGain = clamp(subHarmGain * (songOff.subHarmMul || 1), 0, 0.28);
+        limThresh = clamp(limThresh + (songOff.limiterThresh || 0), -6.5, -1.5);
+        limRatio = clamp(limRatio * (songOff.limiterRatioMul || 1), 2.2, 9);
+      }
+
+      // 2026-12 loudness fix: a small loudness trim on the processed path restores the perceived level that
+      // clipping / OS output limiting used to take away. A transparent safety limiter follows it so the
+      // processed output never exceeds ~-1 dBFS (no clipping, no distortion, no system volume pull-down).
+      const loudnessTrim = clamp(1.30, 1.0, 1.32);
+      const outLimiterThreshold = -2.0;
+
       return {
         bypass: false,
         dry,
@@ -2724,22 +2793,32 @@
         rt60Model: rt,
         subGain,
         punchGain,
-        bodyGain: preset.bodyGain,
+        bodyGain,
         vocalGain,
-        highGain: preset.highGain,
+        highGain,
         airFreq,
         wetLpFreq: preset.wetLpFreq,
         slapSec: preset.slapSec,
         slapGain: preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0),
         warmDrive: preset.warmDrive,
         warmMix: preset.warmMix,
-        makeup: clamp(preset.makeup || 1.0, 0.9, 1.22),
+        makeup,
         hapticBoost: clamp(preset.hapticBoost || 1.0, 0.8, 1.6),
         spatial,
         subHarmGain,
         early,
         bassMono: state.bassMonoEnabled,
         sideWidth,
+        loudnessTrim,
+        outLimiterThreshold,
+        songTune: songOff && state.songProfile ? {
+          trackId: state.songProfile.trackId,
+          source: state.songProfile.source,
+          tags: state.songProfile.tags,
+          changes: state.songProfile.changes,
+          offsets: songOff,
+          summary: state.songProfile.summary
+        } : null,
         limiter: {
           threshold: limThresh,
           knee: 5,
@@ -2817,6 +2896,16 @@
 
           this.makeupGain.gain.setTargetAtTime(p.makeup, t, tau);
 
+          // 2026-12 loudness fix: loudness trim (restores perceived level) + safety output limiter (no >0dBFS clipping)
+          if (this.loudnessTrim) this.loudnessTrim.gain.setTargetAtTime(p.loudnessTrim || 1.0, t, tau);
+          if (this.outputLimiter) {
+            this.outputLimiter.threshold.setTargetAtTime(p.outLimiterThreshold != null ? p.outLimiterThreshold : -2.0, t, tau);
+            this.outputLimiter.knee.setTargetAtTime(1, t, tau);
+            this.outputLimiter.ratio.setTargetAtTime(20, t, tau);
+            this.outputLimiter.attack.setTargetAtTime(0.0004, t, tau);
+            this.outputLimiter.release.setTargetAtTime(0.08, t, tau);
+          }
+
           // ---- LIVE MAX: binaural seat localisation ----
           if (p.spatial && this.spatialSplit) {
             this.spatialBypass.gain.setTargetAtTime(0, t, tau);
@@ -2879,7 +2968,8 @@
             p.subHarmGain > 0 ? '倍音サブ' : '倍音サブ OFF',
             p.early.g1 > 0 ? '座席別初期反射' : '初期反射 OFF'
           ].join(' ・ ');
-          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}`;
+          const songTxt = p.songTune && p.songTune.changes && p.songTune.changes.length ? ` ・ 🎼 曲別: ${p.songTune.changes.slice(0, 3).join(' / ')}` : '';
+          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}`;
         }
       }
 
@@ -2984,7 +3074,10 @@
           vocalGain: eff.vocalGain,
           highGain: eff.highGain,
           makeup: eff.makeup,
-          hapticBoost: eff.hapticBoost
+          hapticBoost: eff.hapticBoost,
+          loudnessTrim: eff.loudnessTrim || 1.0,
+          outLimiterThreshold: eff.outLimiterThreshold,
+          songTune: eff.songTune || null
         } : null,
         dspBypass: state.dspBypass,
         ambienceEnabled: state.ambienceEnabled,
@@ -3022,6 +3115,22 @@
           earlyRefEnabled: state.earlyRefEnabled,
           bassMonoEnabled: state.bassMonoEnabled,
           autoLevelEnabled: state.autoLevelEnabled,
+          songAutoTuneEnabled: state.songAutoTuneEnabled,
+          songProfileState: state.songProfileState,
+          songProfileCacheSize: state.songProfileCache.size,
+          songProfile: state.songProfile ? {
+            trackId: state.songProfile.trackId,
+            source: state.songProfile.source,
+            tags: state.songProfile.tags,
+            changes: state.songProfile.changes,
+            offsets: state.songProfile.offsets,
+            metrics: state.songProfile.metrics,
+            summary: state.songProfile.summary
+          } : null,
+          outRmsDb: this.lastOutRms != null ? Number((20 * Math.log10(Math.max(1e-6, this.lastOutRms))).toFixed(2)) : null,
+          outPeakDb: this.lastOutPeak != null ? Number((20 * Math.log10(Math.max(1e-6, this.lastOutPeak))).toFixed(2)) : null,
+          outClipSamples: this.lastOutClipSamples || 0,
+          loudnessTrim: this.loudnessTrim ? Number(this.loudnessTrim.gain.value.toFixed(3)) : null,
           chorusDetectEnabled: state.chorusDetectEnabled,
           motionPenlightEnabled: state.motionPenlightEnabled,
           motionActive: state.motionState.active,
@@ -3370,13 +3479,32 @@
           };
         } catch (_) {}
       }
-      // ---- Slow auto-level: gently lifts quiet masters and tames hot ones (max about ±1.3 dB) ----
+      // ---- Output level / clipping telemetry (post safety limiter, measured on the processed master tap) ----
+      if (this.masterAnalyser) {
+        try {
+          if (!this._outTdBuf) this._outTdBuf = new Float32Array(this.masterAnalyser.fftSize);
+          this.masterAnalyser.getFloatTimeDomainData(this._outTdBuf);
+          const td = this._outTdBuf;
+          let ss = 0, pk = 0, cl = 0;
+          for (let i = 0; i < td.length; i++) {
+            const v = td[i]; ss += v * v;
+            const a = Math.abs(v);
+            if (a > pk) pk = a;
+            if (a >= 0.999) cl++;
+          }
+          this.lastOutRms = Math.sqrt(ss / td.length);
+          this.lastOutPeak = pk;
+          this.lastOutClipSamples = (this.lastOutClipSamples || 0) + cl;
+        } catch (_) {}
+      }
+      // ---- Slow auto-level (2026-12 loudness fix): boost-only. Quiet masters are lifted up to +1.4 dB,
+      //      but the music is NEVER turned down (the old version could pull hot tracks down to -0.7 dB). ----
       if (state.autoLevelEnabled && this.autoLevelGain && this.ctx && !state.dspBypass && this.dspReady) {
         const norm = clamp(total / (48 * 150), 0, 1.5);
         st.levelEma = st.levelEma ? st.levelEma * 0.988 + norm * 0.012 : norm;
         let target = 1.0;
-        if (st.levelEma > 0.03 && st.levelEma < 0.72) {
-          target = clamp(Math.pow(0.60 / st.levelEma, 0.32), 0.92, 1.13);
+        if (st.levelEma > 0.03 && st.levelEma < 0.62) {
+          target = clamp(Math.pow(0.62 / st.levelEma, 0.36), 1.0, 1.18);
         }
         st.autoTarget = st.autoTarget ? st.autoTarget * 0.96 + target * 0.04 : target;
         try { this.autoLevelGain.gain.setTargetAtTime(st.autoTarget, this.ctx.currentTime, 0.7); } catch (_) {}
@@ -3412,6 +3540,31 @@
             if (typeof triggerChorusBurst === 'function') triggerChorusBurst(st.hot, bassShare);
           }
           st.quietSince = 0;
+        }
+      }
+      // 🎼 SONG MATCH realtime fallback: if the track could not be decoded offline (CORS etc.), learn its
+      // balance from ~6 s of the live post-DSP spectrum and then apply the same automatic offsets.
+      if (state.songAutoTuneEnabled && state.songProfileState === 'realtime' && state.realtimeSongTune && state.realtimeSongTune.trackId === curId) {
+        const acc = state.realtimeSongTune;
+        let lw = 0, md = 0, hi = 0, ar = 0;
+        for (let i = 0; i <= 2; i++) lw += bins[i];
+        for (let i = 3; i <= 9; i++) md += bins[i];
+        for (let i = 10; i <= 23; i++) hi += bins[i];
+        for (let i = 24; i <= 47; i++) ar += bins[i];
+        acc.low += lw / 3; acc.mid += md / 7; acc.high += hi / 14; acc.air += ar / 24;
+        acc.n += 1;
+        acc.peak = Math.max(acc.peak || 0, peak || 0);
+        if (acc.n >= 40 && now - acc.startAt > 6000) {
+          const prof = SONG_TUNE.buildRealtimeProfile(acc, state.currentTrack);
+          state.realtimeSongTune = null;
+          if (state.currentTrack && state.currentTrack.id === curId) {
+            state.songProfileCache.set(curId, prof);
+            state.songProfile = prof;
+            state.songProfileState = 'applied';
+            updateSongProfileUI();
+            this.applyAcousticSettings();
+            showSongTuneToast(prof);
+          }
         }
       }
     }
@@ -3776,6 +3929,409 @@
       updateMediaSession();
       syncPlayerUI();
       this.publishDebugState();
+    }
+  }
+
+  // -----------------------------
+  // 🎼 SONG MATCH — per-song automatic tonal tuning (2026-12)
+  // Decodes the playing track (local file / iTunes preview), measures tonal balance, dynamics and
+  // stereo width, then derives gentle EQ / low-end / reverb / limiter offsets on top of the venue,
+  // seat and LIVE MAX parameters. Offsets are clamped, additive and never applied in A/B bypass.
+  // -----------------------------
+  const SONG_TUNE = (() => {
+    const FFT_N = 2048;
+    const fftRe = new Float32Array(FFT_N);
+    const fftIm = new Float32Array(FFT_N);
+    const hann = new Float32Array(FFT_N);
+    for (let i = 0; i < FFT_N; i++) hann[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_N - 1));
+    const bitRev = new Uint16Array(FFT_N);
+    for (let i = 0; i < FFT_N; i++) {
+      let x = i, r = 0;
+      for (let b = 0; b < 11; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+      bitRev[i] = r;
+    }
+    function fft() {
+      for (let i = 0; i < FFT_N; i++) {
+        const j = bitRev[i];
+        if (j > i) {
+          let t = fftRe[i]; fftRe[i] = fftRe[j]; fftRe[j] = t;
+          t = fftIm[i]; fftIm[i] = fftIm[j]; fftIm[j] = t;
+        }
+      }
+      for (let size = 2; size <= FFT_N; size <<= 1) {
+        const half = size >> 1;
+        const step = (2 * Math.PI) / size;
+        for (let i = 0; i < FFT_N; i += size) {
+          for (let k = 0; k < half; k++) {
+            const ang = -step * k;
+            const wr = Math.cos(ang), wi = Math.sin(ang);
+            const a = i + k, b = a + half;
+            const tr = fftRe[b] * wr - fftIm[b] * wi;
+            const ti = fftRe[b] * wi + fftIm[b] * wr;
+            fftRe[b] = fftRe[a] - tr; fftIm[b] = fftIm[a] - ti;
+            fftRe[a] += tr; fftIm[a] += ti;
+          }
+        }
+      }
+    }
+
+    // Bands aligned with the DSP EQ nodes (sub shelf 78Hz, kick 64Hz, body 260Hz, vocal 2450Hz, high shelf 7200Hz)
+    const BANDS = [
+      ['sub', 25, 90],
+      ['bass', 90, 250],
+      ['lowmid', 250, 600],
+      ['mid', 600, 1800],
+      ['vocal', 1800, 4500],
+      ['high', 4500, 9000],
+      ['air', 9000, 16000]
+    ];
+
+    function analyzeAudioBuffer(buffer) {
+      const sr = buffer.sampleRate;
+      const chL = buffer.getChannelData(0);
+      const chR = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : chL;
+      const total = Math.min(buffer.length, Math.floor(sr * 90));
+      if (total < FFT_N * 2) return null;
+      const hop = Math.max(FFT_N, Math.floor((total - FFT_N) / 420) || FFT_N);
+      const binHz = sr / FFT_N;
+      const bandPower = new Float64Array(BANDS.length);
+      let frames = 0, sumSq = 0, peak = 0, sideSq = 0, specSum = 0, centSum = 0;
+      const step = Math.max(1, Math.floor(total / 300000));
+      let nS = 0;
+      for (let i = 0; i < total; i += step) {
+        const l = chL[i], r = chR[i];
+        const m = (l + r) * 0.5, s = (l - r) * 0.5;
+        sumSq += m * m; sideSq += s * s; nS++;
+        const a = Math.abs(l), b = Math.abs(r);
+        if (a > peak) peak = a;
+        if (b > peak) peak = b;
+      }
+      const rms = Math.sqrt(sumSq / Math.max(1, nS));
+      const sideRatio = Math.sqrt(sideSq / Math.max(1e-12, sumSq));
+      let pos = 0;
+      const frameCount = Math.max(1, Math.floor((total - FFT_N) / hop) + 1);
+      for (let f = 0; f < frameCount && pos + FFT_N <= total; f++, pos += hop) {
+        let frSq = 0;
+        for (let i = 0; i < FFT_N; i++) {
+          const v = (chL[pos + i] + chR[pos + i]) * 0.5;
+          frSq += v * v;
+          fftRe[i] = v * hann[i];
+          fftIm[i] = 0;
+        }
+        if (frSq / FFT_N < 1e-7) continue;
+        fft();
+        frames++;
+        for (let k = 1; k < FFT_N / 2; k++) {
+          const p = fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k];
+          const hz = k * binHz;
+          for (let b = 0; b < BANDS.length; b++) {
+            if (hz >= BANDS[b][1] && hz < BANDS[b][2]) { bandPower[b] += p; break; }
+          }
+          if (hz >= 60 && hz <= 12000) { specSum += p; centSum += p * hz; }
+        }
+      }
+      if (!frames) return null;
+      let sumBands = 0;
+      for (let i = 0; i < bandPower.length; i++) sumBands += bandPower[i];
+      if (sumBands <= 0) return null;
+      const db = (x) => 10 * Math.log10(Math.max(1e-12, x));
+      const share = {};
+      BANDS.forEach((b, i) => { share[b[0]] = db(bandPower[i] / sumBands); });
+      const lowShare = db((bandPower[0] + bandPower[1]) / sumBands);
+      const midShare = db((bandPower[3] + bandPower[4] * 0.6) / sumBands);
+      const presShare = db((bandPower[4] + bandPower[5]) / sumBands);
+      const peakDb = 20 * Math.log10(Math.max(1e-6, peak));
+      const rmsDb = 20 * Math.log10(Math.max(1e-6, rms));
+      return {
+        durationSec: Math.round(buffer.duration * 10) / 10,
+        analyzedSec: Math.round((total / sr) * 10) / 10,
+        rmsDb: Math.round(rmsDb * 100) / 100,
+        peakDb: Math.round(peakDb * 100) / 100,
+        crestDb: Math.round((peakDb - rmsDb) * 100) / 100,
+        lowVsMid: Math.round((lowShare - midShare) * 100) / 100,
+        lowMidVsMid: Math.round((share.lowmid - midShare) * 100) / 100,
+        presVsMid: Math.round((presShare - midShare) * 100) / 100,
+        airVsMid: Math.round((share.air - midShare) * 100) / 100,
+        subShare: Math.round(share.sub * 100) / 100,
+        bassShare: Math.round(share.bass * 100) / 100,
+        sideRatio: Math.round(sideRatio * 1000) / 1000,
+        centroidHz: Math.round(centSum / Math.max(1e-12, specSum))
+      };
+    }
+
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const fmt = (v) => (v >= 0 ? '+' : '') + r1(v).toFixed(1);
+
+    // Thresholds calibrated on real iTunes previews (J-pop / rock / vocal ballads / western pop)
+    function buildProfile(m, track, source) {
+      const lowVsMid = m.lowVsMid, lowMidVsMid = m.lowMidVsMid, presVsMid = m.presVsMid, airVsMid = m.airVsMid;
+      const crest = m.crestDb, side = m.sideRatio;
+
+      // 1) low-end balance: target ≈ +4.5 dB (25–250 Hz vs 600–4500 Hz)
+      const lowDelta = clamp((4.5 - lowVsMid) * 0.32, -2.5, 2.6);
+      const sub = r1(lowDelta * 0.62);
+      const punch = r1(lowDelta * 0.38);
+
+      // 2) low-mid mud / warmth (body EQ 260 Hz)
+      const body = r1(clamp(-(lowMidVsMid + 1.0) * 0.35, -2.2, 0.6));
+
+      // 3) presence / vocal (EQ 2450 Hz)
+      const vocal = r1(presVsMid < -4.2
+        ? clamp((-4.2 - presVsMid) * 0.32, 0, 2.0)
+        : (presVsMid > -0.6 ? clamp(-(presVsMid + 0.6) * 0.4, -1.6, 0) : 0));
+
+      // 4) air / brilliance (high shelf 7200 Hz + air LP)
+      const high = r1(airVsMid < -13.5
+        ? clamp((-13.5 - airVsMid) * 0.30, 0, 2.4)
+        : (airVsMid > -10.5 ? clamp(-(airVsMid + 10.5) * 0.35, -2.0, 0) : 0));
+      const airMul = airVsMid < -18 ? 1.06 : (airVsMid > -9 ? 0.94 : 1.0);
+
+      // 5) dynamics (crest factor): loud/compressed masters get more control, dynamic ones breathe more
+      let makeupMul = 1.0, limiterThresh = 0, limiterRatioMul = 1.0, wetMul = 1.0;
+      if (crest >= 13) { makeupMul = 1.06; limiterThresh = 0.5; limiterRatioMul = 0.9; wetMul = 1.06; }
+      else if (crest <= 9.2) { makeupMul = 0.97; limiterThresh = -0.8; limiterRatioMul = 1.18; wetMul = 0.92; }
+      else if (crest <= 9.8) { limiterThresh = -0.4; limiterRatioMul = 1.08; wetMul = 0.96; }
+
+      // 6) stereo width
+      let sideWidthMul = 1.0;
+      if (side < 0.14) sideWidthMul = 1.07;
+      else if (side > 0.5) sideWidthMul = 0.95;
+
+      // 7) sub-harmonic bass enhancer follows the low-end need
+      const subHarmMul = Math.round(clamp(1 + lowDelta * 0.09, 0.78, 1.28) * 100) / 100;
+
+      const offsets = {
+        sub, punch, body, vocal, high,
+        airMul: Math.round(airMul * 100) / 100,
+        wetMul: Math.round(wetMul * 100) / 100,
+        makeupMul: Math.round(makeupMul * 100) / 100,
+        limiterThresh: Math.round(limiterThresh * 10) / 10,
+        limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
+        sideWidthMul: Math.round(sideWidthMul * 100) / 100,
+        subHarmMul
+      };
+
+      const changes = [];
+      if (Math.abs(sub) >= 0.15) changes.push(`サブ ${fmt(sub)}dB`);
+      if (Math.abs(punch) >= 0.15) changes.push(`キック ${fmt(punch)}dB`);
+      if (Math.abs(body) >= 0.15) changes.push(body < 0 ? `こもり ${fmt(body)}dB` : `低中域 ${fmt(body)}dB`);
+      if (Math.abs(vocal) >= 0.15) changes.push(`ボーカル ${fmt(vocal)}dB`);
+      if (Math.abs(high) >= 0.15) changes.push(`空気感 ${fmt(high)}dB`);
+      if (Math.abs(airMul - 1) >= 0.03) changes.push(`空気の抜け ${airMul > 1 ? '+' : ''}${Math.round((airMul - 1) * 100)}%`);
+      if (Math.abs(wetMul - 1) >= 0.02) changes.push(`残響 ${wetMul > 1 ? '+' : ''}${Math.round((wetMul - 1) * 100)}%`);
+      if (Math.abs(makeupMul - 1) >= 0.02) changes.push(`メイクアップ ${makeupMul > 1 ? '+' : ''}${Math.round((makeupMul - 1) * 100)}%`);
+      if (Math.abs(limiterThresh) >= 0.2) changes.push(`リミッター ${fmt(limiterThresh)}dB`);
+      if (Math.abs(sideWidthMul - 1) >= 0.02) changes.push(`広がり ${sideWidthMul > 1 ? '+' : ''}${Math.round((sideWidthMul - 1) * 100)}%`);
+      if (Math.abs(subHarmMul - 1) >= 0.05) changes.push(`倍音サブ ${subHarmMul > 1 ? '+' : ''}${Math.round((subHarmMul - 1) * 100)}%`);
+
+      const tags = [];
+      if (lowVsMid < 1.5) tags.push('低域やや薄め');
+      else if (lowVsMid > 10) tags.push('重低音型');
+      else tags.push('低域バランス良好');
+      if (lowMidVsMid > 3) tags.push('こもり気味');
+      else if (lowMidVsMid < -4) tags.push('すっきり中域');
+      if (airVsMid < -16) tags.push('高域おだやか');
+      else if (airVsMid > -10.5) tags.push('高域きらびやか');
+      if (presVsMid < -4.5) tags.push('ボーカル奥め');
+      else if (presVsMid > -1.0) tags.push('ボーカル前め');
+      if (crest >= 13) tags.push('ダイナミック');
+      else if (crest <= 9.5) tags.push('ラウド');
+      if (side < 0.14) tags.push('モノ寄り');
+      else if (side > 0.5) tags.push('ステレオ広め');
+
+      const summary = tags.join('・') + (changes.length ? ' → ' + changes.join(' ・ ') : ' → 補正なし（会場標準）');
+      return {
+        trackId: track ? track.id : null,
+        trackName: track ? track.trackName : '',
+        source: source || 'offline',
+        metrics: m,
+        tags,
+        changes,
+        offsets,
+        summary
+      };
+    }
+
+    // Fallback for sources whose audio cannot be fetched/decoded (CORS etc.): use the live post-DSP spectrum
+    function buildRealtimeProfile(acc, track) {
+      const n = Math.max(1, acc.n);
+      const low = acc.low / n, mid = acc.mid / n, airAvg = acc.air / n;
+      const lowRel = low - mid;
+      const airRel = airAvg - mid;
+      const crest = acc.peak > 0 && acc.rms > 0 ? 20 * Math.log10(acc.peak / acc.rms) : 10;
+      const lowDelta = clamp((-lowRel - 4) * 0.12, -1.4, 1.8);
+      const sub = r1(lowDelta * 0.62);
+      const punch = r1(lowDelta * 0.38);
+      const high = r1(airRel < -18 ? clamp((-18 - airRel) * 0.15, 0, 1.6) : (airRel > -3 ? clamp(-(airRel + 3) * 0.2, -1.2, 0) : 0));
+      let makeupMul = 1.0, limiterThresh = 0, limiterRatioMul = 1.0, wetMul = 1.0;
+      if (crest >= 13) { makeupMul = 1.05; limiterThresh = 0.5; limiterRatioMul = 0.9; wetMul = 1.05; }
+      else if (crest <= 9.2) { makeupMul = 0.97; limiterThresh = -0.8; limiterRatioMul = 1.15; wetMul = 0.93; }
+      const offsets = {
+        sub, punch, body: 0, vocal: 0, high,
+        airMul: 1.0,
+        wetMul: Math.round(wetMul * 100) / 100,
+        makeupMul: Math.round(makeupMul * 100) / 100,
+        limiterThresh: Math.round(limiterThresh * 10) / 10,
+        limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
+        sideWidthMul: 1.0,
+        subHarmMul: Math.round(clamp(1 + lowDelta * 0.09, 0.8, 1.25) * 100) / 100
+      };
+      const changes = [];
+      if (Math.abs(sub) >= 0.15) changes.push(`サブ ${fmt(sub)}dB`);
+      if (Math.abs(punch) >= 0.15) changes.push(`キック ${fmt(punch)}dB`);
+      if (Math.abs(high) >= 0.15) changes.push(`空気感 ${fmt(high)}dB`);
+      if (Math.abs(limiterThresh) >= 0.2) changes.push(`リミッター ${fmt(limiterThresh)}dB`);
+      const tags = [];
+      if (lowRel < -8) tags.push('低域やや薄め');
+      else if (lowRel > 2) tags.push('低域強め');
+      else tags.push('低域バランス良好');
+      if (airRel < -18) tags.push('高域おだやか');
+      else if (airRel > -4) tags.push('高域きらびやか');
+      if (crest >= 13) tags.push('ダイナミック');
+      else if (crest <= 9.2) tags.push('ラウド');
+      const summary = tags.join('・') + (changes.length ? ' → ' + changes.join(' ・ ') : ' → 補正なし（会場標準）');
+      return {
+        trackId: track ? track.id : null,
+        trackName: track ? track.trackName : '',
+        source: 'realtime',
+        metrics: { realtime: true, crestDb: Math.round(crest * 10) / 10, lowRel: Math.round(lowRel * 10) / 10, airRel: Math.round(airRel * 10) / 10 },
+        tags,
+        changes,
+        offsets,
+        summary
+      };
+    }
+
+    return { analyzeAudioBuffer, buildProfile, buildRealtimeProfile };
+  })();
+
+  window.__SONIC_SONG_TUNE__ = SONG_TUNE;
+
+  function getActiveSongOffsets() {
+    if (!state.songAutoTuneEnabled || !state.songProfile) return null;
+    const cur = state.currentTrack;
+    if (!cur || state.songProfile.trackId !== cur.id) return null;
+    return state.songProfile.offsets || null;
+  }
+
+  function showSongTuneToast(profile) {
+    if (!profile || state.isDocumentHidden) return;
+    try {
+      const head = (profile.tags && profile.tags.length) ? profile.tags.slice(0, 2).join('・') : '解析完了';
+      const body = (profile.changes && profile.changes.length) ? profile.changes.slice(0, 3).join(' ・ ') : '会場標準のまま';
+      showToast(`🎼 曲別オートチューン: ${head} → ${body}`);
+    } catch (_) {}
+  }
+
+  function updateSongProfileUI() {
+    const el = dom.lmSongProfile;
+    if (!el) return;
+    const cur = state.currentTrack;
+    if (!state.songAutoTuneEnabled) {
+      el.innerHTML = '<div class="lm-song-head">🎼 曲別オートチューン OFF</div><div class="lm-song-sub">会場の標準チューニングで再生します（曲ごとの自動補正なし）</div>';
+      return;
+    }
+    if (!cur) {
+      el.innerHTML = '<div class="lm-song-head">🎼 曲別オートチューン ON</div><div class="lm-song-sub">曲を再生すると、その曲の音を解析してEQ・低域・空気感・残響・リミッターを自動で合わせます</div>';
+      return;
+    }
+    if (state.songProfileState === 'analyzing') {
+      el.innerHTML = `<div class="lm-song-head">🎼 「${escapeHtml(cur.trackName)}」を解析中…</div><div class="lm-song-sub">音のクセ（低域・こもり・高域・迫力・広がり）を解析して自動調整します</div>`;
+      return;
+    }
+    if (state.songProfileState === 'realtime') {
+      el.innerHTML = `<div class="lm-song-head">🎼 「${escapeHtml(cur.trackName)}」をリアルタイム解析中…</div><div class="lm-song-sub">数秒間のスペクトルを測って自動調整します</div>`;
+      return;
+    }
+    const p = state.songProfile;
+    if (!p || p.trackId !== cur.id) {
+      el.innerHTML = `<div class="lm-song-head">🎼 「${escapeHtml(cur.trackName)}」: 会場標準チューニング</div><div class="lm-song-sub">この曲の解析データがないため、会場標準の音響で再生します</div>`;
+      return;
+    }
+    const ch = (p.changes && p.changes.length) ? p.changes.join(' ・ ') : '会場標準にぴったりのバランス（補正なし）';
+    const fmtDb = (v) => (v >= 0 ? '+' : '') + (Math.round(v * 10) / 10).toFixed(1);
+    let mline = '';
+    if (p.source === 'realtime') {
+      const mm = p.metrics || {};
+      mline = `リアルタイム解析 ・ ダイナミクス ${mm.crestDb != null ? mm.crestDb : '-'}dB`;
+    } else {
+      const m = p.metrics || {};
+      mline = `低域 ${fmtDb(m.lowVsMid)}dB ・ 空気感 ${fmtDb(m.airVsMid)}dB ・ ダイナミクス ${m.crestDb}dB ・ 広がり ${Math.round((m.sideRatio || 0) * 100)}% ・ 解析 ${m.analyzedSec || 0}秒`;
+    }
+    el.innerHTML = `<div class="lm-song-head">🎼 曲別オートチューン適用中 — ${escapeHtml(cur.trackName)}</div>`
+      + `<div class="lm-song-tags">${(p.tags || []).map((t) => `<span class="lm-song-tag">${escapeHtml(t)}</span>`).join('')}</div>`
+      + `<div class="lm-song-changes">${escapeHtml(ch)}</div>`
+      + `<div class="lm-song-metrics">${escapeHtml(mline)}</div>`;
+  }
+
+  function scheduleSongAnalysis(track) {
+    if (!track) return;
+    const tid = track.id;
+    if (state.songAnalysisTrackId === tid && state.songProfileState !== 'none' && state.songProfileState !== 'disabled') return;
+    state.songAnalysisTrackId = tid;
+    const token = ++state.songAnalysisToken;
+    state.realtimeSongTune = null;
+    if (!state.songAutoTuneEnabled) {
+      state.songProfile = null;
+      state.songProfileState = 'disabled';
+      updateSongProfileUI();
+      audioEngine.applyAcousticSettings();
+      return;
+    }
+    const cached = state.songProfileCache.get(tid);
+    if (cached) {
+      state.songProfile = Object.assign({}, cached, { trackId: tid, trackName: track.trackName });
+      state.songProfileState = 'applied';
+      updateSongProfileUI();
+      audioEngine.applyAcousticSettings();
+      showSongTuneToast(state.songProfile);
+      return;
+    }
+    state.songProfile = null;
+    state.songProfileState = 'analyzing';
+    updateSongProfileUI();
+    audioEngine.applyAcousticSettings();
+    analyzeTrackForSongTune(track, token);
+  }
+
+  async function analyzeTrackForSongTune(track, token) {
+    try {
+      let url = track.previewUrl;
+      for (let i = 0; !url && i < 80; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        url = track.previewUrl;
+        if (token !== state.songAnalysisToken) return;
+      }
+      if (!url) throw new Error('no audio url');
+      const res = await fetch(url, { mode: 'cors' });
+      if (!res.ok) throw new Error('fetch ' + res.status);
+      const arr = await res.arrayBuffer();
+      if (token !== state.songAnalysisToken) return;
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const decCtx = new OAC(1, 1, 44100);
+      const buf = await decCtx.decodeAudioData(arr);
+      if (token !== state.songAnalysisToken) return;
+      const metrics = SONG_TUNE.analyzeAudioBuffer(buf);
+      if (!metrics) throw new Error('no metrics');
+      const profile = SONG_TUNE.buildProfile(metrics, track, 'offline');
+      state.songProfileCache.set(track.id, profile);
+      if (state.songProfileCache.size > 80) {
+        const firstKey = state.songProfileCache.keys().next().value;
+        state.songProfileCache.delete(firstKey);
+      }
+      if (token !== state.songAnalysisToken) return;
+      if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+      state.songProfile = profile;
+      state.songProfileState = 'applied';
+      updateSongProfileUI();
+      audioEngine.applyAcousticSettings();
+      showSongTuneToast(profile);
+    } catch (_) {
+      if (token !== state.songAnalysisToken) return;
+      if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+      state.songProfileState = 'realtime';
+      state.realtimeSongTune = { trackId: track.id, startAt: performance.now(), n: 0, low: 0, mid: 0, high: 0, air: 0, peak: 0, rms: 0 };
+      updateSongProfileUI();
     }
   }
 
@@ -5170,6 +5726,9 @@
     } else if (state.liveQueue.length > 1) {
       prefetchUpcomingYtTracks(state.liveQueue, state.liveQueueIndex, 4);
     }
+
+    // 🎼 SONG MATCH: kick off per-song tonal analysis (async; applies as soon as the decode finishes)
+    scheduleSongAnalysis(track);
 
     // FAST SYNCHRONOUS PATH: when previewUrl is already known (iTunes track or prefetched/cached YT track),
     // invoke audio.src = url; audio.play() synchronously BEFORE any await so screen-off 'ended' never stalls.
@@ -9120,6 +9679,8 @@
     bind(dom.lmEarlyRefBtn, state.earlyRefEnabled, `🪞 座席別 初期反射 ${state.earlyRefEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmBassMonoBtn, state.bassMonoEnabled, `🧲 低域モノラルM/S ${state.bassMonoEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmAutoLevelBtn, state.autoLevelEnabled, `📈 自動音量最適化 ${state.autoLevelEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmSongAutoBtn, state.songAutoTuneEnabled, `🎼 曲別オートチューン ${state.songAutoTuneEnabled ? 'ON' : 'OFF'}`);
+    updateSongProfileUI();
     bind(dom.lmChorusBtn, state.chorusDetectEnabled, `🔥 サビ検知オート演出 ${state.chorusDetectEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmMotionBtn, state.motionPenlightEnabled, `📱 センサー連動ペンライト ${state.motionPenlightEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmMicBtn, state.micSingEnabled, `🎤 マイクで合唱 ${state.micSingEnabled ? 'ON' : 'OFF'}`);
@@ -9142,7 +9703,26 @@
     toggle(dom.lmSubHarmBtn, 'subHarmEnabled', '🔊 超低域 倍音サブ ON — 小型イヤホンでも重低音の「ドン」を体感', '🔊 超低域 倍音サブ OFF');
     toggle(dom.lmEarlyRefBtn, 'earlyRefEnabled', '🪞 座席別 初期反射 ON — 後方席ほど壁・天井の反射が増えます', '🪞 座席別 初期反射 OFF');
     toggle(dom.lmBassMonoBtn, 'bassMonoEnabled', '🧲 低域モノラルM/S ON — 低音がセンターに集まりタイトで濁りにくくなります', '🧲 低域モノラルM/S OFF（原音のまま）');
-    toggle(dom.lmAutoLevelBtn, 'autoLevelEnabled', '📈 自動音量最適化 ON — 曲ごとの音量差をゆるやかに揃えます', '📈 自動音量最適化 OFF');
+    toggle(dom.lmAutoLevelBtn, 'autoLevelEnabled', '📈 自動音量最適化 ON — 小さい曲を中心に音量をそろえます（大きい曲は下げません）', '📈 自動音量最適化 OFF');
+    if (dom.lmSongAutoBtn) dom.lmSongAutoBtn.addEventListener('click', () => {
+      state.songAutoTuneEnabled = !state.songAutoTuneEnabled;
+      showToast(state.songAutoTuneEnabled
+        ? '🎼 曲別オートチューン ON — 曲ごとに音を解析してEQ・低域・空気感・残響を自動調整'
+        : '🎼 曲別オートチューン OFF — 会場標準の音響に戻します');
+      state.songAnalysisToken++;
+      state.songAnalysisTrackId = null;
+      state.realtimeSongTune = null;
+      if (state.songAutoTuneEnabled && state.currentTrack) {
+        state.songProfileState = 'idle';
+        scheduleSongAnalysis(state.currentTrack);
+      } else {
+        state.songProfile = null;
+        state.songProfileState = state.songAutoTuneEnabled ? 'idle' : 'disabled';
+      }
+      updateLiveMaxUI();
+      audioEngine.applyAcousticSettings();
+      audioEngine.publishDebugState();
+    });
     toggle(dom.lmChorusBtn, 'chorusDetectEnabled', '🔥 サビ検知オート演出 ON — 盛り上がりを検知して歓声・ペンライトが爆発', '🔥 サビ検知オート演出 OFF');
     toggle(dom.lmAfterglowBtn, 'afterglowEnabled', '🌙 終演後の余韻モード ON', '🌙 終演後の余韻モード OFF');
     if (dom.lmMotionBtn) dom.lmMotionBtn.addEventListener('click', () => { toggleMotionPenlight(); });
