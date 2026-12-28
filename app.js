@@ -887,6 +887,10 @@
     liveQueue: [],
     liveQueueTitle: '銀河のおすすめセットリスト',
     liveQueueIndex: -1,
+    // 🔀 Queue Shuffle Play (Fisher-Yates; keeps the current track, shuffles the rest, OFF restores the original order)
+    shuffleEnabled: false,
+    shuffleBase: null, // original order (array of track refs) while shuffle is ON
+    shuffleSig: null,  // signature of the track set the shuffle belongs to (auto-resets on queue replacement)
 
     // LIVE Experience Upgrades (Opening Blackout, Applause/Encore, Bass Haptics, Dual Penlight, Ticket Stubs)
     liveStagingEnabled: true,
@@ -1124,6 +1128,10 @@
     liveQueueSubtitle: $('liveQueueSubtitle'),
     liveQueueList: $('liveQueueList'),
     saveCurrentQueueBtn: $('saveCurrentQueueBtn'),
+    queueShuffleBtn: $('queueShuffleBtn'),
+    stageShuffleBtn: $('stageShuffleBtn'),
+    stageShuffleBadge: $('stageShuffleBadge'),
+    miniShuffleBtn: $('miniShuffleBtn'),
     liveSetlistPresets: $('liveSetlistPresets'),
     shuffleFavoritesSetlistBtn: $('shuffleFavoritesSetlistBtn'),
     setlistArtistInput: $('setlistArtistInput'),
@@ -1150,6 +1158,8 @@
     localLibraryFilterCount: $('localLibraryFilterCount'),
     localAddAllToQueueBtn: $('localAddAllToQueueBtn'),
     localPlayAllBtn: $('localPlayAllBtn'),
+    localShuffleAllBtn: $('localShuffleAllBtn'),
+    localShuffleFilteredBtn: $('localShuffleFilteredBtn'),
     localConstellationBtn: $('localConstellationBtn'),
     localGalaxyBtn: $('localGalaxyBtn'),
     localClearLibraryBtn: $('localClearLibraryBtn'),
@@ -3084,6 +3094,12 @@
         isPlaying: state.isPlaying,
         queueLength: state.liveQueue.length,
         liveQueueIndex: state.liveQueueIndex,
+        liveQueueTitle: state.liveQueueTitle,
+        shuffleEnabled: !!state.shuffleEnabled,
+        shuffleOrderIds: state.liveQueue.map((t) => (t && t.id != null ? t.id : null)),
+        shuffleBaseIds: (state.shuffleEnabled && Array.isArray(state.shuffleBase))
+          ? state.shuffleBase.map((t) => (t && t.id != null ? t.id : null))
+          : null,
         ytFavoritesCount: Array.isArray(window.SONIC_YT_FAVORITES) ? window.SONIC_YT_FAVORITES.length : 0,
         mediaSessionSupported: 'mediaSession' in navigator,
         mediaSessionState: ('mediaSession' in navigator) ? navigator.mediaSession.playbackState : 'unsupported',
@@ -5394,6 +5410,8 @@
         if (b) b.disabled = !has;
       });
       if (dom.localConstellationBtn) dom.localConstellationBtn.disabled = list.length < 2;
+      if (dom.localShuffleAllBtn) dom.localShuffleAllBtn.disabled = list.length < 2;
+      if (dom.localShuffleFilteredBtn) dom.localShuffleFilteredBtn.disabled = !(filterQuery && filtered.length >= 2);
     }
     if (!dom.localLibraryList) return;
     if (!list.length) {
@@ -5449,6 +5467,11 @@
       if (state.liveQueueIndex > qIdx) state.liveQueueIndex -= 1;
       else if (state.liveQueueIndex === qIdx) state.liveQueueIndex = Math.min(qIdx, state.liveQueue.length - 1);
     }
+    if (state.shuffleEnabled && Array.isArray(state.shuffleBase)) {
+      const bIdx = state.shuffleBase.findIndex((t) => t && t.id === id);
+      if (bIdx >= 0) state.shuffleBase.splice(bIdx, 1);
+      state.shuffleSig = shuffleSignature(state.liveQueue);
+    }
     if (state.localDbAvailable) {
       try { await idbDelete('files', id); } catch (_) {}
       try { await idbDelete('tracks', id); } catch (_) {}
@@ -5470,6 +5493,10 @@
     state.localLibrary = [];
     state.liveQueue = state.liveQueue.filter((t) => t.source !== 'local_file');
     state.liveQueueIndex = Math.min(state.liveQueueIndex, state.liveQueue.length - 1);
+    if (state.shuffleEnabled && Array.isArray(state.shuffleBase)) {
+      state.shuffleBase = state.shuffleBase.filter((t) => t && t.source !== 'local_file');
+      state.shuffleSig = shuffleSignature(state.liveQueue);
+    }
     if (state.localDbAvailable) {
       try { await idbClear('files'); } catch (_) {}
       try { await idbClear('tracks'); } catch (_) {}
@@ -5491,6 +5518,9 @@
       state.liveQueue = list.map((t) => { t.section = 'MAIN'; return t; });
       state.liveQueueTitle = options.title || `📂 ローカル音源ライブセトリ (${list.length}曲)`;
       state.liveQueueIndex = 0;
+      state.shuffleEnabled = false;
+      state.shuffleBase = null;
+      state.shuffleSig = null;
       renderLiveQueue();
       showToast(`📂 ローカル音源 ${list.length}曲をLIVEセトリにセットしました！`);
       return;
@@ -5502,6 +5532,10 @@
       return;
     }
     fresh.forEach((t) => { if (!t.section) t.section = 'MAIN'; state.liveQueue.push(t); });
+    if (state.shuffleEnabled && Array.isArray(state.shuffleBase)) {
+      fresh.forEach((t) => state.shuffleBase.push(t));
+      state.shuffleSig = shuffleSignature(state.liveQueue);
+    }
     renderLiveQueue();
     showToast(`📂 ローカル音源 ${fresh.length}曲をLIVEセトリに追加しました（全${state.liveQueue.length}曲）`);
   }
@@ -5513,6 +5547,14 @@
     const tmp = q[idx];
     q[idx] = q[to];
     q[to] = tmp;
+    if (state.shuffleEnabled && Array.isArray(state.shuffleBase)) {
+      const a = state.shuffleBase.indexOf(tmp);
+      const b = state.shuffleBase.indexOf(q[idx]);
+      if (a >= 0 && b >= 0) {
+        state.shuffleBase[a] = state.shuffleBase[b];
+        state.shuffleBase[b] = tmp;
+      }
+    }
     if (state.liveQueueIndex === idx) state.liveQueueIndex = to;
     else if (state.liveQueueIndex === to) state.liveQueueIndex = idx;
     renderLiveQueue();
@@ -5524,6 +5566,11 @@
     const [removed] = q.splice(idx, 1);
     if (state.liveQueueIndex > idx) state.liveQueueIndex -= 1;
     else if (state.liveQueueIndex === idx) state.liveQueueIndex = Math.min(idx, q.length - 1);
+    if (state.shuffleEnabled && Array.isArray(state.shuffleBase)) {
+      const bIdx = state.shuffleBase.findIndex((t) => t && removed && t.id === removed.id);
+      if (bIdx >= 0) state.shuffleBase.splice(bIdx, 1);
+      state.shuffleSig = shuffleSignature(state.liveQueue);
+    }
     if (!q.length) state.liveQueueTitle = '銀河のおすすめセットリスト';
     renderLiveQueue();
     showToast(`セトリから「${removed.trackName}」を外しました`);
@@ -5846,6 +5893,173 @@
     }
     showToast('次の曲にアプリ内試聴音源がありません（YT Musicリンクから直接再生できます）');
     return false;
+  }
+
+  // -----------------------------
+  // 🔀 Queue Shuffle Play (Fisher-Yates)
+  //   ON : keeps the current track in place, shuffles everything after it (already-played songs stay put,
+  //        so a full pass plays every song exactly once), next/prev/Media Session follow the new order.
+  //   OFF: restores the original queue order and jumps the pointer back to the current song.
+  // -----------------------------
+  function fisherYatesShuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function shuffleSignature(queue) {
+    return (queue || []).map((t) => (t && t.id != null ? String(t.id) : '')).sort().join('|');
+  }
+
+  function updateShuffleUI() {
+    const on = !!state.shuffleEnabled;
+    const setPill = (btn, onLabel, offLabel) => {
+      if (!btn) return;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+      if (onLabel && offLabel) btn.textContent = on ? onLabel : offLabel;
+    };
+    setPill(dom.queueShuffleBtn, '🔀 シャッフル ON', '🔀 シャッフル');
+    setPill(dom.stageShuffleBtn, null, null);
+    if (dom.stageShuffleBtn) {
+      dom.stageShuffleBtn.title = on ? 'シャッフル再生中（タップで元の順番に戻す）' : 'シャッフル再生（残りの曲をランダムに並べ替え）';
+    }
+    setPill(dom.miniShuffleBtn, null, null);
+    if (dom.miniShuffleBtn) {
+      dom.miniShuffleBtn.title = on ? 'シャッフル再生中（タップで元の順番に戻す）' : 'シャッフル再生';
+    }
+    if (dom.stageShuffleBadge) dom.stageShuffleBadge.classList.toggle('hidden', !on);
+  }
+
+  // If the queue was replaced wholesale by another feature, shuffle quietly turns itself off.
+  function syncShuffleWithQueue() {
+    if (state.shuffleEnabled && state.shuffleSig !== shuffleSignature(state.liveQueue)) {
+      state.shuffleEnabled = false;
+      state.shuffleBase = null;
+      state.shuffleSig = null;
+    }
+    updateShuffleUI();
+  }
+
+  function enableShuffle(options = {}) {
+    const q = state.liveQueue;
+    if (q.length < 2) {
+      showToast('シャッフルするには曲が2曲以上必要です');
+      return false;
+    }
+    // A constellation medley has its own fixed path: keep the drawing, but play the rest of the queue shuffled.
+    if (state.isMedleyPlaying) {
+      state.isMedleyPlaying = false;
+      state.medleyIndex = -1;
+      try { renderConstellationPanel(); } catch (_) {}
+    }
+    const cur = state.liveQueueIndex >= 0 && state.liveQueueIndex < q.length ? state.liveQueueIndex : -1;
+    const curTrack = cur >= 0 ? q[cur] : (state.currentTrack || null);
+    let played = cur >= 0 ? q.slice(0, cur + 1) : [];
+    let remaining = cur >= 0 ? q.slice(cur + 1) : q.slice();
+    // Already at the end of the queue: start a fresh shuffled pass with the current song first.
+    if (cur >= 0 && remaining.length === 0 && q.length > 1) {
+      played = [q[cur]];
+      remaining = q.filter((_, i) => i !== cur);
+    }
+    fisherYatesShuffle(remaining);
+    // Never let the song that just played be the very next one.
+    const lastId = curTrack && curTrack.id;
+    if (remaining.length > 1 && lastId != null && remaining[0] && remaining[0].id === lastId) {
+      const j = remaining.findIndex((t, i) => i > 0 && t && t.id !== lastId);
+      if (j > 0) {
+        const tmp = remaining[0];
+        remaining[0] = remaining[j];
+        remaining[j] = tmp;
+      }
+    }
+    state.shuffleBase = q.slice();
+    state.shuffleSig = shuffleSignature(q);
+    state.liveQueue = [...played, ...remaining];
+    state.liveQueueIndex = cur;
+    state.shuffleEnabled = true;
+    if (state.liveQueue.length > 1) {
+      try { prefetchUpcomingYtTracks(state.liveQueue, state.liveQueueIndex, 4); } catch (_) {}
+    }
+    renderLiveQueue();
+    if (!options.silent) {
+      const upcoming = state.liveQueueIndex + 1 < state.liveQueue.length ? `次は「${state.liveQueue[state.liveQueueIndex + 1].trackName}」` : '全曲一巡で終演';
+      showToast(`🔀 シャッフルON：残り${Math.max(remaining.length, 0)}曲を並べ替えました（${upcoming}）`);
+    }
+    audioEngine.publishDebugState();
+    return true;
+  }
+
+  function disableShuffle(options = {}) {
+    if (!state.shuffleEnabled) return false;
+    const base = state.shuffleBase;
+    const curId = state.currentTrack ? state.currentTrack.id : null;
+    state.shuffleEnabled = false;
+    state.shuffleBase = null;
+    state.shuffleSig = null;
+    if (Array.isArray(base) && base.length) {
+      state.liveQueue = base.slice();
+      const idx = curId != null ? state.liveQueue.findIndex((t) => t && t.id === curId) : -1;
+      state.liveQueueIndex = idx >= 0 ? idx : Math.min(Math.max(state.liveQueueIndex, 0), state.liveQueue.length - 1);
+    }
+    renderLiveQueue();
+    if (!options.silent) showToast('🔀 シャッフルOFF：元の順番に戻しました');
+    audioEngine.publishDebugState();
+    return true;
+  }
+
+  function toggleShuffle(force) {
+    const want = typeof force === 'boolean' ? force : !state.shuffleEnabled;
+    if (want === !!state.shuffleEnabled) return state.shuffleEnabled;
+    if (want) enableShuffle();
+    else disableShuffle();
+    return state.shuffleEnabled;
+  }
+
+  // Full random start for a given list (e.g. local library "shuffle all" / "shuffle filtered").
+  function playListShuffled(list, title) {
+    const tracks = (list || []).filter(Boolean);
+    if (!tracks.length) {
+      showToast('シャッフル再生できる曲がありません');
+      return false;
+    }
+    if (tracks.length < 2) {
+      // A single track: just play it normally (shuffle stays off).
+      addLocalTracksToQueue(tracks, { replace: true, title });
+      switchTab('live');
+      playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+      return true;
+    }
+    const base = tracks.slice();
+    const order = fisherYatesShuffle(tracks.slice());
+    // Don't open with the song that is playing right now when we can avoid it.
+    const curId = state.currentTrack ? state.currentTrack.id : null;
+    if (curId != null && order.length > 1 && order[0] && order[0].id === curId) {
+      const j = order.findIndex((t, i) => i > 0 && t && t.id !== curId);
+      if (j > 0) {
+        const tmp = order[0];
+        order[0] = order[j];
+        order[j] = tmp;
+      }
+    }
+    state.isMedleyPlaying = false;
+    state.medleyIndex = -1;
+    state.liveQueue = order.map((t) => { if (!t.section) t.section = 'MAIN'; return t; });
+    state.liveQueueTitle = title || `🔀 シャッフル (${order.length}曲)`;
+    state.liveQueueIndex = 0;
+    state.shuffleBase = base;
+    state.shuffleSig = shuffleSignature(base);
+    state.shuffleEnabled = true;
+    renderLiveQueue();
+    switchTab('live');
+    playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+    showToast(`🔀 ${order.length}曲をシャッフルで開演！（全曲を一巡します）`);
+    audioEngine.publishDebugState();
+    return true;
   }
 
   function playPrevInQueue() {
@@ -7116,12 +7330,14 @@
   }
 
   function renderLiveQueue() {
+    syncShuffleWithQueue();
     dom.liveQueueTitle.textContent = `🎵 ${state.liveQueueTitle}`;
     const encCount = state.liveQueue.filter((t) => t.section === 'ENCORE').length;
     const mainCount = state.liveQueue.length - encCount;
+    const shuffleSuffix = state.shuffleEnabled ? ' ・ 🔀 シャッフル中（OFFで元の順番に戻せます）' : '';
     dom.liveQueueSubtitle.textContent = encCount > 0
-      ? `全${state.liveQueue.length}曲（本編${mainCount}曲 ＋ ENCORE ${encCount}曲） ・ 連続リレー対応`
-      : `${state.liveQueue.length}曲 ・ タップで即時ステージ切替`;
+      ? `全${state.liveQueue.length}曲（本編${mainCount}曲 ＋ ENCORE ${encCount}曲） ・ 連続リレー対応${shuffleSuffix}`
+      : `${state.liveQueue.length}曲 ・ タップで即時ステージ切替${shuffleSuffix}`;
     if (!state.liveQueue.length) {
       dom.liveQueueList.innerHTML = `<p class="card-desc">プリセットやコピペ取り込み、ローカル音源ライブラリから曲を追加するとここに並びます。</p>`;
       audioEngine.publishDebugState();
@@ -9657,13 +9873,22 @@
     const data = state.afterglowData;
     closeAfterglowOverlay();
     if (data && data.tracks && data.tracks.length) {
-      state.liveQueue = data.tracks.map((t) => Object.assign({}, t));
+      const keepShuffle = !!state.shuffleEnabled;
+      const prevBase = Array.isArray(state.shuffleBase) ? state.shuffleBase : null;
+      const tracks = data.tracks.map((t) => Object.assign({}, t));
+      if (keepShuffle) fisherYatesShuffle(tracks);
+      state.liveQueue = tracks;
       state.liveQueueTitle = data.title;
       state.liveQueueIndex = 0;
+      if (keepShuffle) {
+        // keep the ORIGINAL (pre-shuffle) order for OFF, so turning shuffle off still restores the real setlist order
+        state.shuffleBase = (prevBase && prevBase.length === data.tracks.length ? prevBase : data.tracks).map((t) => Object.assign({}, t));
+        state.shuffleSig = shuffleSignature(state.liveQueue);
+      }
       renderLiveQueue();
       switchTab('live');
       playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
-      showToast('🎬 アンコール再演スタート！');
+      showToast(keepShuffle ? '🎬 アンコール再演スタート！（🔀 新しくシャッフル）' : '🎬 アンコール再演スタート！');
     }
   }
 
@@ -10322,6 +10547,9 @@
   });
   dom.stageNextBtn.addEventListener('click', () => playNextInQueue({ auto: false }));
   dom.stagePrevBtn.addEventListener('click', playPrevInQueue);
+  if (dom.stageShuffleBtn) dom.stageShuffleBtn.addEventListener('click', () => toggleShuffle());
+  if (dom.miniShuffleBtn) dom.miniShuffleBtn.addEventListener('click', () => toggleShuffle());
+  if (dom.queueShuffleBtn) dom.queueShuffleBtn.addEventListener('click', () => toggleShuffle());
 
   dom.stageAutoRelayBtn.addEventListener('click', () => {
     state.autoRelay = !state.autoRelay;
@@ -10361,6 +10589,7 @@
   dom.miniNextBtn.addEventListener('click', () => playNextInQueue({ auto: false }));
   dom.miniOpenLiveArea.addEventListener('click', () => switchTab('live'));
   dom.miniStageBtn.addEventListener('click', () => switchTab('live'));
+  updateShuffleUI();
 
   // Tickets Controls
   dom.mintNowTicketBtn.addEventListener('click', () => {
@@ -10517,6 +10746,20 @@
     switchTab('live');
     playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
   });
+  if (dom.localShuffleAllBtn) dom.localShuffleAllBtn.addEventListener('click', () => {
+    const list = state.localLibrary.slice();
+    if (!list.length) return;
+    playListShuffled(list, `🔀 ローカル全曲シャッフル (${list.length}曲)`);
+  });
+  if (dom.localShuffleFilteredBtn) dom.localShuffleFilteredBtn.addEventListener('click', () => {
+    const query = String(state.localLibraryFilter || '').trim();
+    const list = query ? searchLocalTracks(query, state.localLibrary) : state.localLibrary.slice();
+    if (!list.length) {
+      showToast('🔍 絞り込み結果に一致するローカル音源がありません');
+      return;
+    }
+    playListShuffled(list, `🔀 絞り込み「${query}」シャッフル (${list.length}曲)`);
+  });
   if (dom.localConstellationBtn) dom.localConstellationBtn.addEventListener('click', startLocalConstellationMedley);
   if (dom.localGalaxyBtn) dom.localGalaxyBtn.addEventListener('click', showLocalLibraryOnGalaxy);
   if (dom.localClearLibraryBtn) {
@@ -10555,4 +10798,3 @@
   initLocalLibrary();
   loadUniverse('allstar');
 })();
-

@@ -3666,3 +3666,81 @@ button:active {
   font-size: 11px;
   color: rgba(220, 224, 255, 0.66);
 }
+
+/* ===== 🔀 Shuffle Play (2026-12) ===== */
+.stage-overlay-top {
+  gap: 6px;
+}
+.stage-overlay-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.shuffle-live-badge {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.61rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  backdrop-filter: blur(8px);
+  white-space: nowrap;
+  animation: shuffleBadgeGlow 1.8s ease-in-out infinite;
+}
+@keyframes shuffleBadgeGlow {
+  0%, 100% { box-shadow: 0 0 0 rgba(251, 191, 36, 0); }
+  50% { box-shadow: 0 0 14px rgba(251, 191, 36, 0.55); }
+}
+.shuffle-btn.active {
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.7);
+  background: rgba(251, 191, 36, 0.22);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.32);
+}
+.transport-btn.shuffle-btn {
+  font-size: 0.86rem;
+  color: var(--text-sub);
+}
+.transport-btn.shuffle-btn.active {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.92), rgba(244, 63, 94, 0.78));
+  color: #1f1300;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.6);
+}
+.mini-btn.shuffle-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 0.76rem;
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text-sub);
+}
+.mini-btn.shuffle-btn.active {
+  background: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+}
+.queue-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stage-transport {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+/* keep the stage transport on one line on narrow phones after adding the shuffle button */
+.stage-transport {
+  gap: 5px;
+}
+.stage-transport .relay-toggle,
+.stage-transport .stage-ytm-btn {
+  padding: 5px 7px;
+  font-size: 0.63rem;
+}

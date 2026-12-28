@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227n" />
+  <link rel="stylesheet" href="styles.css?v=20261227o" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -295,7 +295,10 @@
           <canvas id="stageCanvas" aria-label="インタラクティブ・ライブステージ"></canvas>
 
           <div class="stage-overlay-top">
-            <span id="stageVenueBadge" class="venue-live-badge">🏟️ Kアリーナ横浜</span>
+            <div class="stage-overlay-left">
+              <span id="stageVenueBadge" class="venue-live-badge">🏟️ Kアリーナ横浜</span>
+            </div>
+            <span id="stageShuffleBadge" class="shuffle-live-badge hidden">🔀 シャッフル中</span>
             <span id="dspStatusBadge" class="dsp-badge">DSP 待機中</span>
           </div>
 
@@ -326,6 +329,7 @@
               <button type="button" id="stagePrevBtn" class="transport-btn" aria-label="前の曲">⏮</button>
               <button type="button" id="stagePlayBtn" class="transport-play-btn" aria-label="再生/一時停止">▶</button>
               <button type="button" id="stageNextBtn" class="transport-btn" aria-label="次の曲">⏭</button>
+              <button type="button" id="stageShuffleBtn" class="transport-btn shuffle-btn" aria-label="シャッフル再生" aria-pressed="false" title="シャッフル再生">🔀</button>
               <button type="button" id="stageAutoRelayBtn" class="relay-toggle active" aria-pressed="true">連続リレー ON</button>
               <a id="stageYtMusicBtn" class="stage-ytm-btn" href="#" target="_blank" rel="noopener noreferrer">YT Music ↗</a>
             </div>
@@ -638,6 +642,8 @@
           <div class="local-library-toolbar" id="localLibraryToolbar">
             <button type="button" id="localAddAllToQueueBtn" class="btn-mini-glow">＋ 全曲をLIVEセトリへ</button>
             <button type="button" id="localPlayAllBtn" class="btn-mini-outline">▶ ローカル全曲を開演</button>
+            <button type="button" id="localShuffleAllBtn" class="btn-mini-outline shuffle-btn">🔀 全曲シャッフル再生</button>
+            <button type="button" id="localShuffleFilteredBtn" class="btn-mini-outline shuffle-btn" title="上の絞り込み欄に文字を入れると使えます">🔀 絞り込み結果をシャッフル再生</button>
             <button type="button" id="localConstellationBtn" class="btn-mini-outline">✨ 星座メドレー</button>
             <button type="button" id="localGalaxyBtn" class="btn-mini-outline">🌌 感情マップに展開</button>
             <button type="button" id="localClearLibraryBtn" class="btn-ghost">🗑 ライブラリを空にする</button>
@@ -656,7 +662,10 @@
               <h2 id="liveQueueTitle" class="card-title">🎵 現在のライブ・セットリスト</h2>
               <p id="liveQueueSubtitle" class="card-desc">タップで即時ステージ切替</p>
             </div>
-            <button type="button" id="saveCurrentQueueBtn" class="btn-mini-outline">🎫 チケット保存</button>
+            <div class="queue-head-actions">
+              <button type="button" id="queueShuffleBtn" class="btn-mini-outline shuffle-btn" aria-pressed="false" title="シャッフル再生（現在の曲はそのまま、残りを並べ替え）">🔀 シャッフル</button>
+              <button type="button" id="saveCurrentQueueBtn" class="btn-mini-outline">🎫 チケット保存</button>
+            </div>
           </div>
           <div id="liveQueueList" class="track-list"></div>
         </div>
@@ -706,6 +715,7 @@
           <div id="miniTitle" class="mini-title">---</div>
           <div id="miniArtist" class="mini-artist">---</div>
         </div>
+        <button type="button" id="miniShuffleBtn" class="mini-btn shuffle-btn" aria-label="シャッフル再生" aria-pressed="false" title="シャッフル再生">🔀</button>
         <button type="button" id="miniPlayBtn" class="mini-btn" aria-label="再生/一時停止">▶</button>
         <button type="button" id="miniNextBtn" class="mini-btn" aria-label="次の曲">⏭</button>
         <button type="button" id="miniStageBtn" class="mini-stage-pill">🏟️</button>
@@ -876,7 +886,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227n"></script>
-  <script src="app.js?v=20261227n"></script>
+  <script src="favorites-data.js?v=20261227o"></script>
+  <script src="app.js?v=20261227o"></script>
 </body>
 </html>
