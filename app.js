@@ -905,6 +905,25 @@
     activeTicketDataUrl: '',
     pendingFinaleOffer: null,
 
+    // LIVE MAX 2026-12: sound quality + live immersion engines (all individually switchable)
+    spatialAudioEnabled: true,   // A1 binaural seat localisation (crossfeed + ITD + seat air)
+    subHarmEnabled: true,        // A2 sub-harmonic bass enhancer (audible harmonics of 20-40Hz)
+    earlyRefEnabled: true,       // A3 seat-dependent early reflections
+    bassMonoEnabled: true,       // sound quality: bass-mono M/S coherence
+    autoLevelEnabled: true,      // sound quality: slow auto level optimisation
+    chorusDetectEnabled: true,   // B5 chorus / peak detection auto staging
+    chorusState: { count: 0, lastAt: 0, energyEma: 0, hot: 0, lastDropAt: 0 },
+    motionPenlightEnabled: false, // B4 accelerometer penlight
+    motionState: { active: false, x: 0.5, y: 0.5, energy: 0, lastAt: 0, permission: 'unknown', shakeCount: 0 },
+    micSingEnabled: false,       // B6 sing along through venue reverb
+    micState: { active: false, error: '' },
+    countdownTarget: 0,          // B7 show start countdown (epoch ms)
+    countdownRunning: false,
+    countdownTimer: null,
+    afterglowEnabled: true,      // B8 post-show afterglow mode
+    afterglowActive: false,
+    sessionLog: { startedAt: Date.now(), tracksPlayed: [], chorusCount: 0, venueKey: DEFAULT_VENUE_KEY, maxHeat: 0, venueSwitches: 0 },
+
     // Background & Rendering Lifecycle
     isDocumentHidden: Boolean(document.hidden),
     rafId: null,
@@ -1072,6 +1091,26 @@
     ambienceToggleLabel: $('ambienceToggleLabel'),
     ambienceDesc: $('ambienceDesc'),
     penlightSwatches: $('penlightSwatches'),
+    // LIVE MAX (2026-12) controls & overlays
+    lmSpatialBtn: $('lmSpatialBtn'),
+    lmSubHarmBtn: $('lmSubHarmBtn'),
+    lmEarlyRefBtn: $('lmEarlyRefBtn'),
+    lmBassMonoBtn: $('lmBassMonoBtn'),
+    lmAutoLevelBtn: $('lmAutoLevelBtn'),
+    lmChorusBtn: $('lmChorusBtn'),
+    lmMotionBtn: $('lmMotionBtn'),
+    lmMicBtn: $('lmMicBtn'),
+    lmAfterglowBtn: $('lmAfterglowBtn'),
+    lmCountdownInput: $('lmCountdownInput'),
+    lmCountdownSetBtn: $('lmCountdownSetBtn'),
+    lmCountdownClearBtn: $('lmCountdownClearBtn'),
+    lmCountdownDisplay: $('lmCountdownDisplay'),
+    lmAfterglowOverlay: $('lmAfterglowOverlay'),
+    lmAfterglowTitle: $('lmAfterglowTitle'),
+    lmAfterglowStats: $('lmAfterglowStats'),
+    lmAfterglowCloseBtn: $('lmAfterglowCloseBtn'),
+    lmAfterglowAgainBtn: $('lmAfterglowAgainBtn'),
+    lmAfterglowTicketBtn: $('lmAfterglowTicketBtn'),
     liveQueueTitle: $('liveQueueTitle'),
     liveQueueSubtitle: $('liveQueueSubtitle'),
     liveQueueList: $('liveQueueList'),
@@ -2070,6 +2109,21 @@
       return curve;
     }
 
+    makeSubHarmCurve() {
+      // Asymmetric rectifier-style transfer for the sub band: a 30-60 Hz fundamental leaves the low-pass,
+      // and this curve folds it upward (2nd/3rd harmonics, 60-240 Hz) so small earbuds still render a
+      // felt "thump" where the original sub is physically inaudible. DC offset is removed downstream by HP 58 Hz.
+      const n = 4096;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / n - 1;
+        const even = 0.5 * (x * x);            // 2nd harmonic (octave-up) + DC
+        const odd = x * Math.abs(x);           // 3rd harmonic growl
+        curve[i] = Math.tanh(2.2 * x) * 0.42 + even * 0.95 + odd * 0.38 - 0.12;
+      }
+      return curve;
+    }
+
     initDsp() {
       if (this.dspReady || this.useFallback) return;
       try {
@@ -2178,6 +2232,13 @@
         this.analyser.smoothingTimeConstant = 0.76;
         this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
 
+        // LIVE MAX: high-resolution measurement tap on the processed master (not connected to speakers).
+        // Used for numeric verification of harmonics / low-band energy and the slow auto-level.
+        this.masterAnalyser = this.ctx.createAnalyser();
+        this.masterAnalyser.fftSize = 4096;
+        this.masterAnalyser.smoothingTimeConstant = 0.55;
+        this.masterFreqData = new Float32Array(this.masterAnalyser.frequencyBinCount);
+
         // Signal Routing
         this.sourceNode.connect(this.inputGain);
         this.inputGain.connect(this.subsonic);
@@ -2196,27 +2257,113 @@
         this.warmGain.connect(this.preBus);
 
         // Dry Path
+        // ---- LIVE MAX: Seat bus (dry + wet + slap + seat early reflections) ----
+        this.spatialIn = this.ctx.createGain();
+        this.spatialIn.gain.value = 1.0;
+
+        // Dry Path
         this.preBus.connect(this.dryGain);
-        this.dryGain.connect(this.masterBus);
+        this.dryGain.connect(this.spatialIn);
 
         // Stereo Reverb Path (Pre-Delay -> Convolver -> Wet LP -> Wet Gain)
         this.preBus.connect(this.preDelay);
         this.preDelay.connect(this.convolver);
         this.convolver.connect(this.wetLP);
         this.wetLP.connect(this.wetGain);
-        this.wetGain.connect(this.masterBus);
+        this.wetGain.connect(this.spatialIn);
 
         // Outdoor / Wall Slapback Reflection Path
         this.preBus.connect(this.slapDelay);
         this.slapDelay.connect(this.slapFilter);
         this.slapFilter.connect(this.slapGain);
-        this.slapGain.connect(this.masterBus);
+        this.slapGain.connect(this.spatialIn);
+
+        // ---- Seat-dependent early reflections (front = direct, back = walls/ceiling) ----
+        this.earlyDelay1 = this.ctx.createDelay(0.2);
+        this.earlyLP1 = this.ctx.createBiquadFilter();
+        this.earlyLP1.type = 'lowpass'; this.earlyLP1.frequency.value = 5200; this.earlyLP1.Q.value = 0.5;
+        this.earlyGain1 = this.ctx.createGain(); this.earlyGain1.gain.value = 0;
+        this.earlyDelay2 = this.ctx.createDelay(0.25);
+        this.earlyLP2 = this.ctx.createBiquadFilter();
+        this.earlyLP2.type = 'lowpass'; this.earlyLP2.frequency.value = 3200; this.earlyLP2.Q.value = 0.5;
+        this.earlyGain2 = this.ctx.createGain(); this.earlyGain2.gain.value = 0;
+        this.preBus.connect(this.earlyDelay1); this.earlyDelay1.connect(this.earlyLP1); this.earlyLP1.connect(this.earlyGain1); this.earlyGain1.connect(this.spatialIn);
+        this.preBus.connect(this.earlyDelay2); this.earlyDelay2.connect(this.earlyLP2); this.earlyLP2.connect(this.earlyGain2); this.earlyGain2.connect(this.spatialIn);
+
+        // ---- Sub-harmonic bass enhancer (20-40Hz fundamentals -> audible harmonics) ----
+        this.subHarmLP = this.ctx.createBiquadFilter();
+        this.subHarmLP.type = 'lowpass'; this.subHarmLP.frequency.value = 88; this.subHarmLP.Q.value = 0.7071;
+        this.subHarmShaper = this.ctx.createWaveShaper();
+        this.subHarmShaper.oversample = '4x';
+        this.subHarmShaper.curve = this.makeSubHarmCurve();
+        this.subHarmHP = this.ctx.createBiquadFilter();
+        this.subHarmHP.type = 'highpass'; this.subHarmHP.frequency.value = 58; this.subHarmHP.Q.value = 0.7071;
+        this.subHarmLP2 = this.ctx.createBiquadFilter();
+        this.subHarmLP2.type = 'lowpass'; this.subHarmLP2.frequency.value = 250; this.subHarmLP2.Q.value = 0.7071;
+        this.subHarmGain = this.ctx.createGain(); this.subHarmGain.gain.value = 0;
+        this.preBus.connect(this.subHarmLP); this.subHarmLP.connect(this.subHarmShaper); this.subHarmShaper.connect(this.subHarmHP);
+        this.subHarmHP.connect(this.subHarmLP2); this.subHarmLP2.connect(this.subHarmGain); this.subHarmGain.connect(this.masterBus);
+
+        // ---- Binaural seat localisation (inter-aural crossfeed + ITD + seat air tone) ----
+        this.spatialBypass = this.ctx.createGain(); this.spatialBypass.gain.value = 0;
+        this.spatialSplit = this.ctx.createChannelSplitter(2);
+        this.spatialMerge = this.ctx.createChannelMerger(2);
+        this.spL = this.ctx.createGain(); this.spL.gain.value = 1.0;
+        this.spR = this.ctx.createGain(); this.spR.gain.value = 1.0;
+        this.spXLR_LP = this.ctx.createBiquadFilter(); this.spXLR_LP.type = 'lowpass'; this.spXLR_LP.frequency.value = 1100; this.spXLR_LP.Q.value = 0.5;
+        this.spXRL_LP = this.ctx.createBiquadFilter(); this.spXRL_LP.type = 'lowpass'; this.spXRL_LP.frequency.value = 1100; this.spXRL_LP.Q.value = 0.5;
+        this.spXLR_Delay = this.ctx.createDelay(0.01); this.spXLR_Delay.delayTime.value = 0.0002;
+        this.spXRL_Delay = this.ctx.createDelay(0.01); this.spXRL_Delay.delayTime.value = 0.0002;
+        this.spXLR = this.ctx.createGain(); this.spXLR.gain.value = 0;
+        this.spXRL = this.ctx.createGain(); this.spXRL.gain.value = 0;
+        this.spatialTone = this.ctx.createBiquadFilter(); this.spatialTone.type = 'lowpass'; this.spatialTone.frequency.value = 20000; this.spatialTone.Q.value = 0.55;
+        this.spatialOut = this.ctx.createGain(); this.spatialOut.gain.value = 1;
+        this.spatialIn.connect(this.spatialBypass); this.spatialBypass.connect(this.masterBus);
+        this.spatialIn.connect(this.spatialSplit);
+        this.spatialSplit.connect(this.spL, 0); this.spL.connect(this.spatialMerge, 0, 0);
+        this.spatialSplit.connect(this.spR, 1); this.spR.connect(this.spatialMerge, 0, 1);
+        this.spatialSplit.connect(this.spXLR_LP, 0); this.spXLR_LP.connect(this.spXLR_Delay); this.spXLR_Delay.connect(this.spXLR); this.spXLR.connect(this.spatialMerge, 0, 1);
+        this.spatialSplit.connect(this.spXRL_LP, 1); this.spXRL_LP.connect(this.spXRL_Delay); this.spXRL_Delay.connect(this.spXRL); this.spXRL.connect(this.spatialMerge, 0, 0);
+        this.spatialMerge.connect(this.spatialTone); this.spatialTone.connect(this.spatialOut); this.spatialOut.connect(this.masterBus);
+
+        // ---- Master: bass-mono maker (M/S) keeps sub centred & phase-coherent ----
+        this.msIn = this.ctx.createGain(); this.msIn.gain.value = 1;
+        this.msBypass = this.ctx.createGain(); this.msBypass.gain.value = 0;
+        this.msSplit = this.ctx.createChannelSplitter(2);
+        this.msMerge = this.ctx.createChannelMerger(2);
+        this.msML = this.ctx.createGain(); this.msML.gain.value = 0.5;
+        this.msMR = this.ctx.createGain(); this.msMR.gain.value = 0.5;
+        this.msM = this.ctx.createGain(); this.msM.gain.value = 1.0;
+        this.msSL = this.ctx.createGain(); this.msSL.gain.value = 0.5;
+        this.msSR = this.ctx.createGain(); this.msSR.gain.value = -0.5;
+        this.msS = this.ctx.createGain(); this.msS.gain.value = 1.0;
+        this.msSHP = this.ctx.createBiquadFilter(); this.msSHP.type = 'highpass'; this.msSHP.frequency.value = 120; this.msSHP.Q.value = 0.7071;
+        this.msWidth = this.ctx.createGain(); this.msWidth.gain.value = 1.0;
+        this.msOutLM = this.ctx.createGain(); this.msOutLM.gain.value = 1.0;
+        this.msOutRM = this.ctx.createGain(); this.msOutRM.gain.value = 1.0;
+        this.msOutLS = this.ctx.createGain(); this.msOutLS.gain.value = 1.0;
+        this.msOutRS = this.ctx.createGain(); this.msOutRS.gain.value = -1.0;
+        this.masterBus.connect(this.msIn); this.msIn.connect(this.msSplit);
+        this.msSplit.connect(this.msML, 0); this.msML.connect(this.msM);
+        this.msSplit.connect(this.msMR, 1); this.msMR.connect(this.msM);
+        this.msSplit.connect(this.msSL, 0); this.msSL.connect(this.msS);
+        this.msSplit.connect(this.msSR, 1); this.msSR.connect(this.msS);
+        this.msS.connect(this.msSHP); this.msSHP.connect(this.msWidth);
+        this.msM.connect(this.msOutLM); this.msOutLM.connect(this.msMerge, 0, 0);
+        this.msM.connect(this.msOutRM); this.msOutRM.connect(this.msMerge, 0, 1);
+        this.msWidth.connect(this.msOutLS); this.msOutLS.connect(this.msMerge, 0, 0);
+        this.msWidth.connect(this.msOutRS); this.msOutRS.connect(this.msMerge, 0, 1);
+        this.msMerge.connect(this.compressor);
+        this.masterBus.connect(this.msBypass); this.msBypass.connect(this.compressor);
 
         // Mastering Output
-        this.masterBus.connect(this.compressor);
+        this.autoLevelGain = this.ctx.createGain();
+        this.autoLevelGain.gain.value = 1.0;
         this.compressor.connect(this.makeupGain);
-        this.makeupGain.connect(this.processedOutputGain);
+        this.makeupGain.connect(this.autoLevelGain);
+        this.autoLevelGain.connect(this.processedOutputGain);
         this.processedOutputGain.connect(this.analyser);
+        this.processedOutputGain.connect(this.masterAnalyser);
         this.sourceNode.connect(this.directOutputGain);
         this.directOutputGain.connect(this.analyser);
         this.analyser.connect(this.ctx.destination);
@@ -2524,6 +2671,11 @@
           warmMix: 0,
           makeup: 1.0,
           hapticBoost: 1.0,
+          spatial: null,
+          subHarmGain: 0,
+          early: { d1: 0.01, g1: 0, d2: 0.02, g2: 0 },
+          bassMono: false,
+          sideWidth: 1.0,
           limiter: { threshold: -3.5, knee: 6, ratio: 4.0, attack: 0.004, release: 0.18 }
         };
       }
@@ -2540,6 +2692,28 @@
       const vocalGain = clamp(preset.vocalGain + seat.vocalAdd, -4, 5.5);
       const limThresh = preset.limiterThresh != null ? preset.limiterThresh : (preset.warmMix > 0.01 ? -4.0 : -3.5);
       const limRatio = preset.limiterRatio != null ? preset.limiterRatio : 4.0;
+      // LIVE MAX: seat-dependent spatial & early-reflection model.
+      // front  = close to the PA stacks: strong direct sound, minimal crossfeed (pinpoint, in-your-face).
+      // center = reference seat: moderate crossfeed + ITD, balanced early energy.
+      // back   = far from stage: more inter-aural blending (wider ITD, more crossfeed), darker air tone and stronger wall/ceiling early reflections.
+      const spatialMap = {
+        front: { cf: 0.10, itd: 0.00012, tone: 20000, erD: 0.62, erG: 0.52 },
+        center: { cf: 0.20, itd: 0.00026, tone: 18000, erD: 1.0, erG: 1.0 },
+        back: { cf: 0.32, itd: 0.00044, tone: 12500, erD: 1.45, erG: 1.75 }
+      };
+      const sp = spatialMap[state.seatPosition] || spatialMap.center;
+      const baseEarlySec = clamp((geom.firstEarlyMs || 16) / 1000, 0.006, 0.045);
+      const earlyD1 = clamp(baseEarlySec * sp.erD, 0.004, 0.085);
+      const earlyD2 = clamp(earlyD1 * 1.72, 0.007, 0.14);
+      const erMaster = preset.earlyRefGain != null ? preset.earlyRefGain : 1.0;
+      const spatial = state.spatialAudioEnabled ? { cf: sp.cf, itd: sp.itd, tone: sp.tone } : null;
+      const subHarmGain = state.subHarmEnabled
+        ? clamp(0.055 + Math.max(0, preset.subGain) * 0.027 + Math.max(0, preset.punchGain || 0) * 0.012, 0.06, 0.22)
+        : 0;
+      const early = state.earlyRefEnabled
+        ? { d1: earlyD1, g1: 0.075 * sp.erG * erMaster, d2: earlyD2, g2: 0.046 * sp.erG * erMaster }
+        : { d1: earlyD1, g1: 0, d2: earlyD2, g2: 0 };
+      const sideWidth = preset.sideWidth != null ? clamp(preset.sideWidth, 0.9, 1.18) : 1.0;
       return {
         bypass: false,
         dry,
@@ -2561,6 +2735,11 @@
         warmMix: preset.warmMix,
         makeup: clamp(preset.makeup || 1.0, 0.9, 1.22),
         hapticBoost: clamp(preset.hapticBoost || 1.0, 0.8, 1.6),
+        spatial,
+        subHarmGain,
+        early,
+        bassMono: state.bassMonoEnabled,
+        sideWidth,
         limiter: {
           threshold: limThresh,
           knee: 5,
@@ -2637,6 +2816,41 @@
           this.slapGain.gain.setTargetAtTime(p.slapGain, t, tau);
 
           this.makeupGain.gain.setTargetAtTime(p.makeup, t, tau);
+
+          // ---- LIVE MAX: binaural seat localisation ----
+          if (p.spatial && this.spatialSplit) {
+            this.spatialBypass.gain.setTargetAtTime(0, t, tau);
+            this.spatialOut.gain.setTargetAtTime(1, t, tau);
+            this.spXLR.gain.setTargetAtTime(p.spatial.cf, t, tau);
+            this.spXRL.gain.setTargetAtTime(p.spatial.cf, t, tau);
+            this.spXLR_Delay.delayTime.setTargetAtTime(p.spatial.itd, t, tau);
+            this.spXRL_Delay.delayTime.setTargetAtTime(p.spatial.itd, t, tau);
+            this.spatialTone.frequency.setTargetAtTime(p.spatial.tone, t, tau);
+            // Slight direct-path compensation so the crossfeed never feels like a level drop
+            this.spL.gain.setTargetAtTime(1.0, t, tau);
+            this.spR.gain.setTargetAtTime(1.0, t, tau);
+          } else if (this.spatialBypass) {
+            this.spatialBypass.gain.setTargetAtTime(1, t, tau);
+            this.spatialOut.gain.setTargetAtTime(0, t, tau);
+          }
+
+          // ---- LIVE MAX: sub-harmonic bass enhancer ----
+          if (this.subHarmGain) this.subHarmGain.gain.setTargetAtTime(p.subHarmGain || 0, t, tau);
+
+          // ---- LIVE MAX: seat early reflections ----
+          if (this.earlyGain1) {
+            this.earlyDelay1.delayTime.setTargetAtTime(p.early.d1, t, tau);
+            this.earlyDelay2.delayTime.setTargetAtTime(p.early.d2, t, tau);
+            this.earlyGain1.gain.setTargetAtTime(p.early.g1, t, tau);
+            this.earlyGain2.gain.setTargetAtTime(p.early.g2, t, tau);
+          }
+
+          // ---- Sound quality: bass-mono M/S coherence + venue stereo width ----
+          if (this.msIn && this.msBypass) {
+            this.msIn.gain.setTargetAtTime(p.bassMono ? 1 : 0, t, tau);
+            this.msBypass.gain.setTargetAtTime(p.bassMono ? 0 : 1, t, tau);
+            this.msWidth.gain.setTargetAtTime(p.sideWidth || 1.0, t, tau);
+          }
         } catch (_) {}
       }
 
@@ -2659,7 +2873,13 @@
             ? this.irMeta[`${state.venue}:${state.seatPosition}`].seconds
             : 0;
           const mkPct = Math.round((p.makeup - 1) * 100);
-          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt}`;
+          const maxStage = [
+            p.bassMono ? '低域モノラルM/S' : 'M/S OFF',
+            p.spatial ? `客席定位 CF${Math.round(p.spatial.cf * 100)}%/ITD${(p.spatial.itd * 1000).toFixed(2)}ms` : '客席定位 OFF',
+            p.subHarmGain > 0 ? '倍音サブ' : '倍音サブ OFF',
+            p.early.g1 > 0 ? '座席別初期反射' : '初期反射 OFF'
+          ].join(' ・ ');
+          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}`;
         }
       }
 
@@ -2794,7 +3014,52 @@
         currentTrackSource: state.currentTrack ? (state.currentTrack.source || 'itunes') : null,
         currentTrackId: state.currentTrack ? state.currentTrack.id : null,
         currentDurationSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.duration) ? el.duration : 0; })(),
-        currentTimeSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.currentTime) ? el.currentTime : 0; })()
+        currentTimeSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.currentTime) ? el.currentTime : 0; })(),
+        // LIVE MAX (2026-12) engines & experience flags
+        liveMax: {
+          spatialAudioEnabled: state.spatialAudioEnabled,
+          subHarmEnabled: state.subHarmEnabled,
+          earlyRefEnabled: state.earlyRefEnabled,
+          bassMonoEnabled: state.bassMonoEnabled,
+          autoLevelEnabled: state.autoLevelEnabled,
+          chorusDetectEnabled: state.chorusDetectEnabled,
+          motionPenlightEnabled: state.motionPenlightEnabled,
+          motionActive: state.motionState.active,
+          motionPermission: state.motionState.permission,
+          motionShakeCount: state.motionState.shakeCount,
+          motionEvents: state.motionState.eventCount || 0,
+          motionX: Number((state.motionState.x || 0).toFixed(3)),
+          motionY: Number((state.motionState.y || 0).toFixed(3)),
+          motionEnergy: Number((state.motionState.energy || 0).toFixed(3)),
+          micSingEnabled: state.micSingEnabled,
+          micActive: state.micState.active,
+          micError: state.micState.error,
+          afterglowEnabled: state.afterglowEnabled,
+          afterglowActive: state.afterglowActive,
+          countdownTarget: state.countdownTarget,
+          countdownRunning: state.countdownRunning,
+          chorusCount: state.chorusState.count,
+          chorusHot: state.chorusState.hot,
+          chorusEnergyEma: Number((state.chorusState.energyEma || 0).toFixed(2)),
+          chorusQuietMs: state.chorusState.quietSince ? Math.round(performance.now() - state.chorusState.quietSince) : -1,
+          autoLevelGain: this.autoLevelGain ? Number(this.autoLevelGain.gain.value.toFixed(3)) : null,
+          spatial: eff.spatial || null,
+          subHarmGain: eff.subHarmGain || 0,
+          early: eff.early || null,
+          sideWidth: eff.sideWidth || 1.0,
+          sessionTracks: state.sessionLog.tracksPlayed.length,
+          sessionMaxHeat: state.sessionLog.maxHeat,
+          masterBands: this.lastMasterBands || null,
+          nodeGains: this.dspReady ? {
+            spatialBypass: this.spatialBypass ? Number(this.spatialBypass.gain.value.toFixed(3)) : null,
+            spatialCrossfeed: this.spXLR ? Number(this.spXLR.gain.value.toFixed(3)) : null,
+            spatialToneHz: this.spatialTone ? Math.round(this.spatialTone.frequency.value) : null,
+            subHarmNode: this.subHarmGain ? Number(this.subHarmGain.gain.value.toFixed(3)) : null,
+            earlyNode1: this.earlyGain1 ? Number(this.earlyGain1.gain.value.toFixed(3)) : null,
+            msIn: this.msIn ? Number(this.msIn.gain.value.toFixed(3)) : null,
+            msBypass: this.msBypass ? Number(this.msBypass.gain.value.toFixed(3)) : null
+          } : null
+        }
       };
     }
 
@@ -3045,8 +3310,15 @@
           if (!wasConfirmed) {
             this.updateDspBadge();
           }
+          this.runLiveMaxAnalysis(sum, peak, this.freqData);
           this.publishDebugState();
           return this.freqData;
+        }
+        // Silent / breakdown passage while still playing: let the chorus baseline decay and remember when the quiet part began
+        const qst = state.chorusState;
+        if (qst) {
+          if (state.chorusDetectEnabled && !qst.quietSince) qst.quietSince = performance.now();
+          qst.energyEma = (qst.energyEma || 0) * 0.955;
         }
       }
       // Smooth reactive synthetic beat spectrum fallback
@@ -3062,6 +3334,99 @@
         }
       }
       return this.freqData;
+    }
+
+    // LIVE MAX real-time analysis: slow auto-level optimisation + chorus / peak detection.
+    // Runs on the real post-DSP spectrum (analyser is after the mastering chain).
+    runLiveMaxAnalysis(sum, peak, bins) {
+      const now = performance.now();
+      if (now - (this._lastLiveMaxAt || 0) < 70) return;
+      this._lastLiveMaxAt = now;
+      const st = state.chorusState;
+      let lowSum = 0;
+      for (let i = 0; i < 6; i++) lowSum += bins[i];
+      const total = sum;
+      // Fine-grained master spectrum snapshot (dB) for numeric verification of the low band / harmonics
+      if (this.masterAnalyser && this.masterFreqData) {
+        try {
+          this.masterAnalyser.getFloatFrequencyData(this.masterFreqData);
+          const sr = this.ctx.sampleRate;
+          const binHz = sr / this.masterAnalyser.fftSize;
+          const bandMaxDb = (f0, f1) => {
+            const a = Math.max(1, Math.floor(f0 / binHz));
+            const b = Math.min(this.masterFreqData.length - 1, Math.ceil(f1 / binHz));
+            let m = -140;
+            for (let i = a; i <= b; i++) if (this.masterFreqData[i] > m) m = this.masterFreqData[i];
+            return Number(m.toFixed(1));
+          };
+          this.lastMasterBands = {
+            f55: bandMaxDb(50, 60),
+            f110: bandMaxDb(104, 116),
+            f165: bandMaxDb(159, 171),
+            f220: bandMaxDb(214, 226),
+            f330: bandMaxDb(324, 336),
+            f660: bandMaxDb(650, 670),
+            low: bandMaxDb(40, 250)
+          };
+        } catch (_) {}
+      }
+      // ---- Slow auto-level: gently lifts quiet masters and tames hot ones (max about ±1.3 dB) ----
+      if (state.autoLevelEnabled && this.autoLevelGain && this.ctx && !state.dspBypass && this.dspReady) {
+        const norm = clamp(total / (48 * 150), 0, 1.5);
+        st.levelEma = st.levelEma ? st.levelEma * 0.988 + norm * 0.012 : norm;
+        let target = 1.0;
+        if (st.levelEma > 0.03 && st.levelEma < 0.72) {
+          target = clamp(Math.pow(0.60 / st.levelEma, 0.32), 0.92, 1.13);
+        }
+        st.autoTarget = st.autoTarget ? st.autoTarget * 0.96 + target * 0.04 : target;
+        try { this.autoLevelGain.gain.setTargetAtTime(st.autoTarget, this.ctx.currentTime, 0.7); } catch (_) {}
+        this.lastAutoLevel = Number(st.autoTarget.toFixed(3));
+      }
+      // ---- Chorus / peak detection: energy surge over the recent baseline triggers live staging ----
+      const e = total / 48;
+      // Reset the chorus baseline when a new track begins (so the intro fade-in is not mistaken for a chorus)
+      const curId = state.currentTrack ? state.currentTrack.id : null;
+      if (st.trackId !== curId) {
+        st.trackId = curId;
+        st.trackStartAt = now;
+        st.energyEma = 0;
+        st.quietSince = 0;
+      }
+      const prevEma = st.energyEma || e;
+      st.energyEma = st.energyEma ? st.energyEma * 0.955 + e * 0.045 : e;
+      const bassShare = lowSum / Math.max(1, total);
+      const heatTarget = clamp((total / (48 * 135)) * (0.72 + bassShare * 0.75), 0, 1);
+      st.hot = st.hot * 0.93 + heatTarget * 0.07;
+      if (st.hot > state.sessionLog.maxHeat) state.sessionLog.maxHeat = Number(st.hot.toFixed(3));
+      if (state.chorusDetectEnabled && state.liveStagingEnabled && state.isPlaying) {
+        const rise = e / Math.max(1, prevEma);
+        if (e < prevEma * 0.8) {
+          // quiet passage (verse / breakdown): remember when it started
+          if (!st.quietSince) st.quietSince = now;
+        } else if (rise > 1.30 && e > 22) {
+          // real surge (chorus entry): at least 5 s into the track and outside the 9 s cooldown
+          if (now - (st.trackStartAt || now) > 5000 && now - (st.lastAt || 0) > 9000) {
+            st.lastAt = now;
+            st.count += 1;
+            state.sessionLog.chorusCount = st.count;
+            if (typeof triggerChorusBurst === 'function') triggerChorusBurst(st.hot, bassShare);
+          }
+          st.quietSince = 0;
+        }
+      }
+    }
+
+    // Lightweight tick used from onTimeUpdate so auto-level / chorus detection also work while the LIVE tab is hidden.
+    runLiveMaxTick() {
+      if (!this.dspReady || !this.analyser || this.useFallback || !state.isPlaying) return;
+      if (!state.autoLevelEnabled && !state.chorusDetectEnabled) return;
+      const now = performance.now();
+      if (now - (this._lastLiveMaxAt || 0) < 240) return;
+      this.analyser.getByteFrequencyData(this.freqData);
+      let sum = 0;
+      for (let i = 0; i < 48; i++) sum += this.freqData[i];
+      if (sum <= 24) return;
+      this.runLiveMaxAnalysis(sum, this.freqData[0], this.freqData);
     }
 
     // Synthesized Musical Star Chime when drawing constellation
@@ -3387,6 +3752,7 @@
         dom.stageTimeDur.textContent = formatTime(targetDur);
       }
       updateMediaSessionPosition(cur, dur || 30);
+      try { this.runLiveMaxTick(); } catch (_) {}
 
       if (state.isMedleyPlaying) {
         state.cometProgress = clamp(cur / targetDur, 0, 1);
@@ -4756,6 +5122,11 @@
 
     state.currentTrack = track;
     state.selectedTrack = track;
+    // LIVE MAX: today's show log (afterglow recap)
+    try {
+      state.sessionLog.tracksPlayed.push({ name: track.trackName, artist: track.artistName, at: Date.now() });
+      if (state.sessionLog.tracksPlayed.length > 200) state.sessionLog.tracksPlayed.shift();
+    } catch (_) {}
     hydrateTrackFromCache(track);
 
     // Local device track: resolve its Blob URL from IndexedDB if not yet attached (e.g. after reload or quota fallback)
@@ -7251,13 +7622,20 @@
     if (!state.dspBypass) {
       const calmCrowd = isConcertHallStage;
       const isSphereCrowd = stageStyle === 'sphere';
-      const swayAmp = isClubStage ? (0.7 + bass * 1.4) : calmCrowd ? (1.2 + bass * 2.5) : (4 + bass * 10);
-      const swayRate = isClubStage ? 0.9 : calmCrowd ? 1.4 : (3.6 + bass * 2.5);
+      // LIVE MAX: accelerometer penlight wave (B4) + chorus burst glow (B5)
+      const mo = state.motionState;
+      const motionOn = state.motionPenlightEnabled && mo.active && (now - (mo.lastAt || 0) < 3000);
+      const chorusKick = state.stageEffects.chorusBurst || 0;
+      const swayAmp = (isClubStage ? (0.7 + bass * 1.4) : calmCrowd ? (1.2 + bass * 2.5) : (4 + bass * 10))
+        * (motionOn ? (1.45 + mo.energy * 2.2) : 1) * (1 + chorusKick * 0.45);
+      const swayRate = (isClubStage ? 0.9 : calmCrowd ? 1.4 : (3.6 + bass * 2.5))
+        * (motionOn ? (1.12 + mo.energy * 0.9) : 1) * (1 + chorusKick * 0.22);
       for (let i = 0; i < crowdLights.length; i++) {
         const c = crowdLights[i];
-        const sway = Math.sin(t * swayRate + c.phase) * swayAmp;
+        const wavePhase = motionOn ? ((c.x - 0.5) * (mo.x - 0.5) * 8 + (c.y - 0.65) * (mo.y - 0.5) * 5) : 0;
+        const sway = Math.sin(t * swayRate + c.phase + wavePhase) * swayAmp;
         const cx = c.x * w + sway;
-        const cy = c.y * h - bass * (isClubStage ? 1 : calmCrowd ? 2 : 6) * c.row;
+        const cy = c.y * h - bass * (isClubStage ? 1 : calmCrowd ? 2 : 6) * c.row - chorusKick * 9 * c.row;
         const col = isSphereCrowd
           ? `hsl(${Math.round((i * 37 + t * 40) % 360)}, 95%, 65%)`
           : isClubStage
@@ -7266,11 +7644,11 @@
             ? (i % 3 === 0 ? '#fde68a' : i % 3 === 1 ? '#fbbf24' : '#f59e0b')
             : resolvePenlightColor(i);
         sCtx.fillStyle = col;
-        sCtx.globalAlpha = isClubStage
+        sCtx.globalAlpha = Math.min(1, (isClubStage
           ? (0.20 + c.row * 0.20)
-          : calmCrowd ? (0.24 + c.row * 0.28) : (0.45 + c.row * 0.45);
+          : calmCrowd ? (0.24 + c.row * 0.28) : (0.45 + c.row * 0.45)) + chorusKick * 0.30 + (motionOn ? mo.energy * 0.28 : 0));
         sCtx.beginPath();
-        sCtx.arc(cx, cy, (isClubStage ? 1.6 : 2.1) + c.row * 1.8, 0, Math.PI * 2);
+        sCtx.arc(cx, cy, (isClubStage ? 1.6 : 2.1) + c.row * 1.8 + chorusKick * 2.6 + (motionOn ? mo.energy * 1.9 : 0), 0, Math.PI * 2);
         sCtx.fill();
       }
       sCtx.globalAlpha = 1;
@@ -7370,6 +7748,10 @@
       sCtx.fillStyle = `rgba(255, 255, 255, ${state.stageEffects.flash * 0.48})`;
       sCtx.fillRect(0, 0, w, h);
       state.stageEffects.flash *= 0.88;
+    }
+    if (state.stageEffects.chorusBurst) {
+      state.stageEffects.chorusBurst *= 0.90;
+      if (state.stageEffects.chorusBurst < 0.01) state.stageEffects.chorusBurst = 0;
     }
 
     sCtx.restore();
@@ -7489,6 +7871,10 @@
     state.stagingEventsCount += 1;
     audioEngine.playInterTrackApplause();
     if (state.bassHapticsEnabled) vibrate([12, 40, 12]);
+    // B7: every few tracks a PA-style announcement rolls through the venue PA ("まもなく開演です")
+    if (state.liveStagingEnabled && state.stagingEventsCount % 4 === 0) {
+      setTimeout(() => { try { playPaAnnouncement(); } catch (_) {} }, 260);
+    }
     audioEngine.publishDebugState();
   }
 
@@ -8397,9 +8783,400 @@
       audioEngine.publishDebugState();
       return;
     }
+    if (state.afterglowEnabled) {
+      // B8: Afterglow mode — applause, lingering venue tail and a recap; the ticket is one tap away.
+      showAfterglowOverlay(title, tracks);
+      showToast('🌙 全曲終演 — 余韻モードで今日の参戦を振り返ろう');
+      return;
+    }
     const stub = buildTicketStubData(title, tracks, 'finale');
     openTicketCardModal(stub, { isFinale: true });
     showToast('🎉 全曲終演！参戦記念デジタルチケットを発行しました');
+  }
+
+  // -----------------------------
+  // LIVE MAX (2026-12): Sound Quality + Live Immersion Engines
+  // -----------------------------
+  function playPaChime() {
+    try {
+      const ctx = audioEngine.ensureSfxContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      [659.25, 880.0, 1318.51].forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + i * 0.22);
+        g.gain.setValueAtTime(0.0001, now + i * 0.22);
+        g.gain.exponentialRampToValueAtTime(0.16, now + i * 0.22 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.22 + 0.7);
+        osc.connect(g);
+        audioEngine.playCrowdOut(ctx, g);
+        osc.start(now + i * 0.22);
+        osc.stop(now + i * 0.22 + 0.75);
+      });
+    } catch (_) {}
+  }
+
+  // PA-style venue announcement between set blocks ("まもなく開演です") — chime + optional Japanese voice
+  function playPaAnnouncement(text) {
+    playPaChime();
+    try {
+      if (typeof window.speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined' && !state.isDocumentHidden) {
+        const u = new SpeechSynthesisUtterance(text || 'まもなく開演です。ごゆっくりお楽しみください。');
+        u.lang = 'ja-JP';
+        u.rate = 0.95;
+        u.pitch = 0.92;
+        u.volume = 0.75;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const ja = voices.find((v) => /^ja/i.test(v.lang));
+        if (ja) u.voice = ja;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    } catch (_) {}
+    if (dom.stageEncoreBanner && dom.stageEncoreBannerText) showEncoreBanner('🔔 場内アナウンス — まもなく開演です');
+  }
+
+  // B5: Chorus / peak detection auto staging — fires cheer, penlight burst, heat rise & flash
+  function triggerChorusBurst(heat = 0.6, bassShare = 0.3) {
+    if (!state.liveStagingEnabled) return;
+    state.lastStagingEvent = 'chorus';
+    state.stagingEventsCount += 1;
+    state.stageEffects.chorusBurst = clamp(0.55 + heat * 0.55 + bassShare * 0.25, 0.45, 1.0);
+    state.stageEffects.flash = Math.max(state.stageEffects.flash || 0, 0.42 + heat * 0.35);
+    audioEngine.playStageSfx('cheer');
+    if (state.bassHapticsEnabled) vibrate([16, 30, 26]);
+    const rect = sCanvas.getBoundingClientRect();
+    const w = rect.width || 360;
+    const h = rect.height || 320;
+    for (let i = 0; i < 40; i++) {
+      state.stageEffects.particles.push({
+        x: Math.random() * w,
+        y: h * (0.56 + Math.random() * 0.36),
+        vy: -(1.8 + Math.random() * 3.6),
+        vx: (Math.random() - 0.5) * 1.8,
+        r: 2.4 + Math.random() * 3.8,
+        color: i % 3 === 0 ? '#fbbf24' : i % 3 === 1 ? '#f43f5e' : resolvePenlightColor(i),
+        life: 1
+      });
+    }
+    showEncoreBanner('🔥 サビ突入!! 客席のボルテージ MAX!!');
+    showToast('🔥 サビ検知 — ペンライト＆歓声が爆発！');
+    audioEngine.publishDebugState();
+  }
+
+  // B4: Accelerometer-driven penlight wave (iOS permission aware; drag fallback already works on canvas)
+  function handleDeviceMotion(e) {
+    const m = state.motionState;
+    if (!state.motionPenlightEnabled) return;
+    const a = e.accelerationIncludingGravity || e.acceleration;
+    if (!a) return;
+    const now = performance.now();
+    const ax = a.x || 0;
+    const ay = a.y || 0;
+    const az = a.z || 0;
+    m.x = clamp(m.x * 0.82 + clamp(0.5 + ax / 14, 0, 1) * 0.18, 0, 1);
+    m.y = clamp(m.y * 0.82 + clamp(0.5 + ay / 14, 0, 1) * 0.18, 0, 1);
+    const mag = Math.hypot(ax, ay, az);
+    const shake = clamp(Math.abs(mag - 9.81) / 13, 0, 1);
+    m.energy = m.energy * 0.86 + shake * 0.14;
+    if (shake > 0.55 && now - (m.lastShakeAt || 0) > 170) {
+      m.lastShakeAt = now;
+      m.shakeCount += 1;
+      if (state.bassHapticsEnabled) vibrate(10);
+    }
+    m.lastAt = now;
+    m.active = true;
+    m.eventCount = (m.eventCount || 0) + 1;
+  }
+
+  async function toggleMotionPenlight() {
+    if (state.motionPenlightEnabled) {
+      state.motionPenlightEnabled = false;
+      state.motionState.active = false;
+      window.removeEventListener('devicemotion', handleDeviceMotion);
+      showToast('📱 センサー連動ペンライト OFF');
+      updateLiveMaxUI();
+      audioEngine.publishDebugState();
+      return;
+    }
+    if (typeof window.DeviceMotionEvent === 'undefined') {
+      showToast('📱 この端末は加速度センサー非対応：ステージを指でドラッグするとペンライトを振れます');
+      return;
+    }
+    if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        const res = await window.DeviceMotionEvent.requestPermission();
+        state.motionState.permission = res;
+        if (res !== 'granted') {
+          showToast('📱 モーションセンサーの許可が必要です（ブラウザ設定から許可してください）');
+          audioEngine.publishDebugState();
+          return;
+        }
+      } catch (err) {
+        state.motionState.permission = 'denied';
+        showToast('📱 モーション許可を取得できませんでした。画面ドラッグで代用できます');
+        audioEngine.publishDebugState();
+        return;
+      }
+    } else {
+      state.motionState.permission = 'granted';
+    }
+    window.addEventListener('devicemotion', handleDeviceMotion);
+    state.motionPenlightEnabled = true;
+    state.motionState.active = true;
+    state.motionState.lastAt = performance.now();
+    showToast('📱 センサー連動ペンライト ON — スマホを振ると客席の光の波が流れます');
+    updateLiveMaxUI();
+    audioEngine.publishDebugState();
+  }
+
+  // B6: Sing along through the venue's own impulse response
+  async function toggleMicSing() {
+    if (state.micSingEnabled) { stopMicSing(); return; }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      state.micState.error = 'unsupported';
+      showToast('🎤 このブラウザはマイク入力に対応していません');
+      audioEngine.publishDebugState();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        video: false
+      });
+      if (!audioEngine.ctx) audioEngine.initDsp();
+      const ctx = audioEngine.ctx || audioEngine.ensureSfxContext();
+      if (!ctx) throw new Error('noctx');
+      if (ctx.state !== 'running') { try { await ctx.resume(); } catch (_) {} }
+      const src = ctx.createMediaStreamSource(stream);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 110; hp.Q.value = 0.7071;
+      const dry = ctx.createGain(); dry.gain.value = 0.22;
+      const wet = ctx.createGain(); wet.gain.value = 0.62;
+      src.connect(hp);
+      hp.connect(dry);
+      dry.connect(audioEngine.analyser || ctx.destination);
+      if (audioEngine.dspReady && audioEngine.convolver) {
+        hp.connect(wet);
+        wet.connect(audioEngine.convolver);
+      }
+      state.micNodes = { stream, src, hp, dry, wet };
+      state.micSingEnabled = true;
+      state.micState.active = true;
+      state.micState.error = '';
+      showToast('🎤 マイク合唱 ON — あなたの声が会場の残響を通って返ります（ヘッドホン推奨）');
+      updateLiveMaxUI();
+      audioEngine.publishDebugState();
+    } catch (err) {
+      state.micState.error = (err && err.name) ? err.name : 'error';
+      state.micSingEnabled = false;
+      state.micState.active = false;
+      showToast(state.micState.error === 'NotAllowedError'
+        ? '🎤 マイク権限が拒否されました（ブラウザのサイト設定からマイクを許可してください）'
+        : '🎤 マイクを開始できませんでした（マイクが未接続か使用中です）');
+      updateLiveMaxUI();
+      audioEngine.publishDebugState();
+    }
+  }
+
+  function stopMicSing() {
+    try {
+      const n = state.micNodes;
+      if (n) {
+        try { n.src.disconnect(); } catch (_) {}
+        try { n.hp.disconnect(); } catch (_) {}
+        try { n.dry.disconnect(); } catch (_) {}
+        try { n.wet.disconnect(); } catch (_) {}
+        if (n.stream && n.stream.getTracks) n.stream.getTracks().forEach((t) => t.stop());
+      }
+    } catch (_) {}
+    state.micNodes = null;
+    state.micSingEnabled = false;
+    state.micState.active = false;
+    showToast('🎤 マイク合唱 OFF');
+    updateLiveMaxUI();
+    audioEngine.publishDebugState();
+  }
+
+  // B7: Show-start countdown (from a clock time entered in the LIVE tab)
+  function setShowCountdownFromInput() {
+    const raw = dom.lmCountdownInput ? dom.lmCountdownInput.value : '';
+    if (!/^\d{2}:\d{2}$/.test(raw)) {
+      showToast('⏱ 開演時刻を入力してください（例 18:30）');
+      return;
+    }
+    const [hh, mm] = raw.split(':').map(Number);
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mm, 0, 0);
+    if (target.getTime() <= now.getTime() + 1000) target.setDate(target.getDate() + 1);
+    state.countdownTarget = target.getTime();
+    state.countdownRunning = true;
+    try { localStorage.setItem('sonic_galaxy_countdown_v1', JSON.stringify({ target: state.countdownTarget, hhmm: raw })); } catch (_) {}
+    startCountdownTicker();
+    updateCountdownDisplay();
+    showToast(`⏱ 開演カウントダウン開始 — ${hh}:${mm} 開演`);
+    audioEngine.publishDebugState();
+  }
+
+  function clearShowCountdown() {
+    state.countdownRunning = false;
+    state.countdownTarget = 0;
+    if (state.countdownTimer) { clearInterval(state.countdownTimer); state.countdownTimer = null; }
+    try { localStorage.removeItem('sonic_galaxy_countdown_v1'); } catch (_) {}
+    updateCountdownDisplay();
+    showToast('⏱ 開演カウントダウンを解除しました');
+    audioEngine.publishDebugState();
+  }
+
+  function startCountdownTicker() {
+    if (state.countdownTimer) clearInterval(state.countdownTimer);
+    state.countdownTimer = setInterval(updateCountdownDisplay, 1000);
+  }
+
+  function updateCountdownDisplay() {
+    if (!dom.lmCountdownDisplay) return;
+    if (!state.countdownTarget) {
+      dom.lmCountdownDisplay.textContent = '開演時刻をセットするとカウントダウン開始';
+      return;
+    }
+    const diff = state.countdownTarget - Date.now();
+    if (diff <= 0) {
+      dom.lmCountdownDisplay.textContent = '🎉 開演時刻です！ SHOWTIME!!';
+      if (state.countdownRunning) {
+        state.countdownRunning = false;
+        if (state.countdownTimer) { clearInterval(state.countdownTimer); state.countdownTimer = null; }
+        playPaAnnouncement('まもなく開演です。ごゆっくりお楽しみください。');
+        if (state.liveStagingEnabled && typeof startOpeningBlackoutLive === 'function') {
+          setTimeout(() => startOpeningBlackoutLive(), 1800);
+        }
+        audioEngine.publishDebugState();
+      }
+      return;
+    }
+    const total = Math.floor(diff / 1000);
+    const hh = String(Math.floor(total / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    dom.lmCountdownDisplay.textContent = `🔥 開演まで ${hh}:${mm}:${ss}`;
+  }
+
+  // B8: Afterglow mode — applause, lingering reverb and a recap of today's show
+  function showAfterglowOverlay(title, tracks) {
+    state.afterglowActive = true;
+    state.afterglowData = { title, tracks: [...tracks] };
+    const venue = VENUES[resolveVenueKey(state.venue)] || VENUES[DEFAULT_VENUE_KEY];
+    const log = state.sessionLog;
+    const mins = Math.max(1, Math.round((Date.now() - log.startedAt) / 60000));
+    const heatPct = Math.round(clamp(log.maxHeat || 0, 0, 1) * 100);
+    if (dom.lmAfterglowTitle) dom.lmAfterglowTitle.textContent = `🌙 終演 — ${title}`;
+    if (dom.lmAfterglowStats) {
+      dom.lmAfterglowStats.innerHTML = `
+        <div class="afterglow-row"><span>会場</span><b>${escapeHtml(venue.name)} ・ ${escapeHtml(getSeatLabel(state.venue, state.seatPosition))}</b></div>
+        <div class="afterglow-row"><span>セトリ</span><b>全${tracks.length}曲</b></div>
+        <div class="afterglow-row"><span>再生した曲</span><b>${log.tracksPlayed.length}曲</b></div>
+        <div class="afterglow-row"><span>サビ検知</span><b>${log.chorusCount}回</b></div>
+        <div class="afterglow-row"><span>最高熱狂</span><b>${heatPct}%</b></div>
+        <div class="afterglow-row"><span>参戦時間</span><b>約${mins}分</b></div>
+        <div class="afterglow-row"><span>ペンライト振り</span><b>${state.motionState.shakeCount}回</b></div>
+      `;
+    }
+    if (dom.lmAfterglowOverlay) dom.lmAfterglowOverlay.classList.remove('hidden');
+    audioEngine.playInterTrackApplause();
+    if (state.bassHapticsEnabled) vibrate([14, 50, 14, 50, 20]);
+    audioEngine.publishDebugState();
+  }
+
+  function closeAfterglowOverlay() {
+    state.afterglowActive = false;
+    if (dom.lmAfterglowOverlay) dom.lmAfterglowOverlay.classList.add('hidden');
+    audioEngine.publishDebugState();
+  }
+
+  function replayFromAfterglow() {
+    const data = state.afterglowData;
+    closeAfterglowOverlay();
+    if (data && data.tracks && data.tracks.length) {
+      state.liveQueue = data.tracks.map((t) => Object.assign({}, t));
+      state.liveQueueTitle = data.title;
+      state.liveQueueIndex = 0;
+      renderLiveQueue();
+      switchTab('live');
+      playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true, skipAttempts: 0 });
+      showToast('🎬 アンコール再演スタート！');
+    }
+  }
+
+  function updateLiveMaxUI() {
+    const bind = (btn, on, label) => {
+      if (!btn) return;
+      btn.classList.toggle('active', !!on);
+      btn.setAttribute('aria-pressed', String(!!on));
+      if (label) btn.textContent = label;
+    };
+    bind(dom.lmSpatialBtn, state.spatialAudioEnabled, `🎧 客席バイノーラル定位 ${state.spatialAudioEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmSubHarmBtn, state.subHarmEnabled, `🔊 超低域 倍音サブ ${state.subHarmEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmEarlyRefBtn, state.earlyRefEnabled, `🪞 座席別 初期反射 ${state.earlyRefEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmBassMonoBtn, state.bassMonoEnabled, `🧲 低域モノラルM/S ${state.bassMonoEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmAutoLevelBtn, state.autoLevelEnabled, `📈 自動音量最適化 ${state.autoLevelEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmChorusBtn, state.chorusDetectEnabled, `🔥 サビ検知オート演出 ${state.chorusDetectEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmMotionBtn, state.motionPenlightEnabled, `📱 センサー連動ペンライト ${state.motionPenlightEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmMicBtn, state.micSingEnabled, `🎤 マイクで合唱 ${state.micSingEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmAfterglowBtn, state.afterglowEnabled, `🌙 終演後の余韻モード ${state.afterglowEnabled ? 'ON' : 'OFF'}`);
+    updateCountdownDisplay();
+  }
+
+  function setupLiveMaxControls() {
+    const toggle = (btn, key, msgOn, msgOff) => {
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        state[key] = !state[key];
+        showToast(state[key] ? msgOn : msgOff);
+        updateLiveMaxUI();
+        audioEngine.applyAcousticSettings();
+        audioEngine.publishDebugState();
+      });
+    };
+    toggle(dom.lmSpatialBtn, 'spatialAudioEnabled', '🎧 客席バイノーラル定位 ON — イヤホンで前後・頭外感が広がります', '🎧 客席バイノーラル定位 OFF（通常ステレオ）');
+    toggle(dom.lmSubHarmBtn, 'subHarmEnabled', '🔊 超低域 倍音サブ ON — 小型イヤホンでも重低音の「ドン」を体感', '🔊 超低域 倍音サブ OFF');
+    toggle(dom.lmEarlyRefBtn, 'earlyRefEnabled', '🪞 座席別 初期反射 ON — 後方席ほど壁・天井の反射が増えます', '🪞 座席別 初期反射 OFF');
+    toggle(dom.lmBassMonoBtn, 'bassMonoEnabled', '🧲 低域モノラルM/S ON — 低音がセンターに集まりタイトで濁りにくくなります', '🧲 低域モノラルM/S OFF（原音のまま）');
+    toggle(dom.lmAutoLevelBtn, 'autoLevelEnabled', '📈 自動音量最適化 ON — 曲ごとの音量差をゆるやかに揃えます', '📈 自動音量最適化 OFF');
+    toggle(dom.lmChorusBtn, 'chorusDetectEnabled', '🔥 サビ検知オート演出 ON — 盛り上がりを検知して歓声・ペンライトが爆発', '🔥 サビ検知オート演出 OFF');
+    toggle(dom.lmAfterglowBtn, 'afterglowEnabled', '🌙 終演後の余韻モード ON', '🌙 終演後の余韻モード OFF');
+    if (dom.lmMotionBtn) dom.lmMotionBtn.addEventListener('click', () => { toggleMotionPenlight(); });
+    if (dom.lmMicBtn) dom.lmMicBtn.addEventListener('click', () => { toggleMicSing(); });
+    if (dom.lmCountdownSetBtn) dom.lmCountdownSetBtn.addEventListener('click', setShowCountdownFromInput);
+    if (dom.lmCountdownClearBtn) dom.lmCountdownClearBtn.addEventListener('click', clearShowCountdown);
+    if (dom.lmAfterglowCloseBtn) dom.lmAfterglowCloseBtn.addEventListener('click', () => {
+      const data = state.afterglowData;
+      closeAfterglowOverlay();
+      if (data) {
+        const stub = buildTicketStubData(data.title, data.tracks, 'finale');
+        openTicketCardModal(stub, { isFinale: true });
+      }
+    });
+    if (dom.lmAfterglowAgainBtn) dom.lmAfterglowAgainBtn.addEventListener('click', replayFromAfterglow);
+    if (dom.lmAfterglowTicketBtn) dom.lmAfterglowTicketBtn.addEventListener('click', () => {
+      const data = state.afterglowData;
+      closeAfterglowOverlay();
+      if (data) {
+        const stub = buildTicketStubData(data.title, data.tracks, 'finale');
+        openTicketCardModal(stub, { isFinale: true });
+      }
+    });
+    // Restore saved countdown
+    try {
+      const saved = JSON.parse(localStorage.getItem('sonic_galaxy_countdown_v1') || 'null');
+      if (saved && saved.target && saved.target > Date.now() - 3600000) {
+        state.countdownTarget = saved.target;
+        state.countdownRunning = saved.target > Date.now();
+        if (dom.lmCountdownInput && saved.hhmm) dom.lmCountdownInput.value = saved.hhmm;
+        startCountdownTicker();
+      }
+    } catch (_) {}
+    updateLiveMaxUI();
   }
 
   // -----------------------------
@@ -9073,6 +9850,7 @@
   syncAcousticControlUI();
   audioEngine.applyAcousticSettings();
   initDualPenlightControls();
+  setupLiveMaxControls();
   loadTickets();
   loadTicketStubs();
   ensureRenderLoop();
@@ -9120,7 +9898,13 @@
         requestLocalReselect(t.id);
         return;
       }
-      if (!state.liveQueue.some((x) => x.id === t.id)) {
+      // Tapping ▶ on a local song should play through the local library, not dead-end after one song.
+      // If the current queue is not already a local run (2+ local tracks), rebuild the queue from the
+      // whole local library and start at the tapped track so playback continues automatically.
+      const localInQueue = state.liveQueue.filter((x) => x && x.source === 'local_file').length;
+      if (localInQueue < 2 && state.localLibrary.length > 1) {
+        addLocalTracksToQueue(state.localLibrary, { replace: true, title: `📂 ローカル音源ライブセトリ (${state.localLibrary.length}曲)` });
+      } else if (!state.liveQueue.some((x) => x.id === t.id)) {
         addLocalTracksToQueue([t], { replace: state.liveQueue.length === 0 });
       }
       const qIdx = state.liveQueue.findIndex((x) => x.id === t.id);
@@ -9191,3 +9975,4 @@
   initLocalLibrary();
   loadUniverse('allstar');
 })();
+

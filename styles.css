@@ -3475,3 +3475,146 @@ button:active {
   letter-spacing: 0.01em;
   word-break: break-word;
 }
+
+/* ============================================================
+   LIVE MAX (2026-12): Sound Quality + Live Immersion Engines
+   ============================================================ */
+.live-max-card {
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(160deg, rgba(15, 23, 42, 0.92), rgba(30, 27, 75, 0.86));
+}
+.lm-section-label {
+  margin: 10px 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #93c5fd;
+}
+.live-max-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.live-max-toggles .toggle-pill {
+  font-size: 11.5px;
+  padding: 7px 11px;
+  line-height: 1.25;
+}
+.lm-countdown {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.lm-countdown-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+}
+.lm-countdown-input {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 10px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color-scheme: dark;
+}
+.lm-countdown-btn {
+  font-size: 11px;
+  padding: 5px 10px;
+}
+.lm-countdown-display {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fca5a5;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Afterglow (post-show) overlay */
+.afterglow-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 30%, rgba(49, 46, 129, 0.92), rgba(2, 6, 23, 0.97) 70%);
+  overflow-y: auto;
+}
+.afterglow-overlay.hidden { display: none; }
+.afterglow-glow {
+  position: absolute;
+  inset: -20%;
+  background: radial-gradient(circle at 50% 40%, rgba(251, 191, 36, 0.18), transparent 55%);
+  animation: afterglowPulse 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes afterglowPulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.afterglow-card {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  border-radius: 22px;
+  padding: 22px 18px 18px;
+  background: linear-gradient(165deg, rgba(15, 23, 42, 0.94), rgba(30, 27, 75, 0.92));
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 40px rgba(251, 191, 36, 0.12);
+  text-align: center;
+}
+.afterglow-moon {
+  font-size: 34px;
+  margin-bottom: 4px;
+  filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.7));
+}
+.afterglow-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 800;
+  color: #fef3c7;
+  word-break: break-word;
+}
+.afterglow-sub {
+  margin: 0 0 14px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+.afterglow-stats {
+  text-align: left;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 8px 12px;
+  margin-bottom: 14px;
+}
+.afterglow-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.16);
+  font-size: 12px;
+}
+.afterglow-row:last-child { border-bottom: none; }
+.afterglow-row span { color: #94a3b8; }
+.afterglow-row b { color: #f8fafc; font-weight: 700; text-align: right; }
+.afterglow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.afterglow-actions button {
+  font-size: 12px;
+  padding: 9px 14px;
+  border-radius: 12px;
+}

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227l" />
+  <link rel="stylesheet" href="styles.css?v=20261227m" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -355,6 +355,38 @@
             <button type="button" id="bassHapticsToggleBtn" class="toggle-pill" aria-pressed="false" title="Android低音ピーク連動バイブレーション">
               <span class="dot"></span><span id="bassHapticsToggleLabel">📳 低音バイブ OFF</span>
             </button>
+          </div>
+        </div>
+
+        <!-- LIVE MAX 2026-12: Sound Quality + Live Immersion Engines -->
+        <div class="glass-card live-max-card" id="liveMaxCard">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">🚀 LIVE MAX — 最強音質 × LIVE感エンジン</h2>
+              <p class="card-desc">音質・定位・迫力を底上げする5つのDSPと、会場の熱狂を最大化する体験機能。すべて個別にON/OFFできます。</p>
+            </div>
+          </div>
+          <div class="lm-section-label">🎚️ 音質・定位・迫力（DSP）</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmSpatialBtn" class="toggle-pill active" aria-pressed="true" title="客席別バイノーラル定位（クロスフィード＋ITD＋空気感）">🎧 客席バイノーラル定位 ON</button>
+            <button type="button" id="lmSubHarmBtn" class="toggle-pill active" aria-pressed="true" title="20〜40Hz帯の倍音を生成して小型イヤホンでも重低音のドンを体感">🔊 超低域 倍音サブ ON</button>
+            <button type="button" id="lmEarlyRefBtn" class="toggle-pill active" aria-pressed="true" title="最前列は直接音、後方席は壁・天井の初期反射が増える">🪞 座席別 初期反射 ON</button>
+            <button type="button" id="lmBassMonoBtn" class="toggle-pill active" aria-pressed="true" title="低域をセンターに集めるM/S処理。低音がタイトで濁りにくい">🧲 低域モノラルM/S ON</button>
+            <button type="button" id="lmAutoLevelBtn" class="toggle-pill active" aria-pressed="true" title="曲ごとの音量差をゆるやかに最適化（最大±1.3dB）">📈 自動音量最適化 ON</button>
+          </div>
+          <div class="lm-section-label">🔥 LIVE演出・体験</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmChorusBtn" class="toggle-pill active" aria-pressed="true" title="音量と低音エネルギーからサビ入りを検知して歓声・ペンライト爆発・客席熱上昇">🔥 サビ検知オート演出 ON</button>
+            <button type="button" id="lmMotionBtn" class="toggle-pill" aria-pressed="false" title="スマホの加速度センサーでペンライトの光の波を操作（iOSは許可が必要／非対応端末は画面ドラッグで代用）">📱 センサー連動ペンライト OFF</button>
+            <button type="button" id="lmMicBtn" class="toggle-pill" aria-pressed="false" title="マイク入力を会場の残響に通して返す合唱・コール練習モード（ヘッドホン推奨）">🎤 マイクで合唱 OFF</button>
+            <button type="button" id="lmAfterglowBtn" class="toggle-pill active" aria-pressed="true" title="終演後に拍手・余韻・今日の参戦記録を表示">🌙 終演後の余韻モード ON</button>
+          </div>
+          <div class="lm-countdown">
+            <span class="lm-countdown-label">⏱ 開演カウントダウン</span>
+            <input type="time" id="lmCountdownInput" class="lm-countdown-input" aria-label="開演時刻" />
+            <button type="button" id="lmCountdownSetBtn" class="btn-outline lm-countdown-btn">セット</button>
+            <button type="button" id="lmCountdownClearBtn" class="btn-ghost lm-countdown-btn">解除</button>
+            <span id="lmCountdownDisplay" class="lm-countdown-display">開演時刻をセットするとカウントダウン開始</span>
           </div>
         </div>
 
@@ -725,6 +757,22 @@
     <button type="button" id="blackoutSkipBtn" class="blackout-skip-btn">スキップして今すぐ開始 ⏭</button>
   </div>
 
+  <!-- Overlay 1.5: Afterglow Mode (post-show lingering applause & recap) -->
+  <div id="lmAfterglowOverlay" class="afterglow-overlay hidden" role="dialog" aria-modal="true" aria-label="終演後の余韻モード">
+    <div class="afterglow-glow" aria-hidden="true"></div>
+    <div class="afterglow-card">
+      <div class="afterglow-moon">🌙</div>
+      <h3 id="lmAfterglowTitle" class="afterglow-title">🌙 終演 — 余韻</h3>
+      <p class="afterglow-sub">拍手と残響が会場に溶けていく… 今日の参戦記録</p>
+      <div id="lmAfterglowStats" class="afterglow-stats"></div>
+      <div class="afterglow-actions">
+        <button type="button" id="lmAfterglowAgainBtn" class="btn-primary-glow">🎬 アンコール再演</button>
+        <button type="button" id="lmAfterglowTicketBtn" class="btn-outline">🎫 参戦記念チケット</button>
+        <button type="button" id="lmAfterglowCloseBtn" class="btn-ghost">✕ 閉じる</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Overlay 2: Fullscreen Dual Penlight Mode -->
   <div id="dualPenlightOverlay" class="dual-penlight-overlay hidden" role="dialog" aria-modal="true" aria-label="2本持ちペンライト全画面モード">
     <canvas id="dualPenlightCanvas" class="dual-penlight-canvas"></canvas>
@@ -826,7 +874,7 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227l"></script>
-  <script src="app.js?v=20261227l"></script>
+  <script src="favorites-data.js?v=20261227m"></script>
+  <script src="app.js?v=20261227m"></script>
 </body>
 </html>
