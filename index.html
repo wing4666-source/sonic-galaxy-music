@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227o" />
+  <link rel="stylesheet" href="styles.css?v=20261227p" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -396,6 +396,128 @@
           </div>
         </div>
 
+        <!-- LIVE MAX FINAL 2026-12-29: crossfade / BPM DJ / personal EQ / hearing / head tracking / exterior ambience / output profile / monitor -->
+        <div class="glass-card live-max-card livemax-final-card" id="liveMaxFinalCard">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">✨ LIVE MAX 完成形 — 音質・LIVE感 追加エンジン</h2>
+              <p class="card-desc">曲間クロスフェード・パーソナルEQ・頭の向き連動・BPM自動DJ・会場の外の環境音・コール練習・出力別プロファイルをすべて搭載。ON/OFFは各ボタンで切替できます。</p>
+            </div>
+          </div>
+
+          <div class="lm-section-label">🔗 曲間クロスフェード ＆ 🥁 BPM自動DJ</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmCrossfadeBtn" class="toggle-pill active" aria-pressed="true" title="曲の終わり数秒前から次の曲を重ねて等パワーでシームレスに繋ぎます（LIVEセトリ・ローカル・シャッフル連動）">🔗 クロスフェード ON</button>
+            <button type="button" id="lmBpmDjBtn" class="toggle-pill" aria-pressed="false" title="曲のテンポ(BPM)を解析し、近いテンポの曲を探して次に繋ぎます">🥁 BPM自動DJ OFF</button>
+          </div>
+          <div class="lmf-row">
+            <label class="lmf-label" for="lmCrossfadeSec">重ねる長さ <span id="lmCrossfadeSecVal">4秒</span></label>
+            <input type="range" id="lmCrossfadeSec" class="lmf-range" min="1" max="12" step="1" value="4" aria-label="クロスフェードの長さ（秒）" />
+          </div>
+          <div id="lmBpmReadout" class="lm-song-profile">🥁 テンポ解析：曲を再生すると自動でBPMを解析します</div>
+
+          <div class="lm-section-label">🎛️ パーソナルEQ ＆ 👂 ヒアリング補正</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmPeqBtn" class="toggle-pill active" aria-pressed="true" title="5バンドのパーソナルEQ。会場の音響・曲別オートチューンに加算で重なり、A/B原音比較では無効になります">🎛️ パーソナルEQ ON</button>
+            <button type="button" id="lmHearingBtn" class="toggle-pill" aria-pressed="false" title="ヒアリングチェックの結果に合わせて、聞こえにくい帯域だけをやさしく持ち上げます">👂 ヒアリング補正 OFF</button>
+          </div>
+          <div id="peqPresetPills" class="lmf-pills">
+            <button type="button" class="lmf-pill active" data-peq-preset="flat">フラット</button>
+            <button type="button" class="lmf-pill" data-peq-preset="bass">低音強化</button>
+            <button type="button" class="lmf-pill" data-peq-preset="vocal">ボーカル</button>
+            <button type="button" class="lmf-pill" data-peq-preset="live">ライブ向け</button>
+            <button type="button" class="lmf-pill" data-peq-preset="clear">クリア</button>
+            <button type="button" class="lmf-pill" data-peq-preset="warm">ウォーム</button>
+            <button type="button" class="lmf-pill" data-peq-preset="night">夜間・小音量</button>
+          </div>
+          <div class="peq-bands">
+            <div class="peq-band"><span class="peq-band-label">低域 90Hz</span><input type="range" id="peqSlider0" class="lmf-range peq-range" min="-10" max="10" step="0.5" value="0" aria-label="低域 90Hz" /><span class="peq-band-val" id="peqValue0">0.0 dB</span></div>
+            <div class="peq-band"><span class="peq-band-label">中低域 250Hz</span><input type="range" id="peqSlider1" class="lmf-range peq-range" min="-10" max="10" step="0.5" value="0" aria-label="中低域 250Hz" /><span class="peq-band-val" id="peqValue1">0.0 dB</span></div>
+            <div class="peq-band"><span class="peq-band-label">中域 1kHz</span><input type="range" id="peqSlider2" class="lmf-range peq-range" min="-10" max="10" step="0.5" value="0" aria-label="中域 1kHz" /><span class="peq-band-val" id="peqValue2">0.0 dB</span></div>
+            <div class="peq-band"><span class="peq-band-label">中高域 4kHz</span><input type="range" id="peqSlider3" class="lmf-range peq-range" min="-10" max="10" step="0.5" value="0" aria-label="中高域 4kHz" /><span class="peq-band-val" id="peqValue3">0.0 dB</span></div>
+            <div class="peq-band"><span class="peq-band-label">高域 10kHz</span><input type="range" id="peqSlider4" class="lmf-range peq-range" min="-10" max="10" step="0.5" value="0" aria-label="高域 10kHz" /><span class="peq-band-val" id="peqValue4">0.0 dB</span></div>
+          </div>
+          <div class="lmf-actions">
+            <button type="button" id="peqResetBtn" class="btn-ghost lmf-mini-btn">↺ EQをフラットに戻す</button>
+          </div>
+          <div class="hearing-box">
+            <div class="lmf-actions">
+              <button type="button" id="hearingTestBtn" class="btn-outline lmf-mini-btn">👂 ヒアリングチェック開始</button>
+              <button type="button" id="hearingResetBtn" class="btn-ghost lmf-mini-btn">リセット</button>
+            </div>
+            <div id="hearingTestStatus" class="lmf-note">👂 簡易ヒアリングチェック：5つの音を順番に小さくしていきます。聞こえ始めた瞬間にボタンを押してください（静かな場所・イヤホン推奨）</div>
+          </div>
+
+          <div class="lm-section-label">🧭 頭の向き連動 空間オーディオ（イヤホン推奨）</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmHeadTrackBtn" class="toggle-pill" aria-pressed="false" title="スマホの向き（DeviceOrientation）に合わせて音場の定位を回転させます。iOSは許可が必要です">🧭 頭の向き連動 OFF</button>
+          </div>
+          <div id="lmHeadReadout" class="lmf-note">🧭 頭の向き連動 OFF（ONにすると、スマホの向きに合わせて音場が回転します）</div>
+
+          <div class="lm-section-label">🏟️ 会場の外の環境音（開場前・物販・退場後）</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmExteriorBtn" class="toggle-pill" aria-pressed="false" title="開場前のエントランス・物販コーナー・退場後の街の音を会場ごとに再現します">🏟️ 会場の外の環境音 OFF</button>
+          </div>
+          <div id="lmExtPhasePills" class="lmf-pills">
+            <button type="button" class="lmf-pill" data-ext-phase="off">OFF</button>
+            <button type="button" class="lmf-pill" data-ext-phase="entrance">🚪 開場前エントランス</button>
+            <button type="button" class="lmf-pill" data-ext-phase="goods">🛍️ 物販コーナー</button>
+            <button type="button" class="lmf-pill" data-ext-phase="exit">🌃 退場後の街</button>
+          </div>
+          <div class="lmf-row">
+            <label class="lmf-label" for="lmExtVolume">環境音の音量 <span id="lmExtVolumeVal">50%</span></label>
+            <input type="range" id="lmExtVolume" class="lmf-range" min="0" max="100" step="5" value="50" aria-label="環境音の音量" />
+          </div>
+          <div id="lmExteriorReadout" class="lmf-note">🏟️ 開場前のエントランス・物販・退場後の街の音を会場ごとに再現します</div>
+
+          <div class="lm-section-label">🎧 出力プロファイル ＆ 残響トリム ＆ 📊 サウンドモニター</div>
+          <div id="lmOutputProfilePills" class="lmf-pills">
+            <button type="button" class="lmf-pill active" data-output-profile="auto">会場標準</button>
+            <button type="button" class="lmf-pill" data-output-profile="phone">📱 スマホスピーカー</button>
+            <button type="button" class="lmf-pill" data-output-profile="speaker">🔈 Bluetoothスピーカー</button>
+            <button type="button" class="lmf-pill" data-output-profile="headphone">🎧 ヘッドホン/イヤホン</button>
+          </div>
+          <div class="lmf-row">
+            <label class="lmf-label" for="lmReverbTrim">会場の残響量（-40〜+40%） <span id="lmReverbTrimVal">0%</span></label>
+            <input type="range" id="lmReverbTrim" class="lmf-range" min="-40" max="40" step="5" value="0" aria-label="会場の残響量" />
+          </div>
+          <div class="lmf-monitor-row">
+            <button type="button" id="lmMonitorToggleBtn" class="toggle-pill active" aria-pressed="true">📊 サウンドモニター ON</button>
+            <div class="lmf-meter"><div id="lmMonitorBar" class="lmf-meter-fill"></div></div>
+          </div>
+          <div id="lmMonitorReadout" class="lmf-note">📊 サウンドモニター：再生を開始すると出力レベルを表示します</div>
+
+          <div class="lm-section-label">👏 コール・アンコール練習（ゲーム感覚）</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmCallPracticeBtn" class="toggle-pill" aria-pressed="false" title="客席のコールや手拍子のタイミングをビートに合わせる練習モード">👏 コール・アンコール練習を開く</button>
+          </div>
+          <div id="lmCallPracticeReadout" class="lmf-note">👏 客席のコールや手拍子をビートに合わせる練習モード。スマホを振らずにタップだけでOK</div>
+        </div>
+        <!-- Realtime lyrics card -->
+        <div class="glass-card lyrics-card" id="lyricsCard">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">🎤 歌詞リアルタイム表示</h2>
+              <p class="card-desc">LRCファイルを読み込むか、ローカル曲に埋め込まれた歌詞（ID3 USLT / M4A ©lyr / FLAC LYRICS）を自動で表示。再生に合わせて現在の行がハイライトされます。</p>
+            </div>
+          </div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmLyricsBtn" class="toggle-pill active" aria-pressed="true">🎤 歌詞リアルタイム表示 ON</button>
+          </div>
+          <div class="lyrics-actions">
+            <button type="button" id="lyricsLoadBtn" class="btn-outline lmf-mini-btn">📄 LRCファイルを読み込む</button>
+            <input type="file" id="lyricsFileInput" accept=".lrc,.txt,text/plain" class="hidden" />
+            <button type="button" id="lyricsClearBtn" class="btn-ghost lmf-mini-btn">🗑 歌詞をクリア</button>
+            <span class="lyrics-offset-group">
+              <button type="button" id="lyricsOffsetMinus" class="btn-ghost lmf-mini-btn" title="歌詞のタイミングを0.5秒早める">−0.5s</button>
+              <span id="lyricsOffsetVal" class="lmf-note-inline">0.0s</span>
+              <button type="button" id="lyricsOffsetPlus" class="btn-ghost lmf-mini-btn" title="歌詞のタイミングを0.5秒遅らせる">+0.5s</button>
+            </span>
+          </div>
+          <div id="lyricsNowPlaying" class="lmf-note">曲を再生すると、その曲の歌詞を表示します</div>
+          <div id="lyricsEmpty" class="lyrics-empty">歌詞はまだありません — 再生中の曲に「LRCファイルを読み込む」で歌詞を追加できます（ローカル曲は埋め込み歌詞を自動取得）</div>
+          <div id="lyricsDisplay" class="lyrics-display" aria-live="polite"></div>
+        </div>
         <!-- Venue Acoustic & Lighting Presets -->
         <div class="glass-card venue-presets-card">
           <div class="card-head-row">
@@ -886,7 +1008,39 @@
     </div>
   </div>
 
-  <script src="favorites-data.js?v=20261227o"></script>
-  <script src="app.js?v=20261227o"></script>
+  <!-- Overlay: Call / Encore practice game -->
+  <div id="callPracticeOverlay" class="cp-overlay hidden" role="dialog" aria-modal="true" aria-label="コール・アンコール練習">
+    <div class="cp-panel">
+      <div class="cp-head">
+        <div>
+          <div class="cp-title">👏 コール・アンコール練習</div>
+          <div class="cp-sub">ビートに合わせてタップ！ 客席のコールや手拍子のタイミングをゲーム感覚で練習できます（全16拍）</div>
+        </div>
+        <button type="button" id="cpCloseBtn" class="dp-icon-btn dp-close" aria-label="閉じる">✕</button>
+      </div>
+      <div class="cp-mode-row">
+        <button type="button" id="cpModeCall" class="lmf-pill active">📣 コール練習</button>
+        <button type="button" id="cpModeEncore" class="lmf-pill">👏 アンコール拍手</button>
+      </div>
+      <div class="lmf-row">
+        <label class="lmf-label" for="cpBpmRange">テンポ <span id="cpBpmValue">128 BPM</span></label>
+        <input type="range" id="cpBpmRange" class="lmf-range" min="70" max="190" step="1" value="128" aria-label="練習テンポ" />
+      </div>
+      <div class="cp-stats">
+        <div class="cp-stat"><span class="cp-stat-label">スコア</span><span id="cpScore" class="cp-stat-value">0</span></div>
+        <div class="cp-stat"><span class="cp-stat-label">コンボ</span><span id="cpCombo" class="cp-stat-value">0</span></div>
+        <div class="cp-stat"><span class="cp-stat-label">進行</span><span id="cpProgress" class="cp-stat-value">0 / 16 拍</span></div>
+      </div>
+      <div class="cp-progress-bar"><div id="cpProgressFill" class="cp-progress-fill"></div></div>
+      <div id="cpJudge" class="cp-judge">ビートに合わせてタップ！</div>
+      <div class="cp-buttons">
+        <button type="button" id="cpStartBtn" class="btn-primary-glow cp-start-btn">▶ スタート</button>
+        <button type="button" id="cpHitBtn" class="cp-hit-btn" disabled>📣 コール！（Space）</button>
+      </div>
+      <div id="cpResult" class="cp-result"></div>
+    </div>
+  </div>
+  <script src="favorites-data.js?v=20261227p"></script>
+  <script src="app.js?v=20261227p"></script>
 </body>
 </html>

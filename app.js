@@ -892,6 +892,45 @@
     shuffleBase: null, // original order (array of track refs) while shuffle is ON
     shuffleSig: null,  // signature of the track set the shuffle belongs to (auto-resets on queue replacement)
 
+    // ===== LIVE MAX 完成形 (2026-12-29) =====
+    // 1) Crossfade / seamless joins
+    crossfadeEnabled: true,
+    crossfadeSec: 4,
+    xfLastTrackId: null,       // last track that already triggered a crossfade (guards double triggers)
+    xfTriggered: false,
+    // 2) Personal EQ + hearing correction (5 bands: 90Hz / 250Hz / 1kHz / 4kHz / 10kHz)
+    personalEqEnabled: true,
+    personalEqPreset: 'flat',
+    personalEqBands: [0, 0, 0, 0, 0],
+    hearingEnabled: false,
+    hearingComp: [0, 0, 0, 0, 0],
+    hearingTest: null,
+    // 3) Head-orientation spatial audio
+    headTrackEnabled: false,
+    headState: { active: false, permission: 'unknown', yawDeg: 0, pan: 0, events: 0, baseAlpha: null },
+    // 4) Lyrics (LRC / embedded)
+    lyricsEnabled: true,
+    lyricsMap: {},            // trackId -> { lrc, source }
+    lyricsTrackId: null,
+    lyricsLines: [],
+    lyricsSynced: false,
+    lyricsIndex: -1,
+    lyricsSource: 'none',
+    // 5) BPM analysis + auto DJ
+    bpmAutoDjEnabled: false,
+    bpmCache: new Map(),
+    bpmState: { trackId: null, status: 'idle', bpm: null, confidence: 0 },
+    bpmLastJump: null,
+    // 6) Call / encore practice
+    callPractice: { active: false, mode: 'call', bpm: 128, running: false, score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0, total: 16, beat: 0, startAt: 0, intervalMs: 600, lastJudge: '', lastJudgeAt: 0 },
+    // 7) Venue exterior ambience (entrance / goods / exit)
+    exteriorAmbience: 'off',
+    exteriorState: { phase: 'off', active: false, volume: 0.5 },
+    // Extras
+    outputProfile: 'auto',     // 'auto' | 'phone' | 'speaker' | 'headphone'
+    reverbTrim: 0,             // -30 .. +30 (%)
+    soundMonitor: { peakDb: null, rmsDb: null, clips: 0, lowShare: null, updatedAt: 0 },
+
     // LIVE Experience Upgrades (Opening Blackout, Applause/Encore, Bass Haptics, Dual Penlight, Ticket Stubs)
     liveStagingEnabled: true,
     bassHapticsEnabled: false,
@@ -1236,6 +1275,61 @@
     downloadTicketPngBtn: $('downloadTicketPngBtn'),
     saveTicketStubBtn: $('saveTicketStubBtn'),
 
+    // LIVE MAX FINAL (2026-12-29)
+    lmCrossfadeBtn: $('lmCrossfadeBtn'),
+    lmCrossfadeSec: $('lmCrossfadeSec'),
+    lmCrossfadeSecVal: $('lmCrossfadeSecVal'),
+    lmBpmDjBtn: $('lmBpmDjBtn'),
+    lmBpmReadout: $('lmBpmReadout'),
+    lmPeqBtn: $('lmPeqBtn'),
+    peqPresetPills: $('peqPresetPills'),
+    peqSliders: [0, 1, 2, 3, 4].map((i) => $('peqSlider' + i)),
+    peqValues: [0, 1, 2, 3, 4].map((i) => $('peqValue' + i)),
+    peqResetBtn: $('peqResetBtn'),
+    lmHearingBtn: $('lmHearingBtn'),
+    hearingTestBtn: $('hearingTestBtn'),
+    hearingTestStatus: $('hearingTestStatus'),
+    hearingResetBtn: $('hearingResetBtn'),
+    lmHeadTrackBtn: $('lmHeadTrackBtn'),
+    lmHeadReadout: $('lmHeadReadout'),
+    lmLyricsBtn: $('lmLyricsBtn'),
+    lyricsCard: $('lyricsCard'),
+    lyricsDisplay: $('lyricsDisplay'),
+    lyricsEmpty: $('lyricsEmpty'),
+    lyricsLoadBtn: $('lyricsLoadBtn'),
+    lyricsFileInput: $('lyricsFileInput'),
+    lyricsClearBtn: $('lyricsClearBtn'),
+    lyricsNowPlaying: $('lyricsNowPlaying'),
+    lyricsOffsetMinus: $('lyricsOffsetMinus'),
+    lyricsOffsetPlus: $('lyricsOffsetPlus'),
+    lyricsOffsetVal: $('lyricsOffsetVal'),
+    lmExteriorBtn: $('lmExteriorBtn'),
+    lmExtPhasePills: $('lmExtPhasePills'),
+    lmExtVolume: $('lmExtVolume'),
+    lmExtVolumeVal: $('lmExtVolumeVal'),
+    lmExteriorReadout: $('lmExteriorReadout'),
+    lmOutputProfilePills: $('lmOutputProfilePills'),
+    lmReverbTrim: $('lmReverbTrim'),
+    lmReverbTrimVal: $('lmReverbTrimVal'),
+    lmMonitorReadout: $('lmMonitorReadout'),
+    lmMonitorBar: $('lmMonitorBar'),
+    lmMonitorToggleBtn: $('lmMonitorToggleBtn'),
+    lmCallPracticeBtn: $('lmCallPracticeBtn'),
+    lmCallPracticeReadout: $('lmCallPracticeReadout'),
+    callPracticeOverlay: $('callPracticeOverlay'),
+    cpModeCall: $('cpModeCall'),
+    cpModeEncore: $('cpModeEncore'),
+    cpBpmRange: $('cpBpmRange'),
+    cpBpmValue: $('cpBpmValue'),
+    cpStartBtn: $('cpStartBtn'),
+    cpHitBtn: $('cpHitBtn'),
+    cpCloseBtn: $('cpCloseBtn'),
+    cpScore: $('cpScore'),
+    cpCombo: $('cpCombo'),
+    cpJudge: $('cpJudge'),
+    cpProgress: $('cpProgress'),
+    cpProgressFill: $('cpProgressFill'),
+    cpResult: $('cpResult'),
     toast: $('toast')
   };
 
@@ -1946,7 +2040,26 @@
       this.lastRealFftSum = 0;
       this.currentUrl = '';
 
+      // ===== LIVE MAX 完成形: crossfade slot B, personal EQ, head-tracked panner =====
+      this.audio2 = new Audio();
+      this.audio2.crossOrigin = 'anonymous';
+      this.audio2.preload = 'auto';
+      this.audio2.playsInline = true;
+      this.audio2.setAttribute('playsinline', '');
+      this.primarySlot = 'A';       // which <audio> element is the live one ('A' = this.audio, 'B' = this.audio2)
+      this.xfGainA = null;
+      this.xfGainB = null;
+      this.xfInProgress = false;
+      this.xfSeq = 0;
+      this.xfStartedCount = 0;
+      this.xfCompletedCount = 0;
+      this.xfLastFromSlot = null;
+      this.headPanner = null;
+      this.headPanValue = 0;
+      this.personalEqNodes = null;
+
       this.bindEvents(this.audio, false);
+      this.bindEvents(this.audio2, false, true);
       this.bindEvents(this.fallbackAudio, true);
       this.installMobileUnlock();
       this.publishDebugState();
@@ -2040,9 +2153,16 @@
       });
     }
 
-    bindEvents(el, isFallback) {
+    // True when this <audio> element is the one currently audible (fallback vs DSP, slot A vs crossfade slot B)
+    isLiveEl(el, isFallback, isSlotB) {
+      if (isFallback) return !!this.useFallback;
+      if (this.useFallback) return false;
+      return isSlotB ? this.primarySlot === 'B' : this.primarySlot === 'A';
+    }
+
+    bindEvents(el, isFallback, isSlotB = false) {
       el.addEventListener('timeupdate', () => {
-        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!this.isLiveEl(el, isFallback, isSlotB)) return;
         if (!isFallback && state.isPlaying && this.ctx && this.ctx.state !== 'running') {
           this.ctxResumeAttempts += 1;
           this.ctx.resume().catch(() => {});
@@ -2050,11 +2170,23 @@
         this.onTimeUpdate(el.currentTime, el.duration || 30);
       });
       el.addEventListener('ended', () => {
-        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!this.isLiveEl(el, isFallback, isSlotB)) return;
+        if (this.xfInProgress) {
+          const endedSlot = isFallback ? this.primarySlot : (isSlotB ? 'B' : 'A');
+          // Old slot finishing during a crossfade: the new track is already playing — ignore it.
+          if (this.primarySlot !== endedSlot) return;
+          // The newly crossfaded-in track ended before the fade timer finished (very short track / seek to end):
+          // complete the crossfade immediately (invalidate the pending timer) and advance normally.
+          this.xfInProgress = false;
+          this.xfSeq += 1;
+          this.xfCompletedCount += 1;
+          this.isTransitioning = false;
+          this.resetSlotGains();
+        }
         this.onEnded();
       });
       el.addEventListener('play', () => {
-        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!this.isLiveEl(el, isFallback, isSlotB)) return;
         state.isPlaying = true;
         if (!isFallback && this.ctx && this.ctx.state !== 'running') {
           this.ctx.resume().catch(() => {});
@@ -2066,7 +2198,7 @@
         this.publishDebugState();
       });
       el.addEventListener('pause', () => {
-        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!this.isLiveEl(el, isFallback, isSlotB)) return;
         // Never drop playing state or MediaSession during an active automatic/seamless track swap
         if (this.isTransitioning) return;
         if (!el.ended) {
@@ -2078,7 +2210,7 @@
         }
       });
       el.addEventListener('error', () => {
-        if ((isFallback && !this.useFallback) || (!isFallback && this.useFallback)) return;
+        if (!this.isLiveEl(el, isFallback, isSlotB)) return;
         // Local track whose Blob URL became invalid (revoked / lost): rebuild it from IndexedDB and resume once
         const cur = state.currentTrack;
         if (cur && cur.source === 'local_file' && this.currentUrl && this.currentUrl.startsWith('blob:') && !this.localBlobRetryPending) {
@@ -2153,6 +2285,12 @@
         this.bindCtxStateChange(this.ctx);
 
         this.sourceNode = this.ctx.createMediaElementSource(this.audio);
+        // Crossfade slot B (second <audio> element feeds the same venue chain so both tracks get identical acoustics)
+        this.sourceNode2 = this.ctx.createMediaElementSource(this.audio2);
+        this.xfGainA = this.ctx.createGain(); this.xfGainA.gain.value = 1;
+        this.xfGainB = this.ctx.createGain(); this.xfGainB.gain.value = 0;
+        this.primarySlot = 'A';
+        this.xfInProgress = false;
         this.inputGain = this.ctx.createGain();
         this.inputGain.gain.value = 0.82;
 
@@ -2161,6 +2299,24 @@
         this.subsonic.type = 'highpass';
         this.subsonic.frequency.value = 24;
         this.subsonic.Q.value = 0.7071;
+
+        // 🎚️ PERSONAL EQ (5-band, sits right after the subsonic filter and BEFORE the venue EQ so it adds on
+        // top of the venue curve and the per-song auto tune without fighting either of them; bypassed in A/B)
+        this.peq = [
+          { type: 'lowshelf', freq: 90, Q: 0.7, gain: 0 },
+          { type: 'peaking', freq: 250, Q: 0.95, gain: 0 },
+          { type: 'peaking', freq: 1000, Q: 0.9, gain: 0 },
+          { type: 'peaking', freq: 4000, Q: 1.05, gain: 0 },
+          { type: 'highshelf', freq: 10000, Q: 0.7, gain: 0 }
+        ].map((cfg) => {
+          const f = this.ctx.createBiquadFilter();
+          f.type = cfg.type;
+          f.frequency.value = cfg.freq;
+          f.Q.value = cfg.Q;
+          f.gain.value = 0;
+          return f;
+        });
+        this.personalEqNodes = this.peq;
 
         // 6-Band Studio Venue EQ: dedicated KICK/SUB-PUNCH band (64 Hz) for weight with tightness
         this.punchEQ = this.ctx.createBiquadFilter();
@@ -2259,9 +2415,17 @@
         this.masterFreqData = new Float32Array(this.masterAnalyser.frequencyBinCount);
 
         // Signal Routing
-        this.sourceNode.connect(this.inputGain);
+        this.sourceNode.connect(this.xfGainA);
+        this.xfGainA.connect(this.inputGain);
+        this.sourceNode2.connect(this.xfGainB);
+        this.xfGainB.connect(this.inputGain);
         this.inputGain.connect(this.subsonic);
-        this.subsonic.connect(this.punchEQ);
+        this.subsonic.connect(this.peq[0]);
+        this.peq[0].connect(this.peq[1]);
+        this.peq[1].connect(this.peq[2]);
+        this.peq[2].connect(this.peq[3]);
+        this.peq[3].connect(this.peq[4]);
+        this.peq[4].connect(this.punchEQ);
         this.punchEQ.connect(this.subEQ);
         this.subEQ.connect(this.bodyEQ);
         this.bodyEQ.connect(this.vocalEQ);
@@ -2415,7 +2579,16 @@
         this.processedOutputGain.connect(this.masterAnalyser);
         this.sourceNode.connect(this.directOutputGain);
         this.directOutputGain.connect(this.analyser);
-        this.analyser.connect(this.ctx.destination);
+        // 🎧 Head-orientation spatial audio: a stereo panner at the very end rotates the whole sound field
+        // when the phone turns (driven by DeviceOrientation while "頭の向き連動" is ON; pan = 0 otherwise).
+        this.headPanner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+        if (this.headPanner) {
+          this.headPanner.pan.value = 0;
+          this.analyser.connect(this.headPanner);
+          this.headPanner.connect(this.ctx.destination);
+        } else {
+          this.analyser.connect(this.ctx.destination);
+        }
 
         // Procedural Venue Ambience Chain
         this.initAmbienceNodes();
@@ -2790,6 +2963,22 @@
       // 2026-12 loudness fix: a small loudness trim on the processed path restores the perceived level that
       // clipping / OS output limiting used to take away. A transparent safety limiter follows it so the
       // processed output never exceeds ~-1 dBFS (no clipping, no distortion, no system volume pull-down).
+      // 2026-12 LIVE MAX FINAL: output profile compensation (earbuds / phone speaker / BT speaker / headphones)
+      // and a venue reverb trim, applied AFTER the per-song offsets so they always stack additively.
+      const prof = (typeof OUTPUT_PROFILES !== 'undefined' && OUTPUT_PROFILES[state.outputProfile]) || null;
+      let profDisableSpatial = false;
+      if (prof) {
+        subGain = clamp(subGain + (prof.sub || 0), 0, 14);
+        punchGain = clamp(punchGain + (prof.punch || 0), 0, 12);
+        highGain = clamp(highGain + (prof.high || 0), 0, 12);
+        bodyGain = clamp(bodyGain + (prof.body || 0), 0, 12);
+        subHarmGain = clamp(subHarmGain * (prof.subHarmMul || 1), 0, 0.3);
+        sideWidth = clamp(sideWidth * (prof.widthMul || 1), 0.86, 1.25);
+        wet = clamp(wet * (prof.wetMul || 1), 0.04, 0.82);
+        if (prof.disableSpatial) profDisableSpatial = true;
+      }
+      const rvTrim = clamp(Number(state.reverbTrim) || 0, -40, 40) / 100;
+      if (rvTrim !== 0) wet = clamp(wet * (1 + rvTrim), 0.04, 0.82);
       const loudnessTrim = clamp(1.30, 1.0, 1.32);
       const outLimiterThreshold = -2.0;
 
@@ -2814,13 +3003,15 @@
         warmMix: preset.warmMix,
         makeup,
         hapticBoost: clamp(preset.hapticBoost || 1.0, 0.8, 1.6),
-        spatial,
+        spatial: profDisableSpatial ? null : spatial,
         subHarmGain,
         early,
         bassMono: state.bassMonoEnabled,
         sideWidth,
         loudnessTrim,
         outLimiterThreshold,
+        outputProfile: state.outputProfile,
+        reverbTrim: Number(state.reverbTrim) || 0,
         songTune: songOff && state.songProfile ? {
           trackId: state.songProfile.trackId,
           source: state.songProfile.source,
@@ -2950,6 +3141,15 @@
             this.msBypass.gain.setTargetAtTime(p.bassMono ? 0 : 1, t, tau);
             this.msWidth.gain.setTargetAtTime(p.sideWidth || 1.0, t, tau);
           }
+
+          // ---- LIVE MAX FINAL: personal EQ (5 bands) + hearing compensation ----
+          // Always active on the processed path (additive with venue EQ / per-song offsets); bypassed in A/B original mode.
+          if (this.peq) {
+            for (let i = 0; i < this.peq.length; i++) {
+              const g = getPersonalEqEffective(i);
+              try { this.peq[i].gain.setTargetAtTime(g, t, tau); } catch (_) {}
+            }
+          }
         } catch (_) {}
       }
 
@@ -2979,7 +3179,9 @@
             p.early.g1 > 0 ? '座席別初期反射' : '初期反射 OFF'
           ].join(' ・ ');
           const songTxt = p.songTune && p.songTune.changes && p.songTune.changes.length ? ` ・ 🎼 曲別: ${p.songTune.changes.slice(0, 3).join(' / ')}` : '';
-          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}`;
+          const peqTxt = state.personalEqEnabled ? (state.personalEqPreset !== 'flat' || state.hearingEnabled ? ` ・ 🎛️ パーソナルEQ ${state.personalEqPreset}${state.hearingEnabled ? '＋ヒアリング補正' : ''}` : '') : '';
+          const xfTxt = state.crossfadeEnabled ? ` ・ 🔗 クロスフェード ${state.crossfadeSec}s` : '';
+          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}`;
         }
       }
 
@@ -3184,6 +3386,78 @@
             msIn: this.msIn ? Number(this.msIn.gain.value.toFixed(3)) : null,
             msBypass: this.msBypass ? Number(this.msBypass.gain.value.toFixed(3)) : null
           } : null
+        },
+        // ---- LIVE MAX FINAL (2026-12-29): crossfade / personal EQ / head tracking / lyrics / BPM DJ / call practice / exterior ambience ----
+        liveMaxFinal: {
+          crossfadeEnabled: !!state.crossfadeEnabled,
+          crossfadeSec: state.crossfadeSec,
+          primarySlot: this.primarySlot,
+          xfInProgress: !!this.xfInProgress,
+          xfStartedCount: this.xfStartedCount,
+          xfCompletedCount: this.xfCompletedCount,
+          xfTriggered: !!state.xfTriggered,
+          audio2SrcSet: Boolean(this.audio2 && this.audio2.src),
+          audio2Paused: this.audio2 ? this.audio2.paused : true,
+          slotGainA: this.xfGainA ? Number(this.xfGainA.gain.value.toFixed(3)) : null,
+          slotGainB: this.xfGainB ? Number(this.xfGainB.gain.value.toFixed(3)) : null,
+          personalEqEnabled: !!state.personalEqEnabled,
+          personalEqPreset: state.personalEqPreset,
+          personalEqBands: state.personalEqBands.slice(),
+          personalEqEffective: [0, 1, 2, 3, 4].map((i) => Number(getPersonalEqEffective(i).toFixed(2))),
+          peqNodeGains: this.peq ? this.peq.map((n) => Number(n.gain.value.toFixed(2))) : null,
+          hearingEnabled: !!state.hearingEnabled,
+          hearingComp: state.hearingComp.slice(),
+          headTrackEnabled: !!state.headTrackEnabled,
+          headPan: Number((this.headPanValue || 0).toFixed(3)),
+          headPannerNode: this.headPanner ? Number(this.headPanner.pan.value.toFixed(3)) : null,
+          headState: {
+            active: !!state.headState.active,
+            permission: state.headState.permission,
+            yawDeg: Number((state.headState.yawDeg || 0).toFixed(1)),
+            pan: Number((state.headState.pan || 0).toFixed(3)),
+            events: state.headState.events || 0
+          },
+          lyrics: {
+            enabled: !!state.lyricsEnabled,
+            trackId: state.lyricsTrackId,
+            lineCount: state.lyricsLines ? state.lyricsLines.length : 0,
+            index: state.lyricsIndex,
+            synced: !!state.lyricsSynced,
+            source: state.lyricsSource,
+            savedCount: Object.keys(state.lyricsMap || {}).length
+          },
+          bpm: {
+            autoDj: !!state.bpmAutoDjEnabled,
+            current: state.bpmState.bpm,
+            confidence: state.bpmState.confidence,
+            status: state.bpmState.status,
+            trackId: state.bpmState.trackId,
+            cacheSize: state.bpmCache ? state.bpmCache.size : 0,
+            lastJump: state.bpmLastJump
+          },
+          callPractice: {
+            active: !!state.callPractice.active,
+            mode: state.callPractice.mode,
+            running: !!state.callPractice.running,
+            score: state.callPractice.score,
+            combo: state.callPractice.combo,
+            maxCombo: state.callPractice.maxCombo,
+            perfect: state.callPractice.perfect,
+            good: state.callPractice.good,
+            miss: state.callPractice.miss,
+            total: state.callPractice.total,
+            bpm: state.callPractice.bpm
+          },
+          exteriorAmbience: state.exteriorAmbience,
+          exteriorPhase: state.exteriorState.phase,
+          exteriorActive: !!state.exteriorState.active,
+          outputProfile: state.outputProfile,
+          reverbTrim: Number(state.reverbTrim) || 0,
+          effWet: eff.wet,
+          effSubHarmGain: eff.subHarmGain || 0,
+          effSideWidth: eff.sideWidth || 1.0,
+          effSpatial: eff.spatial ? true : false,
+          soundMonitor: Object.assign({}, state.soundMonitor)
         }
       };
     }
@@ -3278,7 +3552,159 @@
     }
 
     activeEl() {
-      return this.useFallback ? this.fallbackAudio : this.audio;
+      if (this.useFallback) return this.fallbackAudio;
+      return this.primarySlot === 'B' ? this.audio2 : this.audio;
+    }
+
+    slotEl(slot) {
+      return slot === 'B' ? this.audio2 : this.audio;
+    }
+
+    slotGain(slot) {
+      return slot === 'B' ? this.xfGainB : this.xfGainA;
+    }
+
+    // Force the active slot to full volume and silence the other one (used on every normal track start)
+    resetSlotGains() {
+      if (!this.xfGainA || !this.xfGainB || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      const cur = this.slotGain(this.primarySlot);
+      const other = this.slotGain(this.primarySlot === 'A' ? 'B' : 'A');
+      try {
+        cur.gain.cancelScheduledValues(t);
+        cur.gain.setValueAtTime(1, t);
+        other.gain.cancelScheduledValues(t);
+        other.gain.setValueAtTime(0, t);
+      } catch (_) {}
+      const otherEl = this.slotEl(this.primarySlot === 'A' ? 'B' : 'A');
+      try { if (!otherEl.paused) otherEl.pause(); } catch (_) {}
+    }
+
+    // Hard stop of any crossfade (pause / explicit track change) so the old slot never lingers
+    cancelCrossfade() {
+      this.xfSeq += 1;
+      this.xfInProgress = false;
+      if (this.xfGainA && this.xfGainB && this.ctx) {
+        try {
+          const t = this.ctx.currentTime;
+          const cur = this.slotGain(this.primarySlot);
+          const other = this.slotGain(this.primarySlot === 'A' ? 'B' : 'A');
+          cur.gain.cancelScheduledValues(t); cur.gain.setValueAtTime(1, t);
+          other.gain.cancelScheduledValues(t); other.gain.setValueAtTime(0, t);
+        } catch (_) {}
+      }
+      try { if (!this.audio.paused) this.audio.pause(); } catch (_) {}
+      try { if (!this.audio2.paused) this.audio2.pause(); } catch (_) {}
+    }
+
+    // 🔗 Seamless crossfade: starts the next track on the other <audio> slot and equal-power fades
+    // old → new over `sec` seconds. Both slots run through the same venue chain (same IR, EQ, limiter).
+    crossfadePlayUrl(url, sec = 4) {
+      if (!url) return Promise.resolve(false);
+      if (this.useFallback || !this.dspReady || !this.ctx || !this.xfGainA || !this.xfGainB) {
+        return this.playUrl(url, { seamless: true });
+      }
+      const dur = clamp(Number(sec) || 4, 0.8, 15);
+      const opId = ++this.playOpId;
+      const seq = ++this.xfSeq;
+      this.currentUrl = url;
+      this.isTransitioning = true;
+      this.xfInProgress = true;
+      this.xfStartedCount += 1;
+      this.xfLastFromSlot = this.primarySlot;
+      this.startKeepAlive();
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+
+      const fromSlot = this.primarySlot;
+      const toSlot = fromSlot === 'A' ? 'B' : 'A';
+      const fromEl = this.slotEl(fromSlot);
+      const toEl = this.slotEl(toSlot);
+      const fromG = this.slotGain(fromSlot);
+      const toG = this.slotGain(toSlot);
+      const t = this.ctx.currentTime;
+
+      // Switch the "live" slot immediately so UI, timeupdate, seek and Media Session follow the NEW track
+      this.primarySlot = toSlot;
+      state.isPlaying = true;
+      updateMediaSession();
+
+      let playPromise;
+      try {
+        toEl.src = url;
+        try { toEl.currentTime = 0; } catch (_) {}
+        playPromise = toEl.play();
+      } catch (e) {
+        playPromise = Promise.reject(e);
+      }
+
+      // Equal-power (cos / sin) curves: constant loudness across the join, no dip in the middle
+      const N = 64;
+      const cOut = new Float32Array(N);
+      const cIn = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const x = i / (N - 1);
+        cOut[i] = Math.cos(x * Math.PI * 0.5);
+        cIn[i] = Math.sin(x * Math.PI * 0.5);
+      }
+      try {
+        fromG.gain.cancelScheduledValues(t);
+        fromG.gain.setValueAtTime(1, t);
+        fromG.gain.setValueCurveAtTime(cOut, t, dur);
+        toG.gain.cancelScheduledValues(t);
+        toG.gain.setValueAtTime(0, t);
+        toG.gain.setValueCurveAtTime(cIn, t, dur);
+      } catch (_) {
+        try {
+          fromG.gain.setTargetAtTime(0, t, dur / 3);
+          toG.gain.setTargetAtTime(1, t, dur / 3);
+        } catch (__) {}
+      }
+
+      // Finish: stop the old slot, restore its gain for the next reuse
+      setTimeout(() => {
+        if (seq !== this.xfSeq) return;
+        try { fromEl.pause(); } catch (_) {}
+        try {
+          const tt = this.ctx.currentTime;
+          fromG.gain.cancelScheduledValues(tt);
+          fromG.gain.setValueAtTime(1, tt);
+          toG.gain.cancelScheduledValues(tt);
+          toG.gain.setValueAtTime(1, tt);
+        } catch (_) {}
+        this.xfInProgress = false;
+        this.xfCompletedCount += 1;
+        if (opId === this.playOpId) {
+          this.isTransitioning = false;
+          this.updateAmbienceState();
+          updateMediaSession();
+          syncPlayerUI();
+        }
+        this.publishDebugState();
+      }, Math.round(dur * 1000) + 40);
+
+      return Promise.resolve(playPromise).then(() => {
+        if (opId !== this.playOpId) return false;
+        state.isPlaying = true;
+        this.updateAmbienceState();
+        syncPlayerUI();
+        this.publishDebugState();
+        return true;
+      }).catch(() => {
+        if (opId !== this.playOpId) return false;
+        // Crossfade target could not play: fall back to the normal single-slot path
+        this.xfSeq += 1;
+        this.xfInProgress = false;
+        this.primarySlot = fromSlot;
+        try { fromG.gain.cancelScheduledValues(this.ctx.currentTime); fromG.gain.setValueAtTime(1, this.ctx.currentTime); } catch (_) {}
+        return this.playUrl(url, { seamless: true });
+      });
+    }
+
+    setHeadPan(pan) {
+      const v = clamp(Number(pan) || 0, -0.92, 0.92);
+      this.headPanValue = v;
+      if (!this.headPanner || !this.ctx) return;
+      try { this.headPanner.pan.setTargetAtTime(v, this.ctx.currentTime, 0.045); } catch (_) {}
     }
 
     playUrl(url, options = {}) {
@@ -3305,6 +3731,10 @@
       try { if (!inactiveEl.paused) inactiveEl.pause(); } catch (_) {}
 
       const el = this.activeEl();
+      // Cancel any in-flight crossfade and make sure the active slot is at full gain / other slot silent
+      this.xfSeq += 1;
+      this.xfInProgress = false;
+      if (!this.useFallback) this.resetSlotGains();
       // Keep MediaSession 'playing' continuously across automatic track transitions
       state.isPlaying = true;
       updateMediaSession();
@@ -3400,8 +3830,20 @@
     pause() {
       this.isTransitioning = false;
       this.stopKeepAlive();
+      this.xfSeq += 1;
+      this.xfInProgress = false;
       try { this.audio.pause(); } catch (_) {}
+      try { this.audio2.pause(); } catch (_) {}
       try { this.fallbackAudio.pause(); } catch (_) {}
+      try {
+        if (this.xfGainA && this.xfGainB && this.ctx) {
+          const t = this.ctx.currentTime;
+          const cur = this.slotGain(this.primarySlot);
+          const other = this.slotGain(this.primarySlot === 'A' ? 'B' : 'A');
+          cur.gain.cancelScheduledValues(t); cur.gain.setValueAtTime(1, t);
+          other.gain.cancelScheduledValues(t); other.gain.setValueAtTime(0, t);
+        }
+      } catch (_) {}
       state.isPlaying = false;
       this.updateAmbienceState();
       updateMediaSession();
@@ -3922,6 +4364,8 @@
       }
       updateMediaSessionPosition(cur, dur || 30);
       try { this.runLiveMaxTick(); } catch (_) {}
+      try { updateLyricsAt(cur); } catch (_) {}
+      try { maybeTriggerCrossfade(cur, dur); } catch (_) {}
 
       if (state.isMedleyPlaying) {
         state.cometProgress = clamp(cur / targetDur, 0, 1);
@@ -4622,6 +5066,23 @@
         if (id === 'TIT2' || id === 'TT2') out.title = out.title || readText(offset, frameSize);
         else if (id === 'TPE1' || id === 'TP1') out.artist = out.artist || readText(offset, frameSize);
         else if (id === 'TALB' || id === 'TAL') out.album = out.album || readText(offset, frameSize);
+        else if ((id === 'USLT' || id === 'ULT') && !out.lyrics) {
+          // Unsynchronised lyrics: encoding(1) + language(3) + content descriptor (terminated) + lyrics text
+          const enc = bytes[offset];
+          let p2 = offset + 4;
+          const fEnd = offset + frameSize;
+          if (enc === 1 || enc === 2) {
+            while (p2 + 1 < fEnd && !(bytes[p2] === 0 && bytes[p2 + 1] === 0)) p2 += 2;
+            p2 += 2;
+          } else {
+            while (p2 < fEnd && bytes[p2] !== 0) p2++;
+            p2 += 1;
+          }
+          if (p2 < fEnd) {
+            const txt = decodeTagText(bytes.subarray(p2, fEnd), enc).replace(/\u0000+$/g, '').trim();
+            if (txt) out.lyrics = txt;
+          }
+        }
         else if ((id === 'APIC' || id === 'PIC') && !out.picture) {
           const enc = bytes[offset];
           let p = offset + 1;
@@ -4682,6 +5143,7 @@
             if (atomType === '\u00A9nam') out.title = out.title || new TextDecoder('utf-8').decode(payload).trim();
             else if (atomType === '\u00A9ART') out.artist = out.artist || new TextDecoder('utf-8').decode(payload).trim();
             else if (atomType === '\u00A9alb') out.album = out.album || new TextDecoder('utf-8').decode(payload).trim();
+            else if (atomType === '\u00A9lyr' && !out.lyrics) out.lyrics = new TextDecoder('utf-8').decode(payload).trim();
             else if (atomType === 'covr' && !out.picture) out.picture = { mime: dataType === 14 ? 'image/png' : 'image/jpeg', bytes: payload };
             break;
           }
@@ -4724,6 +5186,7 @@
               if (key === 'TITLE' && !out.title) out.title = val;
               else if (key === 'ARTIST' && !out.artist) out.artist = val;
               else if (key === 'ALBUM' && !out.album) out.album = val;
+              else if ((key === 'LYRICS' || key === 'UNSYNCEDLYRICS' || key === 'UNSYNCED LYRICS') && !out.lyrics) out.lyrics = val;
             }
           }
         } else if (type === 6 && !out.picture) {
@@ -5217,7 +5680,8 @@
                     title: meta.title || tailMeta.title,
                     artist: meta.artist || tailMeta.artist,
                     album: meta.album || tailMeta.album,
-                    picture: meta.picture || tailMeta.picture
+                    picture: meta.picture || tailMeta.picture,
+                    lyrics: meta.lyrics || tailMeta.lyrics || ''
                   };
                 }
               }
@@ -5228,6 +5692,11 @@
           const blobUrl = copyBlob ? URL.createObjectURL(copyBlob) : '';
           const keepArt = cover || (existing && existing.artwork && existing.artwork.startsWith('data:') ? existing.artwork : '');
           const track = buildLocalTrack(file, meta, id, keepArt, blobUrl);
+          // Embedded lyrics (ID3 USLT / M4A ©lyr / FLAC LYRICS) are saved with the track for the lyric view
+          if (meta.lyrics && String(meta.lyrics).trim()) {
+            state.lyricsMap[id] = { lrc: String(meta.lyrics).trim(), source: 'embedded', name: file.name };
+            try { saveLyricsMap(); } catch (_) {}
+          }
           track.addedAt = existing ? existing.addedAt : Date.now();
           track.fileSize = copyBlob ? copyBlob.size : (file.size || 0);
 
@@ -5716,7 +6185,8 @@
       fromQueue = false,
       autoAdvanceOnMissing = false,
       skipAttempts = 0,
-      seamless = false
+      seamless = false,
+      crossfadeIn = false
     } = options;
     const seq = ++state.playSeq;
     if (!fromMedley) {
@@ -5725,6 +6195,7 @@
 
     state.currentTrack = track;
     state.selectedTrack = track;
+    state.xfTriggered = false;
     // LIVE MAX: today's show log (afterglow recap)
     try {
       state.sessionLog.tracksPlayed.push({ name: track.trackName, artist: track.artistName, at: Date.now() });
@@ -5776,11 +6247,16 @@
 
     // 🎼 SONG MATCH: kick off per-song tonal analysis (async; applies as soon as the decode finishes)
     scheduleSongAnalysis(track);
+    // 🥁 BPM analysis for auto-DJ + tempo readout, and lyrics (LRC / embedded tags) for the lyric view
+    try { scheduleBpmAnalysis(track); } catch (_) {}
+    try { prepareLyricsForTrack(track); } catch (_) {}
 
     // FAST SYNCHRONOUS PATH: when previewUrl is already known (iTunes track or prefetched/cached YT track),
     // invoke audio.src = url; audio.play() synchronously BEFORE any await so screen-off 'ended' never stalls.
     if (track.previewUrl) {
-      const playPromise = audioEngine.playUrl(track.previewUrl, { seamless });
+      const playPromise = (crossfadeIn && state.crossfadeEnabled)
+        ? audioEngine.crossfadePlayUrl(track.previewUrl, state.crossfadeSec)
+        : audioEngine.playUrl(track.previewUrl, { seamless });
       if (!state.isDocumentHidden) {
         updateSpotlight(track);
         syncPlayerUI();
@@ -5851,45 +6327,67 @@
   }
 
   function playNextInQueue(options = {}) {
-    const { auto = false, skipAttempts = 0 } = options;
+    const { auto = false, skipAttempts = 0, forcedIdx = null, crossfade = false } = options;
     if (!state.liveQueue.length) return false;
     if (skipAttempts >= state.liveQueue.length) {
       showToast('キュー内にアプリ内試聴できる曲がありません（各曲のYT Musicリンクから直接再生できます）');
       return false;
     }
+    const len = state.liveQueue.length;
     const prevIdx = state.liveQueueIndex;
     const prevTrack = prevIdx >= 0 ? state.liveQueue[prevIdx] : null;
-
-    for (let step = 1; step <= state.liveQueue.length; step++) {
-      const rawIdx = prevIdx + step;
-      // When auto-relay finishes the final track of the setlist, trigger LIVE FINALE & offer memorial ticket PNG
-      if (auto && prevIdx >= 0 && rawIdx >= state.liveQueue.length) {
-        audioEngine.pause();
-        handleLiveFinale(state.liveQueueTitle, state.liveQueue);
-        return false;
+    // Candidate order: explicit jump -> BPM auto-DJ pick (auto only) -> plain sequential order
+    const candIdxs = [];
+    if (forcedIdx != null && forcedIdx >= 0 && forcedIdx < len && forcedIdx !== prevIdx) {
+      candIdxs.push(forcedIdx);
+    } else {
+      let bpmPick = null;
+      if (auto && state.bpmAutoDjEnabled) {
+        try { bpmPick = chooseBpmNextIndex(prevIdx); } catch (_) { bpmPick = null; }
       }
-      const nextIdx = ((rawIdx % state.liveQueue.length) + state.liveQueue.length) % state.liveQueue.length;
+      if (bpmPick != null && bpmPick >= 0 && bpmPick < len && bpmPick !== prevIdx) candIdxs.push(bpmPick);
+      for (let step = 1; step <= len; step++) {
+        const rawIdx = prevIdx + step;
+        // When auto-relay finishes the final track of the setlist, trigger LIVE FINALE & offer memorial ticket PNG
+        if (auto && prevIdx >= 0 && rawIdx >= len) break;
+        const nextIdx = ((rawIdx % len) + len) % len;
+        if (!candIdxs.includes(nextIdx)) candIdxs.push(nextIdx);
+      }
+    }
+    let skipped = 0;
+    for (const nextIdx of candIdxs) {
       const cand = state.liveQueue[nextIdx];
+      if (!cand) { skipped += 1; continue; }
       hydrateTrackFromCache(cand);
       const canTry = Boolean(cand.previewUrl) || cand.source === 'local_file' || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
       if (canTry) {
         state.liveQueueIndex = nextIdx;
+        const enteringEncore = Boolean(prevTrack && prevTrack.section !== 'ENCORE' && cand.section === 'ENCORE');
+        const doXf = Boolean((crossfade || auto) && state.crossfadeEnabled && len > 1 && !enteringEncore && !state.isMedleyPlaying);
         // Non-blocking LIVE inter-track applause / ENCORE call (never delays synchronous el.play())
         if (auto && state.liveStagingEnabled) {
-          if (prevTrack && prevTrack.section !== 'ENCORE' && cand.section === 'ENCORE') {
+          if (enteringEncore) {
             triggerEncoreStaging(cand);
-          } else if (prevTrack) {
+          } else if (prevTrack && !doXf) {
             triggerInterTrackApplause();
           }
         }
         playTrack(cand, {
           fromQueue: true,
           autoAdvanceOnMissing: auto || state.autoRelay,
-          skipAttempts: skipAttempts + (step - 1),
-          seamless: auto
+          skipAttempts: skipAttempts + skipped,
+          seamless: auto,
+          crossfadeIn: doXf
         });
         return true;
       }
+      skipped += 1;
+    }
+    // When auto-relay finishes the final track of the setlist, trigger LIVE FINALE & offer memorial ticket PNG
+    if (auto && prevIdx >= 0 && forcedIdx == null) {
+      audioEngine.pause();
+      handleLiveFinale(state.liveQueueTitle, state.liveQueue);
+      return false;
     }
     showToast('次の曲にアプリ内試聴音源がありません（YT Musicリンクから直接再生できます）');
     return false;
@@ -10656,10 +11154,1383 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
+  // =====================================================================
+  // 🚀 LIVE MAX FINAL (2026-12-29)
+  //  1) crossfade / seamless track join      2) personal EQ + hearing check
+  //  3) head-orientation spatial audio        4) real-time lyrics (LRC / embedded)
+  //  5) BPM analysis + auto-DJ                6) call / encore practice game
+  //  7) venue exterior ambience               + output profile / reverb trim / sound monitor
+  // =====================================================================
+  // NOTE: declared with var so the engine constructed earlier in the file can read it before this block runs.
+  var OUTPUT_PROFILES = {
+    auto: null,
+    phone: { label: 'スマホ内蔵スピーカー', sub: -2.0, punch: 0.5, high: 1.0, body: 0.5, subHarmMul: 1.5, widthMul: 1.0, wetMul: 1.0, disableSpatial: true },
+    speaker: { label: 'Bluetoothスピーカー', sub: 1.0, punch: 0.5, high: 0.5, body: 0.5, subHarmMul: 1.0, widthMul: 1.05, wetMul: 0.96 },
+    headphone: { label: 'ヘッドホン / イヤホン', sub: 0, punch: 0, high: 0, body: 0, subHarmMul: 0.9, widthMul: 1.02, wetMul: 1.0 }
+  };
+  const PEQ_PRESETS = {
+    flat: { label: 'フラット', bands: [0, 0, 0, 0, 0] },
+    bass: { label: '低音強化', bands: [4.5, 2.5, 0, -0.5, 1.0] },
+    vocal: { label: 'ボーカル', bands: [-1.0, 1.5, 3.5, 2.5, 1.0] },
+    live: { label: 'ライブ向け', bands: [2.5, 0.5, 0.5, 2.0, 3.0] },
+    clear: { label: 'クリア', bands: [-1.0, -0.5, 0.5, 2.5, 3.5] },
+    warm: { label: 'ウォーム', bands: [2.5, 1.5, 0, -1.0, -2.0] },
+    night: { label: '夜間・小音量', bands: [2.0, 1.0, 1.5, 0, -1.0] }
+  };
+  const PEQ_LABELS = ['低域 90Hz', '中低域 250Hz', '中域 1kHz', '中高域 4kHz', '高域 10kHz'];
+  const HEARING_BANDS = [
+    { hz: 110, label: '低域 110Hz' },
+    { hz: 250, label: '中低域 250Hz' },
+    { hz: 1000, label: '中域 1kHz' },
+    { hz: 4000, label: '中高域 4kHz' },
+    { hz: 10000, label: '高域 10kHz' }
+  ];
+  const HEARING_START_DB = -12;
+  const HEARING_STEP_DB = 6;
+  const HEARING_STEPS = 6;
+  const HEARING_STEP_MS = 1300;
+  const EXTERIOR_PROFILES = {
+    entrance: { label: '開場前のエントランス', gain: 0.11, bp: 520, q: 0.7, lp: 1800, lfo: 0.13, lfoDepth: 0.35, tickRate: 0.2 },
+    goods: { label: '物販コーナー', gain: 0.13, bp: 760, q: 0.9, lp: 2400, lfo: 0.21, lfoDepth: 0.45, tickRate: 0.9 },
+    exit: { label: '退場後の街の音', gain: 0.08, bp: 240, q: 0.5, lp: 900, lfo: 0.08, lfoDepth: 0.5, tickRate: 0.12 }
+  };
+  const LIVEMAX_FINAL_LS_KEY = 'sonic_galaxy_livemax_final_v1';
+  const LYRICS_LS_KEY = 'sonic_galaxy_lyrics_v1';
+
+  // ---------------------------------------------------------------------
+  // Personal EQ helpers
+  // ---------------------------------------------------------------------
+  function getPersonalEqEffective(i) {
+    if (!state.personalEqEnabled) return 0;
+    const band = Number(state.personalEqBands[i]) || 0;
+    const hc = state.hearingEnabled ? (Number(state.hearingComp[i]) || 0) : 0;
+    return clamp(Math.round((band + hc) * 10) / 10, -12, 12);
+  }
+
+  function saveLiveMaxFinalPrefs() {
+    try {
+      localStorage.setItem(LIVEMAX_FINAL_LS_KEY, JSON.stringify({
+        crossfadeEnabled: !!state.crossfadeEnabled,
+        crossfadeSec: state.crossfadeSec,
+        personalEqEnabled: !!state.personalEqEnabled,
+        personalEqPreset: state.personalEqPreset,
+        personalEqBands: state.personalEqBands,
+        hearingEnabled: !!state.hearingEnabled,
+        hearingComp: state.hearingComp,
+        lyricsEnabled: !!state.lyricsEnabled,
+        bpmAutoDjEnabled: !!state.bpmAutoDjEnabled,
+        outputProfile: state.outputProfile,
+        reverbTrim: state.reverbTrim,
+        exteriorAmbience: state.exteriorAmbience === 'off' ? 'off' : state.exteriorAmbience,
+        exteriorVolume: state.exteriorState.volume
+      }));
+    } catch (_) {}
+  }
+  function loadLiveMaxFinalPrefs() {
+    try {
+      const raw = localStorage.getItem(LIVEMAX_FINAL_LS_KEY);
+      if (!raw) return;
+      const p = JSON.parse(raw) || {};
+      if (typeof p.crossfadeEnabled === 'boolean') state.crossfadeEnabled = p.crossfadeEnabled;
+      if (isFinite(p.crossfadeSec)) state.crossfadeSec = clamp(Number(p.crossfadeSec), 1, 12);
+      if (typeof p.personalEqEnabled === 'boolean') state.personalEqEnabled = p.personalEqEnabled;
+      if (p.personalEqPreset && PEQ_PRESETS[p.personalEqPreset]) state.personalEqPreset = p.personalEqPreset;
+      if (Array.isArray(p.personalEqBands) && p.personalEqBands.length === 5) state.personalEqBands = p.personalEqBands.map((v) => clamp(Number(v) || 0, -10, 10));
+      if (typeof p.hearingEnabled === 'boolean') state.hearingEnabled = p.hearingEnabled;
+      if (Array.isArray(p.hearingComp) && p.hearingComp.length === 5) state.hearingComp = p.hearingComp.map((v) => clamp(Number(v) || 0, 0, 9));
+      if (typeof p.lyricsEnabled === 'boolean') state.lyricsEnabled = p.lyricsEnabled;
+      if (typeof p.bpmAutoDjEnabled === 'boolean') state.bpmAutoDjEnabled = p.bpmAutoDjEnabled;
+      if (typeof p.outputProfile === 'string') state.outputProfile = p.outputProfile;
+      if (isFinite(p.reverbTrim)) state.reverbTrim = clamp(Number(p.reverbTrim), -40, 40);
+      if (typeof p.exteriorVolume === 'number') state.exteriorState.volume = clamp(p.exteriorVolume, 0, 1);
+      // Exterior ambience needs a user gesture to start audio, so it always begins OFF after reload
+      state.exteriorAmbience = 'off';
+    } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------
+  // 4) Lyrics — LRC parser + display
+  // ---------------------------------------------------------------------
+  function saveLyricsMap() {
+    try {
+      const obj = {};
+      Object.keys(state.lyricsMap || {}).forEach((k) => {
+        const v = state.lyricsMap[k];
+        if (v && v.lrc) obj[k] = { lrc: String(v.lrc).slice(0, 20000), source: v.source || 'lrc', name: v.name || '' };
+      });
+      localStorage.setItem(LYRICS_LS_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+  function loadLyricsMap() {
+    try {
+      const raw = localStorage.getItem(LYRICS_LS_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object') {
+        const merged = {};
+        Object.keys(obj).forEach((k) => {
+          const v = obj[k];
+          if (v && v.lrc) merged[k] = { lrc: String(v.lrc), source: v.source || 'lrc', name: v.name || '' };
+        });
+        state.lyricsMap = Object.assign(merged, state.lyricsMap || {});
+      }
+    } catch (_) {}
+  }
+  function parseLrc(text) {
+    const lines = [];
+    let offset = 0;
+    const src = String(text || '');
+    const offMatch = src.match(/\[offset:\s*([+-]?\d+)\s*\]/i);
+    if (offMatch) offset = Number(offMatch[1]) / 1000;
+    const rows = src.split(/\r?\n/);
+    for (const row of rows) {
+      const times = [];
+      const re = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+      let m;
+      let lastIndex = 0;
+      while ((m = re.exec(row))) {
+        const frac = m[3] ? Number('0.' + m[3]) : 0;
+        times.push(Number(m[1]) * 60 + Number(m[2]) + frac);
+        lastIndex = re.lastIndex;
+      }
+      if (!times.length) continue;
+      const txt = row.slice(lastIndex).replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').trim();
+      if (!txt) continue;
+      for (const t of times) lines.push({ t: Math.max(0, t + offset), text: txt });
+    }
+    lines.sort((a, b) => a.t - b.t);
+    return lines;
+  }
+  function applyLyricsText(text, source, name) {
+    const parsed = parseLrc(text);
+    if (parsed.length) {
+      state.lyricsLines = parsed;
+      state.lyricsSynced = true;
+    } else {
+      const rows = String(text || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      state.lyricsLines = rows.map((s) => ({ t: null, text: s }));
+      state.lyricsSynced = false;
+    }
+    state.lyricsTrackId = state.currentTrack ? state.currentTrack.id : null;
+    state.lyricsSource = source || 'lrc';
+    state.lyricsIndex = -1;
+    renderLyrics();
+    updateLyricsNowPlaying();
+    audioEngine.publishDebugState();
+  }
+  function prepareLyricsForTrack(track) {
+    if (!track) return;
+    state.lyricsOffsetSec = state.lyricsOffsetSec || 0;
+    const entry = state.lyricsMap[track.id] || state.lyricsMap['__default__'];
+    if (entry && entry.lrc) {
+      applyLyricsText(entry.lrc, entry.source || 'lrc', entry.name || track.trackName);
+    } else {
+      state.lyricsTrackId = track.id;
+      state.lyricsLines = [];
+      state.lyricsSynced = false;
+      state.lyricsIndex = -1;
+      state.lyricsSource = 'none';
+      renderLyrics();
+      updateLyricsNowPlaying();
+    }
+    audioEngine.publishDebugState();
+  }
+  function renderLyrics() {
+    const box = dom.lyricsDisplay;
+    if (!box) return;
+    if (!state.lyricsLines || !state.lyricsLines.length) {
+      box.innerHTML = '';
+      if (dom.lyricsEmpty) dom.lyricsEmpty.classList.remove('hidden');
+      return;
+    }
+    if (dom.lyricsEmpty) dom.lyricsEmpty.classList.add('hidden');
+    const html = state.lyricsLines.map((ln, i) => {
+      const tAttr = state.lyricsSynced && ln.t != null ? ` data-lyric-time="${ln.t.toFixed(2)}"` : '';
+      return `<div class="lyric-line" data-lyric-idx="${i}"${tAttr}>${escapeHtml(ln.text)}</div>`;
+    }).join('');
+    box.innerHTML = html;
+    state.lyricsIndex = -1;
+  }
+  function highlightLyricLine(idx) {
+    const box = dom.lyricsDisplay;
+    if (!box) return;
+    const nodes = box.querySelectorAll('.lyric-line');
+    if (!nodes.length) return;
+    nodes.forEach((n, i) => {
+      n.classList.toggle('active', i === idx);
+      n.classList.toggle('past', i < idx);
+    });
+    const cur = nodes[Math.max(0, idx)];
+    if (cur) {
+      const target = cur.offsetTop - box.clientHeight / 2 + cur.clientHeight / 2;
+      try { box.scrollTo({ top: Math.max(0, target), behavior: 'smooth' }); } catch (_) { box.scrollTop = Math.max(0, target); }
+    }
+  }
+  function updateLyricsAt(cur) {
+    if (!state.lyricsEnabled || !state.lyricsLines || !state.lyricsLines.length) return;
+    if (!state.isPlaying) return;
+    const t = (Number(cur) || 0) + (Number(state.lyricsOffsetSec) || 0);
+    let idx = -1;
+    if (state.lyricsSynced) {
+      for (let i = 0; i < state.lyricsLines.length; i++) {
+        if (state.lyricsLines[i].t <= t) idx = i; else break;
+      }
+    } else {
+      const dur = (state.currentTrack && state.currentTrack.durationMs ? state.currentTrack.durationMs / 1000 : 0) || 30;
+      idx = clamp(Math.floor((t / dur) * state.lyricsLines.length), 0, state.lyricsLines.length - 1);
+    }
+    if (idx !== state.lyricsIndex) {
+      state.lyricsIndex = idx;
+      highlightLyricLine(idx);
+    }
+  }
+  function updateLyricsNowPlaying() {
+    if (!dom.lyricsNowPlaying) return;
+    const t = state.currentTrack;
+    if (!t) {
+      dom.lyricsNowPlaying.textContent = '曲を再生すると、その曲の歌詞を表示します';
+      return;
+    }
+    const srcTxt = state.lyricsSource === 'embedded' ? '埋め込み歌詞' : state.lyricsSource === 'lrc' ? 'LRC' : state.lyricsSource === 'default' ? '共通LRC' : '歌詞なし';
+    const n = state.lyricsLines ? state.lyricsLines.length : 0;
+    dom.lyricsNowPlaying.textContent = `♪ ${t.trackName} — ${srcTxt}${n ? `（${n}行${state.lyricsSynced ? '・同期' : '・自動送り'}）` : ''}`;
+  }
+  function loadLyricsFromFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      const parsed = parseLrc(text);
+      const key = state.currentTrack ? state.currentTrack.id : '__default__';
+      state.lyricsMap[key] = { lrc: text, source: 'lrc', name: file.name };
+      saveLyricsMap();
+      state.lyricsEnabled = true;
+      state.lyricsOffsetSec = state.lyricsOffsetSec || 0;
+      applyLyricsText(text, 'lrc', file.name);
+      if (state.currentTrack && key === state.currentTrack.id) state.lyricsSource = 'lrc';
+      updateLiveMaxFinalUI();
+      showToast(parsed.length
+        ? `🎤 歌詞を読み込みました（${file.name} ・ ${parsed.length}行・同期あり）`
+        : `🎤 歌詞を読み込みました（${file.name} ・ 時刻なし：曲の長さに合わせて自動で送ります）`);
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+  function clearLyricsForCurrent() {
+    const key = state.currentTrack ? state.currentTrack.id : null;
+    if (key && state.lyricsMap[key]) { delete state.lyricsMap[key]; saveLyricsMap(); }
+    if (state.lyricsMap['__default__']) { delete state.lyricsMap['__default__']; saveLyricsMap(); }
+    state.lyricsLines = [];
+    state.lyricsSynced = false;
+    state.lyricsIndex = -1;
+    state.lyricsSource = 'none';
+    renderLyrics();
+    updateLyricsNowPlaying();
+    audioEngine.publishDebugState();
+    showToast('🎤 この曲の歌詞表示をクリアしました');
+  }
+
+  // ---------------------------------------------------------------------
+  // 1) Crossfade trigger (called from onTimeUpdate)
+  // ---------------------------------------------------------------------
+  function maybeTriggerCrossfade(cur, dur) {
+    if (!state.crossfadeEnabled) return;
+    if (!state.autoRelay || state.isMedleyPlaying) return;
+    if (state.xfTriggered) return;
+    const eng = audioEngine;
+    if (eng.xfInProgress || eng.useFallback || !eng.dspReady || !eng.xfGainA) return;
+    const q = state.liveQueue;
+    if (!q || q.length < 2) return;
+    const idx = state.liveQueueIndex;
+    if (idx < 0 || idx >= q.length - 1) return;
+    if (!isFinite(dur) || dur < 3 || cur < 0.4) return;
+    const remaining = dur - cur;
+    const xf = clamp(Number(state.crossfadeSec) || 4, 1, 12);
+    if (remaining > xf || remaining < 0.12) return;
+    // Which track comes next (BPM auto-DJ pick or plain next)
+    let nextIdx = idx + 1;
+    if (state.bpmAutoDjEnabled) {
+      try { const pick = chooseBpmNextIndex(idx); if (pick != null) nextIdx = pick; } catch (_) {}
+    }
+    const prev = q[idx];
+    const cand = q[nextIdx];
+    if (!cand) return;
+    hydrateTrackFromCache(cand);
+    const canTry = Boolean(cand.previewUrl) || cand.source === 'local_file' || (cand.source === 'yt_favorites' && cand.itunesMatchState !== 'none');
+    if (!canTry) return;
+    // Keep the ENCORE transition staged (applause / announcement) instead of blending into it
+    if (prev && prev.section !== 'ENCORE' && cand.section === 'ENCORE') return;
+    state.xfTriggered = true;
+    state.xfLastTrackId = state.currentTrack ? state.currentTrack.id : null;
+    playNextInQueue({ auto: true, crossfade: true });
+  }
+
+  // ---------------------------------------------------------------------
+  // 5) BPM analysis + auto DJ
+  // ---------------------------------------------------------------------
+  function estimateBpmFromBuffer(buf) {
+    try {
+      const sr = buf.sampleRate;
+      const ch0 = buf.getChannelData(0);
+      const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null;
+      const hop = 512;
+      const maxFrames = Math.min(Math.floor(ch0.length / hop), Math.floor((sr * 45) / hop));
+      if (maxFrames < 400) return null;
+      const env = new Float32Array(maxFrames);
+      for (let f = 0; f < maxFrames; f++) {
+        let s = 0;
+        const start = f * hop;
+        for (let i = 0; i < hop; i += 2) {
+          const v = ch0[start + i] || 0;
+          s += v * v;
+          if (ch1) { const w = ch1[start + i] || 0; s += w * w; }
+        }
+        env[f] = Math.sqrt(s / hop);
+      }
+      const onset = new Float32Array(maxFrames);
+      let mean = 0;
+      for (let f = 1; f < maxFrames; f++) {
+        onset[f] = Math.max(0, env[f] - env[f - 1]);
+        mean += onset[f];
+      }
+      mean /= maxFrames;
+      const fps = sr / hop;
+      const minLag = Math.floor((fps * 60) / 200);
+      const maxLag = Math.min(maxFrames - 10, Math.ceil((fps * 60) / 55));
+      let bestLag = 0;
+      let bestScore = -Infinity;
+      const scores = new Float32Array(maxLag + 2);
+      let scoreSum = 0;
+      let scoreN = 0;
+      for (let lag = minLag; lag <= maxLag; lag++) {
+        let s = 0;
+        for (let i = lag; i < maxFrames; i++) s += (onset[i] - mean) * (onset[i - lag] - mean);
+        s /= (maxFrames - lag);
+        scores[lag] = s;
+        scoreSum += s;
+        scoreN += 1;
+        if (s > bestScore) { bestScore = s; bestLag = lag; }
+      }
+      if (!bestLag || bestScore <= 0) return null;
+      // Parabolic interpolation around the peak for sub-frame precision
+      let refined = bestLag;
+      if (bestLag > minLag && bestLag < maxLag) {
+        const a = scores[bestLag - 1];
+        const b = scores[bestLag];
+        const c = scores[bestLag + 1];
+        const denom = (a - 2 * b + c);
+        if (Math.abs(denom) > 1e-12) refined = bestLag + 0.5 * (a - c) / denom;
+      }
+      let bpm = 60 / (refined / fps);
+      while (bpm < 70) bpm *= 2;
+      while (bpm > 180) bpm /= 2;
+      const avg = scoreN ? scoreSum / scoreN : 0;
+      const confidence = clamp((bestScore - avg) / (Math.abs(bestScore) + 1e-9), 0, 1);
+      return { bpm: Math.round(bpm * 10) / 10, confidence: Math.round(confidence * 100) / 100 };
+    } catch (_) {
+      return null;
+    }
+  }
+  function scheduleBpmAnalysis(track) {
+    if (!track) return;
+    const id = track.id;
+    const cached = state.bpmCache.get(id);
+    if (cached) {
+      state.bpmState = { trackId: id, status: 'done', bpm: cached.bpm, confidence: cached.confidence };
+      updateBpmReadout();
+      if (state.bpmAutoDjEnabled) prefetchBpmForQueue();
+      return;
+    }
+    const token = (state.bpmState && state.bpmState.token ? state.bpmState.token : 0) + 1;
+    state.bpmState = { trackId: id, status: 'analyzing', bpm: null, confidence: 0, token };
+    updateBpmReadout();
+    analyzeBpmForTrack(track, token).then(() => { if (state.bpmAutoDjEnabled) prefetchBpmForQueue(); });
+  }
+  async function analyzeBpmForTrack(track, token) {
+    try {
+      let url = track.previewUrl;
+      for (let i = 0; !url && i < 60; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        if (!state.bpmState || state.bpmState.token !== token) return;
+        url = track.previewUrl;
+      }
+      if (!url) throw new Error('no audio url');
+      const res = await fetch(url, { mode: 'cors' });
+      if (!res.ok) throw new Error('fetch ' + res.status);
+      const arr = await res.arrayBuffer();
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const dec = new OAC(1, 1, 44100);
+      const buf = await dec.decodeAudioData(arr);
+      const est = estimateBpmFromBuffer(buf);
+      if (!est || !est.bpm) throw new Error('no bpm');
+      state.bpmCache.set(track.id, est);
+      if (state.bpmCache.size > 200) {
+        const firstKey = state.bpmCache.keys().next().value;
+        state.bpmCache.delete(firstKey);
+      }
+      // Prefetch (token === -1): cache only, never touches the UI state
+      if (token === -1) return;
+      if (!state.bpmState || state.bpmState.token !== token) return;
+      if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+      state.bpmState = { trackId: track.id, status: 'done', bpm: est.bpm, confidence: est.confidence, token };
+      updateBpmReadout();
+      audioEngine.publishDebugState();
+    } catch (_) {
+      if (token === -1) return;
+      if (!state.bpmState || state.bpmState.token !== token) return;
+      if (!state.currentTrack || state.currentTrack.id !== track.id) return;
+      state.bpmState = { trackId: track.id, status: 'failed', bpm: null, confidence: 0, token };
+      updateBpmReadout();
+    }
+  }
+  function prefetchBpmForQueue() {
+    if (!state.bpmAutoDjEnabled) return;
+    const q = state.liveQueue;
+    if (!q || !q.length) return;
+    const start = Math.max(0, state.liveQueueIndex);
+    let n = 0;
+    for (let i = start + 1; i < q.length && n < 4; i++) {
+      const t = q[i];
+      if (!t || state.bpmCache.has(t.id)) continue;
+      hydrateTrackFromCache(t);
+      if (!t.previewUrl) continue;
+      n += 1;
+      const token = -1;
+      analyzeBpmForTrack(t, token);
+    }
+  }
+  function chooseBpmNextIndex(prevIdx) {
+    const q = state.liveQueue;
+    if (!q || q.length < 3 || prevIdx < 0) return null;
+    const cur = state.currentTrack;
+    let curBpm = (state.bpmState && state.bpmState.bpm) || (cur && state.bpmCache.get(cur.id) ? state.bpmCache.get(cur.id).bpm : null);
+    if (!curBpm) return null;
+    let best = null;
+    let bestDiff = Infinity;
+    for (let i = prevIdx + 1; i < q.length; i++) {
+      const t = q[i];
+      if (!t) continue;
+      const c = state.bpmCache.get(t.id);
+      if (!c || !c.bpm) continue;
+      if (!(t.previewUrl || t.source === 'local_file' || (t.source === 'yt_favorites' && t.itunesMatchState !== 'none'))) continue;
+      let diff = Infinity;
+      for (const r of [1, 2, 0.5]) {
+        const d = Math.abs(Math.log2((c.bpm * r) / curBpm));
+        if (d < diff) diff = d;
+      }
+      if (diff < bestDiff) { bestDiff = diff; best = i; }
+    }
+    if (best != null && best !== prevIdx + 1 && bestDiff <= 0.16) return best;
+    return null;
+  }
+  function updateBpmReadout() {
+    if (!dom.lmBpmReadout) return;
+    const st = state.bpmState || {};
+    let txt = '🥁 テンポ解析：曲を再生すると自動でBPMを解析します';
+    if (st.status === 'analyzing') txt = '⏳ テンポ解析中…';
+    else if (st.status === 'done' && st.bpm) {
+      const conf = Math.round((st.confidence || 0) * 100);
+      txt = `🥁 ${Math.round(st.bpm)} BPM（確信度 ${conf}%）${state.bpmAutoDjEnabled ? ' ・ 自動DJ ON：近いテンポの曲へ繋ぎます' : ''}`;
+    } else if (st.status === 'failed') txt = '🥁 テンポを解析できませんでした（曲調が複雑か、短い音源です）';
+    if (state.bpmAutoDjEnabled && state.bpmLastJump) {
+      txt += ` ・ 前回ジャンプ：${state.bpmLastJump.fromBpm || '?'}→${state.bpmLastJump.toBpm || '?'} BPM`;
+    }
+    dom.lmBpmReadout.textContent = txt;
+  }
+
+  // ---------------------------------------------------------------------
+  // 3) Head-orientation spatial audio (DeviceOrientation)
+  // ---------------------------------------------------------------------
+  function onDeviceOrientation(e) {
+    const hs = state.headState;
+    if (!state.headTrackEnabled) return;
+    if (e.alpha == null && e.beta == null && e.gamma == null) return;
+    hs.events = (hs.events || 0) + 1;
+    hs.active = true;
+    const alpha = e.alpha != null ? e.alpha : 0;
+    if (hs.baseAlpha == null) hs.baseAlpha = alpha;
+    let yaw = alpha - hs.baseAlpha;
+    yaw = ((yaw + 540) % 360) - 180;
+    hs.yawDeg = yaw;
+    const rad = (yaw * Math.PI) / 180;
+    const pan = clamp(-Math.sin(rad) * 0.9, -0.92, 0.92);
+    if (Math.abs(pan - (hs.pan || 0)) > 0.004) {
+      hs.pan = pan;
+      audioEngine.setHeadPan(pan);
+    }
+    if (hs.events % 6 === 1) updateHeadTrackReadout();
+  }
+  async function enableHeadTrack() {
+    const DOE = window.DeviceOrientationEvent;
+    if (!DOE) {
+      state.headState.permission = 'unsupported';
+      state.headState.active = false;
+      showToast('🧭 この端末は頭の向きセンサー（DeviceOrientation）に対応していません');
+      updateHeadTrackReadout();
+      return;
+    }
+    if (typeof DOE.requestPermission === 'function') {
+      try {
+        const res = await DOE.requestPermission();
+        if (res !== 'granted') {
+          state.headState.permission = 'denied';
+          showToast('🧭 センサーの許可が必要です（ブラウザの設定からモーションと向きを許可してください）');
+          updateHeadTrackReadout();
+          updateLiveMaxFinalUI();
+          return;
+        }
+      } catch (_) {
+        state.headState.permission = 'denied';
+        showToast('🧭 センサーの許可を取得できませんでした');
+        updateHeadTrackReadout();
+        updateLiveMaxFinalUI();
+        return;
+      }
+    }
+    state.headTrackEnabled = true;
+    state.headState.permission = 'granted';
+    state.headState.baseAlpha = null;
+    state.headState.events = 0;
+    state.headState.yawDeg = 0;
+    state.headState.pan = 0;
+    window.addEventListener('deviceorientation', onDeviceOrientation, true);
+    showToast('🧭 頭の向き連動 空間オーディオ ON — イヤホンで頭を動かすと音場が追従します');
+    // If the device never delivers a single orientation event, tell the user honestly
+    setTimeout(() => {
+      if (!state.headTrackEnabled) return;
+      if (!state.headState.events) {
+        state.headState.active = false;
+        state.headState.permission = 'no-events';
+        showToast('🧭 この端末からは向きのセンサー値が届きませんでした（対応端末・許可が必要です）');
+        updateHeadTrackReadout();
+        updateLiveMaxFinalUI();
+      }
+    }, 3000);
+    updateLiveMaxFinalUI();
+    audioEngine.publishDebugState();
+  }
+  function disableHeadTrack() {
+    state.headTrackEnabled = false;
+    window.removeEventListener('deviceorientation', onDeviceOrientation, true);
+    state.headState.active = false;
+    state.headState.pan = 0;
+    state.headState.yawDeg = 0;
+    state.headState.baseAlpha = null;
+    audioEngine.setHeadPan(0);
+    showToast('🧭 頭の向き連動 空間オーディオ OFF（通常の定位に戻しました）');
+    updateLiveMaxFinalUI();
+    audioEngine.publishDebugState();
+  }
+  function updateHeadTrackReadout() {
+    if (!dom.lmHeadReadout) return;
+    const hs = state.headState;
+    if (!state.headTrackEnabled) {
+      dom.lmHeadReadout.textContent = '🧭 頭の向き連動 OFF（ONにすると、スマホの向きに合わせて音場が回転します）';
+    } else if (hs.permission === 'denied') {
+      dom.lmHeadReadout.textContent = '🧭 センサーの許可が必要です';
+    } else if (hs.permission === 'unsupported') {
+      dom.lmHeadReadout.textContent = '🧭 この端末は向きセンサーに非対応です';
+    } else if (hs.permission === 'no-events') {
+      dom.lmHeadReadout.textContent = '🧭 センサー値が届きませんでした（対応端末でお試しください）';
+    } else {
+      dom.lmHeadReadout.textContent = `🧭 追従中：向き ${Math.round(hs.yawDeg || 0)}° ・ 音場パン ${(hs.pan || 0).toFixed(2)} ・ 受信 ${hs.events || 0}回`;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // 2) Personal EQ UI + hearing check
+  // ---------------------------------------------------------------------
+  function applyPersonalEqPreset(name) {
+    const p = PEQ_PRESETS[name];
+    if (!p) return;
+    state.personalEqPreset = name;
+    state.personalEqBands = p.bands.slice();
+    state.personalEqEnabled = true;
+    updatePeqUI();
+    audioEngine.applyAcousticSettings();
+    saveLiveMaxFinalPrefs();
+    showToast(`🎛️ パーソナルEQ：${p.label}（会場音響・曲別チューニングに加算で重なります）`);
+  }
+  function updatePeqUI() {
+    if (dom.peqPresetPills) {
+      dom.peqPresetPills.querySelectorAll('[data-peq-preset]').forEach((b) => {
+        const on = b.dataset.peqPreset === state.personalEqPreset;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      const s = dom.peqSliders && dom.peqSliders[i];
+      const v = dom.peqValues && dom.peqValues[i];
+      const band = Number(state.personalEqBands[i]) || 0;
+      if (s && Number(s.value) !== band) s.value = String(band);
+      if (v) {
+        const eff = getPersonalEqEffective(i);
+        v.textContent = `${eff >= 0 ? '+' : ''}${eff.toFixed(1)} dB${state.hearingEnabled && state.hearingComp[i] ? `（耳補正 ${state.hearingComp[i] >= 0 ? '+' : ''}${state.hearingComp[i]}）` : ''}`;
+      }
+    }
+    if (dom.lmPeqBtn) {
+      dom.lmPeqBtn.classList.toggle('active', !!state.personalEqEnabled);
+      dom.lmPeqBtn.setAttribute('aria-pressed', String(!!state.personalEqEnabled));
+      dom.lmPeqBtn.textContent = `🎛️ パーソナルEQ ${state.personalEqEnabled ? 'ON' : 'OFF'}`;
+    }
+    if (dom.lmHearingBtn) {
+      dom.lmHearingBtn.classList.toggle('active', !!state.hearingEnabled);
+      dom.lmHearingBtn.setAttribute('aria-pressed', String(!!state.hearingEnabled));
+      dom.lmHearingBtn.textContent = `👂 ヒアリング補正 ${state.hearingEnabled ? 'ON' : 'OFF'}`;
+    }
+    if (dom.hearingTestStatus) {
+      const ht = state.hearingTest;
+      if (ht && ht.running) {
+        const b = HEARING_BANDS[ht.band] || HEARING_BANDS[0];
+        const db = HEARING_START_DB - ht.step * HEARING_STEP_DB;
+        dom.hearingTestStatus.textContent = `👂 テスト中：${b.label} を ${db} dB で再生中… 聞こえたら下のボタンをタップ`;
+      } else if (ht && ht.done && Array.isArray(ht.thresholds) && ht.thresholds.length === 5) {
+        dom.hearingTestStatus.textContent = `👂 テスト結果 → 補正 ${state.hearingComp.map((v, i) => `${PEQ_LABELS[i].split(' ')[0]} +${v}dB`).join(' / ')}`;
+      } else if (state.hearingEnabled) {
+        dom.hearingTestStatus.textContent = `👂 ヒアリング補正 適用中：${state.hearingComp.map((v, i) => `${PEQ_LABELS[i].split(' ')[0]} +${v}dB`).join(' / ')}`;
+      } else {
+        dom.hearingTestStatus.textContent = '👂 簡易ヒアリングチェック：5つの音を順番に小さくしていきます。聞こえ始めた瞬間にボタンを押してください（静かな場所・イヤホン推奨）';
+      }
+    }
+    if (dom.hearingTestBtn) {
+      dom.hearingTestBtn.textContent = (state.hearingTest && state.hearingTest.running) ? '👂 聞こえた！' : '👂 ヒアリングチェック開始';
+      dom.hearingTestBtn.classList.toggle('active', !!(state.hearingTest && state.hearingTest.running));
+    }
+  }
+  function stopHearingTone() {
+    const ht = state.hearingTest;
+    if (!ht) return;
+    try { if (ht.timer) clearTimeout(ht.timer); } catch (_) {}
+    ht.timer = null;
+    try {
+      if (ht.gain && ht.ctx) {
+        ht.gain.gain.cancelScheduledValues(ht.ctx.currentTime);
+        ht.gain.gain.setTargetAtTime(0.0001, ht.ctx.currentTime, 0.02);
+      }
+    } catch (_) {}
+    try { if (ht.osc) ht.osc.stop(ht.ctx.currentTime + 0.05); } catch (_) {}
+    ht.osc = null;
+  }
+  function startHearingTest() {
+    const ht = state.hearingTest;
+    if (ht && ht.running) { hearingHeard(); return; }
+    const ctx = audioEngine.ensureSfxContext();
+    if (!ctx) { showToast('音声を開始できませんでした'); return; }
+    state.hearingTest = { running: true, done: false, band: 0, step: 0, thresholds: [], timer: null, osc: null, gain: null, ctx };
+    updatePeqUI();
+    runHearingStep();
+  }
+  function runHearingStep() {
+    const ht = state.hearingTest;
+    if (!ht || !ht.running) return;
+    if (ht.band >= HEARING_BANDS.length) { finishHearingTest(); return; }
+    const ctx = ht.ctx;
+    const band = HEARING_BANDS[ht.band];
+    const db = HEARING_START_DB - ht.step * HEARING_STEP_DB;
+    const amp = 0.5 * Math.pow(10, db / 20);
+    try {
+      if (ht.osc) { try { ht.osc.stop(); } catch (_) {} ht.osc = null; }
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = band.hz;
+      const g = ctx.createGain();
+      g.gain.value = 0.0001;
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start();
+      g.gain.setTargetAtTime(amp, ctx.currentTime, 0.03);
+      ht.osc = osc;
+      ht.gain = g;
+    } catch (_) {}
+    updatePeqUI();
+    ht.timer = setTimeout(() => {
+      const cur = state.hearingTest;
+      if (!cur || !cur.running || cur.band !== ht.band || cur.step !== ht.step) return;
+      cur.step += 1;
+      if (cur.step >= HEARING_STEPS) {
+        // Never heard this band at any level → weakest threshold
+        cur.thresholds[cur.band] = HEARING_START_DB - HEARING_STEPS * HEARING_STEP_DB;
+        stopHearingTone();
+        cur.band += 1;
+        cur.step = 0;
+        runHearingStep();
+      } else {
+        runHearingStep();
+      }
+    }, HEARING_STEP_MS);
+  }
+  function hearingHeard() {
+    const ht = state.hearingTest;
+    if (!ht || !ht.running) return;
+    ht.thresholds[ht.band] = HEARING_START_DB - ht.step * HEARING_STEP_DB;
+    stopHearingTone();
+    ht.band += 1;
+    ht.step = 0;
+    runHearingStep();
+  }
+  function finishHearingTest() {
+    const ht = state.hearingTest;
+    stopHearingTone();
+    const thr = (ht && ht.thresholds ? ht.thresholds : []).slice(0, 5);
+    while (thr.length < 5) thr.push(HEARING_START_DB - HEARING_STEPS * HEARING_STEP_DB);
+    const best = Math.max.apply(null, thr); // highest dB that was still heard = best ear band
+    const comp = thr.map((t) => clamp(Math.round((best - t) * 0.5 * 2) / 2, 0, 9));
+    state.hearingComp = comp;
+    state.hearingEnabled = true;
+    state.hearingTest = { running: false, done: true, thresholds: thr, band: 5, step: 0, timer: null, osc: null, gain: null, ctx: null };
+    updatePeqUI();
+    audioEngine.applyAcousticSettings();
+    saveLiveMaxFinalPrefs();
+    showToast(`👂 ヒアリングチェック完了：${PEQ_LABELS.map((l, i) => `${l.split(' ')[0]} +${comp[i]}dB`).join(' / ')} を自動補正`);
+  }
+  function resetHearing() {
+    stopHearingTone();
+    state.hearingTest = null;
+    state.hearingComp = [0, 0, 0, 0, 0];
+    state.hearingEnabled = false;
+    updatePeqUI();
+    audioEngine.applyAcousticSettings();
+    saveLiveMaxFinalPrefs();
+    showToast('👂 ヒアリング補正をリセットしました');
+  }
+
+  // ---------------------------------------------------------------------
+  // 6) Call / encore practice game
+  // ---------------------------------------------------------------------
+  function playCallGuide(kind) {
+    try {
+      const ctx = audioEngine.ensureSfxContext();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      if (kind === 'encore') {
+        // hand-clap like noise burst
+        const len = Math.floor(ctx.sampleRate * 0.09);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'bandpass'; hp.frequency.value = 1500; hp.Q.value = 0.8;
+        const g = ctx.createGain(); g.gain.value = 0.28;
+        src.connect(hp); hp.connect(g); g.connect(ctx.destination);
+        src.start(t);
+      } else {
+        const osc = ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.value = 1175;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.16, t + 0.005);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t); osc.stop(t + 0.1);
+      }
+    } catch (_) {}
+  }
+  function updateCallPracticeUI() {
+    const cp = state.callPractice;
+    const setTxt = (el, v) => { if (el) el.textContent = v; };
+    setTxt(dom.cpScore, String(cp.score));
+    setTxt(dom.cpCombo, `${cp.combo}`);
+    setTxt(dom.cpProgress, `${Math.min(cp.beat, cp.total)} / ${cp.total} 拍`);
+    if (dom.cpProgressFill) dom.cpProgressFill.style.width = `${clamp((cp.beat / cp.total) * 100, 0, 100)}%`;
+    if (dom.cpBpmValue) dom.cpBpmValue.textContent = `${cp.bpm} BPM`;
+    if (dom.cpBpmRange && Number(dom.cpBpmRange.value) !== cp.bpm) dom.cpBpmRange.value = String(cp.bpm);
+    if (dom.cpModeCall) dom.cpModeCall.classList.toggle('active', cp.mode === 'call');
+    if (dom.cpModeEncore) dom.cpModeEncore.classList.toggle('active', cp.mode === 'encore');
+    if (dom.cpStartBtn) dom.cpStartBtn.textContent = cp.running ? '⏹ ストップ' : '▶ スタート';
+    if (dom.cpHitBtn) {
+      dom.cpHitBtn.disabled = !cp.running;
+      dom.cpHitBtn.textContent = cp.mode === 'encore' ? '👏 拍手！（Space）' : '📣 コール！（Space）';
+    }
+    if (dom.cpJudge) {
+      const j = cp.lastJudge;
+      dom.cpJudge.textContent = j === 'perfect' ? 'PERFECT!!' : j === 'good' ? 'GOOD!' : j === 'miss' ? 'MISS…' : 'ビートに合わせてタップ！';
+      dom.cpJudge.className = `cp-judge${j ? ' ' + j : ''}`;
+    }
+    if (dom.lmCallPracticeReadout) {
+      const best = cp.best || null;
+      dom.lmCallPracticeReadout.textContent = best
+        ? `🏆 ベスト：ランク ${best.rank} ・ スコア ${best.score} ・ 最大コンボ ${best.maxCombo}（${best.mode === 'encore' ? 'アンコール拍手' : 'コール'} ${best.bpm}BPM）`
+        : '👏 客席のコールや手拍子をビートに合わせる練習モード。スマホを振らずにタップだけでOK';
+    }
+  }
+  function openCallPractice() {
+    const cp = state.callPractice;
+    cp.active = true;
+    if (dom.callPracticeOverlay) dom.callPracticeOverlay.classList.remove('hidden');
+    if (!cp.running) {
+      cp.score = 0; cp.combo = 0; cp.maxCombo = 0; cp.perfect = 0; cp.good = 0; cp.miss = 0; cp.beat = 0; cp.lastJudge = ''; cp.judged = {};
+      if (state.bpmState && state.bpmState.bpm) cp.bpm = Math.round(state.bpmState.bpm);
+      if (dom.cpResult) dom.cpResult.textContent = '';
+    }
+    updateCallPracticeUI();
+    audioEngine.publishDebugState();
+  }
+  function stopCallPracticeTicker() {
+    if (state.callPractice.timer) { clearInterval(state.callPractice.timer); state.callPractice.timer = null; }
+  }
+  function closeCallPractice() {
+    stopCallPracticeTicker();
+    const cp = state.callPractice;
+    cp.running = false;
+    cp.active = false;
+    if (dom.callPracticeOverlay) dom.callPracticeOverlay.classList.add('hidden');
+    updateCallPracticeUI();
+    audioEngine.publishDebugState();
+  }
+  function startCallPractice() {
+    const cp = state.callPractice;
+    if (cp.running) { stopCallPractice(); return; }
+    cp.score = 0; cp.combo = 0; cp.maxCombo = 0; cp.perfect = 0; cp.good = 0; cp.miss = 0; cp.beat = 0;
+    cp.lastJudge = ''; cp.lastJudgeAt = 0; cp.judged = {}; cp.nextBeat = 0;
+    cp.intervalMs = Math.round(60000 / clamp(cp.bpm, 60, 200));
+    cp.startAt = performance.now() + 1400;
+    cp.running = true;
+    if (dom.cpResult) dom.cpResult.textContent = '3秒後にスタート… ビートに合わせてタップ！';
+    stopCallPracticeTicker();
+    cp.timer = setInterval(callPracticeTick, 16);
+    updateCallPracticeUI();
+    audioEngine.publishDebugState();
+  }
+  function stopCallPractice() {
+    const cp = state.callPractice;
+    stopCallPracticeTicker();
+    cp.running = false;
+    if (dom.cpResult) dom.cpResult.textContent = 'ストップしました';
+    updateCallPracticeUI();
+    audioEngine.publishDebugState();
+  }
+  function registerCallJudge(idx, kind) {
+    const cp = state.callPractice;
+    if (!cp.judged) cp.judged = {};
+    if (cp.judged[idx]) return;
+    cp.judged[idx] = kind;
+    if (kind === 'perfect') { cp.perfect += 1; cp.score += 100 + Math.min(50, cp.combo * 5); cp.combo += 1; }
+    else if (kind === 'good') { cp.good += 1; cp.score += 60 + Math.min(30, cp.combo * 3); cp.combo += 1; }
+    else { cp.miss += 1; cp.combo = 0; }
+    cp.maxCombo = Math.max(cp.maxCombo, cp.combo);
+    cp.lastJudge = kind;
+    cp.lastJudgeAt = performance.now();
+    if (kind === 'perfect') { try { vibrate([12, 30, 12]); } catch (_) {} }
+    updateCallPracticeUI();
+  }
+  function callPracticeTick() {
+    const cp = state.callPractice;
+    if (!cp.running) return;
+    const now = performance.now();
+    if (now < cp.startAt) return;
+    const beatIdx = Math.floor((now - cp.startAt) / cp.intervalMs);
+    // announce beats that have arrived + auto-miss beats the player skipped
+    while (cp.nextBeat <= beatIdx && cp.nextBeat < cp.total) {
+      const nb = cp.nextBeat;
+      if (nb > 0 && !(cp.judged && cp.judged[nb - 1])) registerCallJudge(nb - 1, 'miss');
+      cp.beat = nb + 1;
+      playCallGuide(cp.mode);
+      cp.nextBeat += 1;
+      updateCallPracticeUI();
+    }
+    // any still-unjudged beat that is more than 260ms in the past counts as a miss
+    for (let i = 0; i < cp.total; i++) {
+      if (cp.judged && cp.judged[i]) continue;
+      const bt = cp.startAt + i * cp.intervalMs;
+      if (now - bt > 260) registerCallJudge(i, 'miss');
+    }
+    if (now > cp.startAt + cp.total * cp.intervalMs + 450) finishCallPractice();
+  }
+  function callPracticeHit() {
+    const cp = state.callPractice;
+    if (!cp.running) return;
+    const now = performance.now();
+    if (now < cp.startAt - 300) return;
+    let bestIdx = -1;
+    let bestDelta = Infinity;
+    for (let i = 0; i < cp.total; i++) {
+      if (cp.judged && cp.judged[i]) continue;
+      const bt = cp.startAt + i * cp.intervalMs;
+      const d = Math.abs(now - bt);
+      if (d < bestDelta) { bestDelta = d; bestIdx = i; }
+    }
+    if (bestIdx < 0) return;
+    if (bestDelta <= 90) registerCallJudge(bestIdx, 'perfect');
+    else if (bestDelta <= 180) registerCallJudge(bestIdx, 'good');
+    else if (now > cp.startAt + bestIdx * cp.intervalMs) registerCallJudge(bestIdx, 'miss');
+    else { cp.lastJudge = ''; cp.lastJudgeAt = now; updateCallPracticeUI(); }
+  }
+  function finishCallPractice() {
+    const cp = state.callPractice;
+    stopCallPracticeTicker();
+    cp.running = false;
+    const acc = cp.score / (cp.total * 100);
+    const rank = acc >= 0.9 ? 'S' : acc >= 0.75 ? 'A' : acc >= 0.55 ? 'B' : acc >= 0.3 ? 'C' : 'D';
+    const res = { rank, score: cp.score, maxCombo: cp.maxCombo, perfect: cp.perfect, good: cp.good, miss: cp.miss, mode: cp.mode, bpm: cp.bpm, at: Date.now() };
+    const prevBest = cp.best || null;
+    if (!prevBest || res.score > prevBest.score) cp.best = res;
+    try { localStorage.setItem('sonic_galaxy_call_practice_v1', JSON.stringify(cp.best)); } catch (_) {}
+    if (dom.cpResult) {
+      dom.cpResult.textContent = `🏆 ランク ${rank} ・ スコア ${cp.score} ・ 最大コンボ ${cp.maxCombo} ・ PERFECT ${cp.perfect} / GOOD ${cp.good} / MISS ${cp.miss}${prevBest && res.score <= prevBest.score ? `（ベスト ${prevBest.score}）` : ' 🎉 自己ベスト更新！'}`;
+    }
+    showToast(`👏 コール練習 完了：ランク ${rank}（${cp.score}点）`);
+    updateCallPracticeUI();
+    audioEngine.publishDebugState();
+  }
+
+  // ---------------------------------------------------------------------
+  // 7) Venue exterior ambience (entrance / goods / exit)
+  // ---------------------------------------------------------------------
+  function stopExteriorAmbience(silent) {
+    const es = state.exteriorState;
+    if (es.tickTimer) { clearTimeout(es.tickTimer); es.tickTimer = null; }
+    try { if (es.nodes) { es.nodes.src.stop(); es.nodes.lfo.stop(); } } catch (_) {}
+    try {
+      if (es.nodes) {
+        ['src', 'bp', 'lp', 'gain', 'lfo', 'lfoGain'].forEach((k) => { try { es.nodes[k] && es.nodes[k].disconnect(); } catch (_) {} });
+      }
+    } catch (_) {}
+    es.nodes = null;
+    es.active = false;
+    es.phase = 'off';
+    if (!silent) { state.exteriorAmbience = 'off'; updateExteriorUI(); audioEngine.publishDebugState(); }
+  }
+  function playExteriorTick(phase, ctx, level) {
+    try {
+      const t = ctx.currentTime;
+      if (phase === 'goods') {
+        // POS register beep-beep
+        [0, 0.14].forEach((dt) => {
+          const osc = ctx.createOscillator();
+          osc.type = 'square';
+          osc.frequency.value = 2093;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t + dt);
+          g.gain.linearRampToValueAtTime(0.02 * level, t + dt + 0.005);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.07);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t + dt); osc.stop(t + dt + 0.09);
+        });
+      } else if (phase === 'entrance') {
+        // soft chime announcement
+        [880, 1320].forEach((f, i) => {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.value = f;
+          const g = ctx.createGain();
+          const dt = i * 0.22;
+          g.gain.setValueAtTime(0.0001, t + dt);
+          g.gain.linearRampToValueAtTime(0.03 * level, t + dt + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.6);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t + dt); osc.stop(t + dt + 0.65);
+        });
+      } else {
+        // distant train / city rumble
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(62, t);
+        osc.frequency.linearRampToValueAtTime(42, t + 2.4);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.06 * level, t + 0.9);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t); osc.stop(t + 2.7);
+      }
+    } catch (_) {}
+  }
+  function scheduleExteriorTick(phase, ctx, level) {
+    const prof = EXTERIOR_PROFILES[phase];
+    if (!prof) return;
+    const delay = Math.max(400, (1000 / prof.tickRate) * (0.6 + Math.random() * 0.8));
+    state.exteriorState.tickTimer = setTimeout(() => {
+      if (state.exteriorState.phase !== phase || !state.exteriorState.active) return;
+      playExteriorTick(phase, ctx, level);
+      scheduleExteriorTick(phase, ctx, level);
+    }, delay);
+  }
+  function startExteriorAmbience(phase) {
+    stopExteriorAmbience(true);
+    const es = state.exteriorState;
+    if (!phase || phase === 'off') {
+      state.exteriorAmbience = 'off';
+      updateExteriorUI();
+      audioEngine.publishDebugState();
+      return;
+    }
+    const prof = EXTERIOR_PROFILES[phase];
+    if (!prof) return;
+    const ctx = audioEngine.ensureSfxContext();
+    if (!ctx) { showToast('環境音を開始できませんでした'); return; }
+    try {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      // Venue-specific flavour: a stable hash of the venue key shifts the filter centre & level
+      const vh = (hashStr(state.venue || 'venue') % 100) / 100;
+      const bpHz = prof.bp * (0.8 + vh * 0.5);
+      const lpHz = prof.lp * (0.85 + vh * 0.3);
+      const level = prof.gain * (0.8 + vh * 0.5) * clamp(es.volume, 0, 1) * (state.isPlaying ? 0.6 : 1);
+      const dur = 3;
+      const len = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        let last = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          last = 0.97 * last + 0.03 * white; // slight low-pass for a softer "air" noise
+          d[i] = (white * 0.6 + last * 6) * 0.5;
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = bpHz; bp.Q.value = prof.q;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = lpHz;
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0.0001, level * (1 - prof.lfoDepth));
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = prof.lfo;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = Math.max(0.0001, level * prof.lfoDepth);
+      lfo.connect(lfoGain); lfoGain.connect(gain.gain);
+      src.connect(bp); bp.connect(lp); lp.connect(gain); gain.connect(ctx.destination);
+      src.start();
+      lfo.start();
+      es.nodes = { src, bp, lp, gain, lfo, lfoGain };
+      es.active = true;
+      es.phase = phase;
+      state.exteriorAmbience = phase;
+      scheduleExteriorTick(phase, ctx, level);
+      updateExteriorUI();
+      audioEngine.publishDebugState();
+    } catch (_) {
+      showToast('環境音を開始できませんでした');
+    }
+  }
+  function updateExteriorUI() {
+    const phase = state.exteriorAmbience || 'off';
+    if (dom.lmExtPhasePills) {
+      dom.lmExtPhasePills.querySelectorAll('[data-ext-phase]').forEach((b) => {
+        const on = b.dataset.extPhase === phase;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+    if (dom.lmExteriorBtn) {
+      const on = phase !== 'off';
+      dom.lmExteriorBtn.classList.toggle('active', on);
+      dom.lmExteriorBtn.setAttribute('aria-pressed', String(on));
+      dom.lmExteriorBtn.textContent = `🏟️ 会場の外の環境音 ${on ? 'ON' : 'OFF'}`;
+    }
+    if (dom.lmExteriorReadout) {
+      const prof = EXTERIOR_PROFILES[phase];
+      dom.lmExteriorReadout.textContent = prof
+        ? `🏟️ ${prof.label} を再生中（${(VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).shortName || ''}の外の空気）`
+        : '🏟️ 開場前のエントランス・物販・退場後の街の音を会場ごとに再現します';
+    }
+    if (dom.lmExtVolume) dom.lmExtVolume.value = String(Math.round((state.exteriorState.volume || 0.5) * 100));
+    if (dom.lmExtVolumeVal) dom.lmExtVolumeVal.textContent = `${Math.round((state.exteriorState.volume || 0.5) * 100)}%`;
+  }
+
+  // ---------------------------------------------------------------------
+  // Extras: output profile / reverb trim / sound monitor
+  // ---------------------------------------------------------------------
+  function updateOutputProfileUI() {
+    if (dom.lmOutputProfilePills) {
+      dom.lmOutputProfilePills.querySelectorAll('[data-output-profile]').forEach((b) => {
+        const on = b.dataset.outputProfile === state.outputProfile;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+  }
+  function updateReverbTrimUI() {
+    const v = Number(state.reverbTrim) || 0;
+    if (dom.lmReverbTrim) dom.lmReverbTrim.value = String(v);
+    if (dom.lmReverbTrimVal) dom.lmReverbTrimVal.textContent = `${v > 0 ? '+' : ''}${v}%`;
+  }
+  function updateCrossfadeUI() {
+    if (dom.lmCrossfadeBtn) {
+      dom.lmCrossfadeBtn.classList.toggle('active', !!state.crossfadeEnabled);
+      dom.lmCrossfadeBtn.setAttribute('aria-pressed', String(!!state.crossfadeEnabled));
+      dom.lmCrossfadeBtn.textContent = `🔗 クロスフェード ${state.crossfadeEnabled ? 'ON' : 'OFF'}`;
+    }
+    if (dom.lmCrossfadeSec && Number(dom.lmCrossfadeSec.value) !== Number(state.crossfadeSec)) dom.lmCrossfadeSec.value = String(state.crossfadeSec);
+    if (dom.lmCrossfadeSecVal) dom.lmCrossfadeSecVal.textContent = `${state.crossfadeSec}秒`;
+    if (dom.lmBpmDjBtn) {
+      dom.lmBpmDjBtn.classList.toggle('active', !!state.bpmAutoDjEnabled);
+      dom.lmBpmDjBtn.setAttribute('aria-pressed', String(!!state.bpmAutoDjEnabled));
+      dom.lmBpmDjBtn.textContent = `🥁 BPM自動DJ ${state.bpmAutoDjEnabled ? 'ON' : 'OFF'}`;
+    }
+    if (dom.lmLyricsBtn) {
+      dom.lmLyricsBtn.classList.toggle('active', !!state.lyricsEnabled);
+      dom.lmLyricsBtn.setAttribute('aria-pressed', String(!!state.lyricsEnabled));
+      dom.lmLyricsBtn.textContent = `🎤 歌詞リアルタイム表示 ${state.lyricsEnabled ? 'ON' : 'OFF'}`;
+    }
+    if (dom.lmMonitorToggleBtn) {
+      const on = state.monitorEnabled !== false;
+      dom.lmMonitorToggleBtn.classList.toggle('active', on);
+      dom.lmMonitorToggleBtn.setAttribute('aria-pressed', String(on));
+      dom.lmMonitorToggleBtn.textContent = `📊 サウンドモニター ${on ? 'ON' : 'OFF'}`;
+    }
+  }
+  function updateSoundMonitorUI() {
+    if (state.monitorEnabled === false) return;
+    const rms = audioEngine.lastOutRms;
+    const peak = audioEngine.lastOutPeak;
+    const clips = audioEngine.lastOutClipSamples || 0;
+    const rmsDb = rms != null ? 20 * Math.log10(Math.max(1e-6, rms)) : null;
+    const peakDb = peak != null ? 20 * Math.log10(Math.max(1e-6, peak)) : null;
+    state.soundMonitor = {
+      peakDb: peakDb != null ? Math.round(peakDb * 10) / 10 : null,
+      rmsDb: rmsDb != null ? Math.round(rmsDb * 10) / 10 : null,
+      clips,
+      lowShare: null,
+      updatedAt: Date.now()
+    };
+    if (dom.lmMonitorReadout) {
+      if (rmsDb == null) {
+        dom.lmMonitorReadout.textContent = '📊 サウンドモニター：再生を開始すると出力レベルを表示します';
+      } else {
+        const headroom = peakDb != null ? Math.max(0, -peakDb) : null;
+        dom.lmMonitorReadout.textContent = `📊 出力：RMS ${rmsDb.toFixed(1)} dB ・ ピーク ${peakDb.toFixed(1)} dB ・ ヘッドルーム ${headroom != null ? headroom.toFixed(1) : '-'} dB ・ クリップ ${clips}`;
+      }
+    }
+    if (dom.lmMonitorBar) {
+      const w = rmsDb == null ? 0 : clamp(((rmsDb + 45) / 45) * 100, 0, 100);
+      dom.lmMonitorBar.style.width = `${w}%`;
+      dom.lmMonitorBar.classList.toggle('hot', peakDb != null && peakDb > -1);
+    }
+  }
+  function updateLiveMaxFinalUI() {
+    updateCrossfadeUI();
+    updatePeqUI();
+    updateHeadTrackReadout();
+    updateBpmReadout();
+    updateExteriorUI();
+    updateOutputProfileUI();
+    updateReverbTrimUI();
+    updateCallPracticeUI();
+    updateLyricsNowPlaying();
+    audioEngine.publishDebugState();
+  }
+
+  // ---------------------------------------------------------------------
+  // Init & bindings
+  // ---------------------------------------------------------------------
+  function initLiveMaxFinal() {
+    state.lyricsOffsetSec = Number(state.lyricsOffsetSec) || 0;
+    state.monitorEnabled = state.monitorEnabled !== false;
+    loadLiveMaxFinalPrefs();
+    loadLyricsMap();
+    // best call-practice score
+    try {
+      const best = JSON.parse(localStorage.getItem('sonic_galaxy_call_practice_v1') || 'null');
+      if (best && typeof best === 'object') state.callPractice.best = best;
+    } catch (_) {}
+
+    // 1) Crossfade + BPM DJ
+    if (dom.lmCrossfadeBtn) dom.lmCrossfadeBtn.addEventListener('click', () => {
+      state.crossfadeEnabled = !state.crossfadeEnabled;
+      showToast(state.crossfadeEnabled
+        ? `🔗 クロスフェード ON — 曲の終わり ${state.crossfadeSec}秒前から次の曲を重ねてシームレスに繋ぎます`
+        : '🔗 クロスフェード OFF — 曲間は従来どおり（余韻・拍手演出はそのまま）');
+      updateCrossfadeUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+    });
+    if (dom.lmCrossfadeSec) dom.lmCrossfadeSec.addEventListener('input', () => {
+      state.crossfadeSec = clamp(Math.round(Number(dom.lmCrossfadeSec.value) || 4), 1, 12);
+      updateCrossfadeUI();
+      saveLiveMaxFinalPrefs();
+    });
+    if (dom.lmBpmDjBtn) dom.lmBpmDjBtn.addEventListener('click', () => {
+      state.bpmAutoDjEnabled = !state.bpmAutoDjEnabled;
+      showToast(state.bpmAutoDjEnabled
+        ? '🥁 BPM自動DJ ON — 今の曲とテンポが近い曲を探して次に繋ぎます（シャッフル・LIVEセトリ併用OK）'
+        : '🥁 BPM自動DJ OFF — 曲順どおりに再生します');
+      updateCrossfadeUI();
+      updateBpmReadout();
+      saveLiveMaxFinalPrefs();
+      if (state.bpmAutoDjEnabled) {
+        if (state.currentTrack) scheduleBpmAnalysis(state.currentTrack);
+        prefetchBpmForQueue();
+      }
+    });
+
+    // 2) Personal EQ + hearing
+    if (dom.lmPeqBtn) dom.lmPeqBtn.addEventListener('click', () => {
+      state.personalEqEnabled = !state.personalEqEnabled;
+      showToast(state.personalEqEnabled ? '🎛️ パーソナルEQ ON' : '🎛️ パーソナルEQ OFF（会場標準のEQに戻します）');
+      updatePeqUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+    });
+    if (dom.peqPresetPills) dom.peqPresetPills.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-peq-preset]');
+      if (b) applyPersonalEqPreset(b.dataset.peqPreset);
+    });
+    (dom.peqSliders || []).forEach((s, i) => {
+      if (!s) return;
+      s.addEventListener('input', () => {
+        const v = clamp(Number(s.value) || 0, -10, 10);
+        state.personalEqBands[i] = v;
+        state.personalEqEnabled = true;
+        state.personalEqPreset = 'custom';
+        updatePeqUI();
+        saveLiveMaxFinalPrefs();
+        audioEngine.applyAcousticSettings();
+      });
+    });
+    if (dom.peqResetBtn) dom.peqResetBtn.addEventListener('click', () => {
+      state.personalEqBands = [0, 0, 0, 0, 0];
+      state.personalEqPreset = 'flat';
+      updatePeqUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+      showToast('🎛️ パーソナルEQをフラットに戻しました');
+    });
+    if (dom.lmHearingBtn) dom.lmHearingBtn.addEventListener('click', () => {
+      state.hearingEnabled = !state.hearingEnabled;
+      showToast(state.hearingEnabled ? '👂 ヒアリング補正 ON' : '👂 ヒアリング補正 OFF');
+      updatePeqUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+    });
+    if (dom.hearingTestBtn) dom.hearingTestBtn.addEventListener('click', startHearingTest);
+    if (dom.hearingResetBtn) dom.hearingResetBtn.addEventListener('click', resetHearing);
+
+    // 3) Head tracking
+    if (dom.lmHeadTrackBtn) dom.lmHeadTrackBtn.addEventListener('click', () => {
+      if (state.headTrackEnabled) disableHeadTrack(); else enableHeadTrack();
+      updateLiveMaxFinalUI();
+    });
+
+    // 4) Lyrics
+    if (dom.lmLyricsBtn) dom.lmLyricsBtn.addEventListener('click', () => {
+      state.lyricsEnabled = !state.lyricsEnabled;
+      showToast(state.lyricsEnabled ? '🎤 歌詞リアルタイム表示 ON' : '🎤 歌詞リアルタイム表示 OFF');
+      updateCrossfadeUI();
+      if (state.lyricsEnabled && state.currentTrack) prepareLyricsForTrack(state.currentTrack);
+      saveLiveMaxFinalPrefs();
+    });
+    if (dom.lyricsLoadBtn && dom.lyricsFileInput) {
+      dom.lyricsLoadBtn.addEventListener('click', () => { dom.lyricsFileInput.value = ''; dom.lyricsFileInput.click(); });
+      dom.lyricsFileInput.addEventListener('change', () => {
+        const f = dom.lyricsFileInput.files && dom.lyricsFileInput.files[0];
+        if (f) loadLyricsFromFile(f);
+      });
+    }
+    if (dom.lyricsClearBtn) dom.lyricsClearBtn.addEventListener('click', clearLyricsForCurrent);
+    const shiftLyrics = (delta) => {
+      state.lyricsOffsetSec = clamp((Number(state.lyricsOffsetSec) || 0) + delta, -10, 10);
+      if (dom.lyricsOffsetVal) dom.lyricsOffsetVal.textContent = `${state.lyricsOffsetSec > 0 ? '+' : ''}${state.lyricsOffsetSec.toFixed(1)}s`;
+    };
+    if (dom.lyricsOffsetMinus) dom.lyricsOffsetMinus.addEventListener('click', () => shiftLyrics(-0.5));
+    if (dom.lyricsOffsetPlus) dom.lyricsOffsetPlus.addEventListener('click', () => shiftLyrics(0.5));
+
+    // 5) BPM readout refresh when queue changes is handled in playTrack
+
+    // 6) Call practice
+    if (dom.lmCallPracticeBtn) dom.lmCallPracticeBtn.addEventListener('click', openCallPractice);
+    if (dom.cpCloseBtn) dom.cpCloseBtn.addEventListener('click', closeCallPractice);
+    if (dom.cpStartBtn) dom.cpStartBtn.addEventListener('click', startCallPractice);
+    if (dom.cpHitBtn) dom.cpHitBtn.addEventListener('click', callPracticeHit);
+    if (dom.cpModeCall) dom.cpModeCall.addEventListener('click', () => { state.callPractice.mode = 'call'; updateCallPracticeUI(); });
+    if (dom.cpModeEncore) dom.cpModeEncore.addEventListener('click', () => { state.callPractice.mode = 'encore'; updateCallPracticeUI(); });
+    if (dom.cpBpmRange) dom.cpBpmRange.addEventListener('input', () => {
+      state.callPractice.bpm = clamp(Math.round(Number(dom.cpBpmRange.value) || 128), 60, 200);
+      updateCallPracticeUI();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && state.callPractice.active && state.callPractice.running && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) {
+        e.preventDefault();
+        callPracticeHit();
+      }
+    });
+    if (dom.callPracticeOverlay) {
+      dom.callPracticeOverlay.addEventListener('click', (e) => {
+        if (e.target === dom.callPracticeOverlay) closeCallPractice();
+      });
+    }
+
+    // 7) Exterior ambience
+    if (dom.lmExteriorBtn) dom.lmExteriorBtn.addEventListener('click', () => {
+      if (state.exteriorAmbience === 'off') {
+        startExteriorAmbience('entrance');
+        showToast('🏟️ 会場の外の環境音 ON — 開場前のエントランスの空気を再現（下のボタンで物販・退場後にも切替）');
+      } else {
+        stopExteriorAmbience();
+        showToast('🏟️ 会場の外の環境音 OFF');
+      }
+    });
+    if (dom.lmExtPhasePills) dom.lmExtPhasePills.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ext-phase]');
+      if (!b) return;
+      const ph = b.dataset.extPhase;
+      if (ph === 'off') { stopExteriorAmbience(); showToast('🏟️ 会場の外の環境音 OFF'); return; }
+      startExteriorAmbience(ph);
+      showToast(`🏟️ ${EXTERIOR_PROFILES[ph].label} の環境音に切り替えました`);
+    });
+    if (dom.lmExtVolume) dom.lmExtVolume.addEventListener('input', () => {
+      state.exteriorState.volume = clamp((Number(dom.lmExtVolume.value) || 50) / 100, 0, 1);
+      if (dom.lmExtVolumeVal) dom.lmExtVolumeVal.textContent = `${Math.round(state.exteriorState.volume * 100)}%`;
+      if (state.exteriorState.active && state.exteriorState.nodes && state.exteriorState.nodes.gain) {
+        try {
+          const ctx = audioEngine.sfxCtx || audioEngine.ctx;
+          const prof = EXTERIOR_PROFILES[state.exteriorState.phase];
+          if (ctx && prof) {
+            const target = prof.gain * state.exteriorState.volume * (state.isPlaying ? 0.6 : 1);
+            state.exteriorState.nodes.gain.gain.setTargetAtTime(Math.max(0.0001, target * (1 - prof.lfoDepth)), ctx.currentTime, 0.1);
+          }
+        } catch (_) {}
+      }
+      saveLiveMaxFinalPrefs();
+    });
+
+    // Extras
+    if (dom.lmOutputProfilePills) dom.lmOutputProfilePills.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-output-profile]');
+      if (!b) return;
+      const key = b.dataset.outputProfile;
+      if (!(key in OUTPUT_PROFILES)) return;
+      state.outputProfile = key;
+      updateOutputProfileUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+      const label = key === 'auto' ? '会場標準（補正なし）' : OUTPUT_PROFILES[key].label;
+      showToast(`🎧 出力プロファイル：${label} に合わせて低域・定位・残響を補正しました`);
+    });
+    if (dom.lmReverbTrim) dom.lmReverbTrim.addEventListener('input', () => {
+      state.reverbTrim = clamp(Math.round(Number(dom.lmReverbTrim.value) || 0), -40, 40);
+      updateReverbTrimUI();
+      saveLiveMaxFinalPrefs();
+      audioEngine.applyAcousticSettings();
+    });
+    if (dom.lmMonitorToggleBtn) dom.lmMonitorToggleBtn.addEventListener('click', () => {
+      state.monitorEnabled = !(state.monitorEnabled !== false);
+      updateCrossfadeUI();
+      if (state.monitorEnabled) updateSoundMonitorUI();
+      else if (dom.lmMonitorReadout) dom.lmMonitorReadout.textContent = '📊 サウンドモニター OFF';
+    });
+
+    // Sound monitor ticker (lightweight; DOM updates only while the LIVE tab is visible)
+    setInterval(() => {
+      if (state.activeTab !== 'live' || state.isDocumentHidden) return;
+      if (state.monitorEnabled === false) return;
+      try { updateSoundMonitorUI(); } catch (_) {}
+    }, 700);
+
+    updateLiveMaxFinalUI();
+    audioEngine.applyAcousticSettings();
+  }
+
   syncAcousticControlUI();
   audioEngine.applyAcousticSettings();
   initDualPenlightControls();
   setupLiveMaxControls();
+  initLiveMaxFinal();
   loadTickets();
   loadTicketStubs();
   ensureRenderLoop();
