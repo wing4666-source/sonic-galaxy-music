@@ -900,7 +900,7 @@
     xfTriggered: false,
     // 2) Personal EQ + hearing correction (5 bands: 90Hz / 250Hz / 1kHz / 4kHz / 10kHz)
     personalEqEnabled: true,
-    personalEqPreset: 'flat',
+    personalEqPreset: 'auto',
     personalEqBands: [0, 0, 0, 0, 0],
     hearingEnabled: false,
     hearingComp: [0, 0, 0, 0, 0],
@@ -917,7 +917,7 @@
     lyricsIndex: -1,
     lyricsSource: 'none',
     // 5) BPM analysis + auto DJ
-    bpmAutoDjEnabled: false,
+    bpmAutoDjEnabled: true,
     bpmCache: new Map(),
     bpmState: { trackId: null, status: 'idle', bpm: null, confidence: 0 },
     bpmLastJump: null,
@@ -928,8 +928,16 @@
     exteriorState: { phase: 'off', active: false, volume: 0.5 },
     // Extras
     outputProfile: 'auto',     // 'auto' | 'phone' | 'speaker' | 'headphone'
-    reverbTrim: 0,             // -30 .. +30 (%)
+    reverbTrim: 0,             // -40 .. +40 (%)
     soundMonitor: { peakDb: null, rmsDb: null, clips: 0, lowShare: null, updatedAt: 0 },
+    // 🤖 曲別フルオート (2026-12-29): every song is analysed and its quality / live settings are set automatically
+    fullAutoEnabled: true,
+    fullAutoManual: {},        // manual overrides (key -> true) while full-auto is ON
+    fullAutoSensors: { head: 'pending', motion: 'pending', mic: 'pending' },
+    fullAutoStarted: false,
+    outputAuto: { detected: 'auto', reason: '', manual: false, at: 0 },
+    songAuto: { trackId: null, trackName: '', ready: false, eq: null, reverbTrim: 0, reverbWhy: '', crossfadeSec: 4, bpm: null, chorus: null, penlightColor: null, appliedAt: 0 },
+    fullAutoLog: [],
 
     // LIVE Experience Upgrades (Opening Blackout, Applause/Encore, Bass Haptics, Dual Penlight, Ticket Stubs)
     liveStagingEnabled: true,
@@ -1314,6 +1322,16 @@
     lmMonitorReadout: $('lmMonitorReadout'),
     lmMonitorBar: $('lmMonitorBar'),
     lmMonitorToggleBtn: $('lmMonitorToggleBtn'),
+    // 🤖 曲別フルオート (2026-12-29)
+    fullAutoCard: $('fullAutoCard'),
+    faMasterBtn: $('faMasterBtn'),
+    faResetManualBtn: $('faResetManualBtn'),
+    faSensorBtn: $('faSensorBtn'),
+    faMicBtn: $('faMicBtn'),
+    faStatus: $('faStatus'),
+    faNowTrack: $('faNowTrack'),
+    faChips: $('faChips'),
+    faManualNote: $('faManualNote'),
     lmCallPracticeBtn: $('lmCallPracticeBtn'),
     lmCallPracticeReadout: $('lmCallPracticeReadout'),
     callPracticeOverlay: $('callPracticeOverlay'),
@@ -3457,7 +3475,20 @@
           effSubHarmGain: eff.subHarmGain || 0,
           effSideWidth: eff.sideWidth || 1.0,
           effSpatial: eff.spatial ? true : false,
-          soundMonitor: Object.assign({}, state.soundMonitor)
+          soundMonitor: Object.assign({}, state.soundMonitor),
+          // 🤖 曲別フルオート (2026-12-29)
+          fullAutoEnabled: !!state.fullAutoEnabled,
+          fullAutoManual: Object.assign({}, state.fullAutoManual || {}),
+          fullAutoSensors: Object.assign({}, state.fullAutoSensors || {}),
+          outputAuto: Object.assign({}, state.outputAuto || {}),
+          songAuto: Object.assign({}, state.songAuto || {}, { eq: state.songAuto && state.songAuto.eq ? state.songAuto.eq.slice() : null, chorus: state.songAuto && state.songAuto.chorus ? Object.assign({}, state.songAuto.chorus) : null }),
+          fullAutoLog: (state.fullAutoLog || []).slice(0, 5).map((e) => e.msg),
+          autoEnabled: {
+            spatial: !!state.spatialAudioEnabled, subHarm: !!state.subHarmEnabled, earlyRef: !!state.earlyRefEnabled,
+            bassMono: !!state.bassMonoEnabled, autoLevel: !!state.autoLevelEnabled, songAuto: !!state.songAutoTuneEnabled,
+            chorus: !!state.chorusDetectEnabled, motion: !!state.motionPenlightEnabled, mic: !!state.micSingEnabled,
+            afterglow: !!state.afterglowEnabled, staging: !!state.liveStagingEnabled, autoRelay: !!state.autoRelay
+          }
         }
       };
     }
@@ -3986,12 +4017,14 @@
       if (st.hot > state.sessionLog.maxHeat) state.sessionLog.maxHeat = Number(st.hot.toFixed(3));
       if (state.chorusDetectEnabled && state.liveStagingEnabled && state.isPlaying) {
         const rise = e / Math.max(1, prevEma);
+        // 🤖 曲別フルオート: chorus sensitivity is tuned per song (dynamic songs → more sensitive)
+        const sens = (state.fullAutoEnabled && state.songAuto && state.songAuto.chorus) || { rise: 1.30, minE: 22, cooldownMs: 9000 };
         if (e < prevEma * 0.8) {
           // quiet passage (verse / breakdown): remember when it started
           if (!st.quietSince) st.quietSince = now;
-        } else if (rise > 1.30 && e > 22) {
-          // real surge (chorus entry): at least 5 s into the track and outside the 9 s cooldown
-          if (now - (st.trackStartAt || now) > 5000 && now - (st.lastAt || 0) > 9000) {
+        } else if (rise > sens.rise && e > sens.minE) {
+          // real surge (chorus entry): at least 5 s into the track and outside the per-song cooldown
+          if (now - (st.trackStartAt || now) > 5000 && now - (st.lastAt || 0) > (sens.cooldownMs || 9000)) {
             st.lastAt = now;
             st.count += 1;
             state.sessionLog.chorusCount = st.count;
@@ -4021,6 +4054,7 @@
             state.songProfileState = 'applied';
             updateSongProfileUI();
             this.applyAcousticSettings();
+            try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
             showSongTuneToast(prof);
           }
         }
@@ -4744,6 +4778,7 @@
       state.songProfileState = 'applied';
       updateSongProfileUI();
       audioEngine.applyAcousticSettings();
+      try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
       showSongTuneToast(state.songProfile);
       return;
     }
@@ -4785,6 +4820,7 @@
       state.songProfileState = 'applied';
       updateSongProfileUI();
       audioEngine.applyAcousticSettings();
+      try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
       showSongTuneToast(profile);
     } catch (_) {
       if (token !== state.songAnalysisToken) return;
@@ -6250,6 +6286,9 @@
     // 🥁 BPM analysis for auto-DJ + tempo readout, and lyrics (LRC / embedded tags) for the lyric view
     try { scheduleBpmAnalysis(track); } catch (_) {}
     try { prepareLyricsForTrack(track); } catch (_) {}
+    // 🤖 曲別フルオート: switch this song's own auto settings in immediately (re-tuned when analysis finishes)
+    try { applySongFullAuto(track, { reason: 'track' }); } catch (_) {}
+    try { fullAutoOnPlaybackStart(); } catch (_) {}
 
     // FAST SYNCHRONOUS PATH: when previewUrl is already known (iTunes track or prefetched/cached YT track),
     // invoke audio.src = url; audio.play() synchronously BEFORE any await so screen-off 'ended' never stalls.
@@ -7390,6 +7429,8 @@
     audioEngine.applyAcousticSettings();
     updateMediaSession();
     syncPlayerUI();
+    // 🤖 曲別フルオート: re-tune this song's reverb trim for the newly chosen hall
+    try { if (state.fullAutoEnabled && state.currentTrack) applySongFullAuto(state.currentTrack, { reason: 'venue' }); } catch (_) {}
     if (!silent) {
       vibrate(14);
       showToast(`${VENUES[resolvedKey].name} 音響へ切替！`);
@@ -8378,6 +8419,10 @@
 
   function resolvePenlightColor(idx = 0) {
     if (state.penlightColor === 'auto') {
+      // 🤖 曲別フルオート: the penlight colour follows the song's character (tags) when available
+      if (state.fullAutoEnabled && state.songAuto && state.songAuto.penlightColor && state.songAuto.trackId === (state.currentTrack && state.currentTrack.id)) {
+        return state.songAuto.penlightColor;
+      }
       return state.currentTrack ? state.currentTrack.color : '#38bdf8';
     }
     if (state.penlightColor === 'dual') {
@@ -9085,6 +9130,7 @@
 
   function toggleLiveStaging() {
     state.liveStagingEnabled = !state.liveStagingEnabled;
+    try { markFullAutoManual('staging'); } catch (_) {}
     try { localStorage.setItem(LIVE_STAGING_KEY, state.liveStagingEnabled ? '1' : '0'); } catch (_) {}
     syncLiveExperienceUI();
     audioEngine.publishDebugState();
@@ -10164,18 +10210,22 @@
     m.eventCount = (m.eventCount || 0) + 1;
   }
 
-  async function toggleMotionPenlight() {
+  async function toggleMotionPenlight(opts = {}) {
+    const auto = !!(opts && opts.auto);
     if (state.motionPenlightEnabled) {
       state.motionPenlightEnabled = false;
       state.motionState.active = false;
       window.removeEventListener('devicemotion', handleDeviceMotion);
-      showToast('📱 センサー連動ペンライト OFF');
+      if (!auto) showToast('📱 センサー連動ペンライト OFF');
       updateLiveMaxUI();
+      try { updateFullAutoUI(); } catch (_) {}
       audioEngine.publishDebugState();
       return;
     }
     if (typeof window.DeviceMotionEvent === 'undefined') {
-      showToast('📱 この端末は加速度センサー非対応：ステージを指でドラッグするとペンライトを振れます');
+      if (auto) state.fullAutoSensors.motion = 'unsupported';
+      else showToast('📱 この端末は加速度センサー非対応：ステージを指でドラッグするとペンライトを振れます');
+      try { updateFullAutoUI(); } catch (_) {}
       return;
     }
     if (typeof window.DeviceMotionEvent.requestPermission === 'function') {
@@ -10183,13 +10233,21 @@
         const res = await window.DeviceMotionEvent.requestPermission();
         state.motionState.permission = res;
         if (res !== 'granted') {
-          showToast('📱 モーションセンサーの許可が必要です（ブラウザ設定から許可してください）');
+          if (auto) state.fullAutoSensors.motion = 'denied';
+          showToast(auto
+            ? '🤖 ペンライト操作のセンサーは許可されなかったためOFFのまま（画面ドラッグで代用できます）'
+            : '📱 モーションセンサーの許可が必要です（ブラウザ設定から許可してください）');
+          try { updateFullAutoUI(); } catch (_) {}
           audioEngine.publishDebugState();
           return;
         }
       } catch (err) {
         state.motionState.permission = 'denied';
-        showToast('📱 モーション許可を取得できませんでした。画面ドラッグで代用できます');
+        if (auto) state.fullAutoSensors.motion = 'denied';
+        showToast(auto
+          ? '🤖 ペンライト操作のセンサー許可を取得できなかったためOFFのまま（画面ドラッグで代用できます）'
+          : '📱 モーション許可を取得できませんでした。画面ドラッグで代用できます');
+        try { updateFullAutoUI(); } catch (_) {}
         audioEngine.publishDebugState();
         return;
       }
@@ -10200,17 +10258,23 @@
     state.motionPenlightEnabled = true;
     state.motionState.active = true;
     state.motionState.lastAt = performance.now();
-    showToast('📱 センサー連動ペンライト ON — スマホを振ると客席の光の波が流れます');
+    showToast(auto
+      ? '🤖 フルオート：センサー連動ペンライトを自動ON（スマホを振ると客席の光の波が流れます）'
+      : '📱 センサー連動ペンライト ON — スマホを振ると客席の光の波が流れます');
     updateLiveMaxUI();
+    try { updateFullAutoUI(); } catch (_) {}
     audioEngine.publishDebugState();
   }
 
   // B6: Sing along through the venue's own impulse response
-  async function toggleMicSing() {
-    if (state.micSingEnabled) { stopMicSing(); return; }
+  async function toggleMicSing(opts = {}) {
+    const auto = !!(opts && opts.auto);
+    if (state.micSingEnabled) { stopMicSing(auto); return; }
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
       state.micState.error = 'unsupported';
-      showToast('🎤 このブラウザはマイク入力に対応していません');
+      if (auto) state.fullAutoSensors.mic = 'unsupported';
+      else showToast('🎤 このブラウザはマイク入力に対応していません');
+      try { updateFullAutoUI(); } catch (_) {}
       audioEngine.publishDebugState();
       return;
     }
@@ -10239,22 +10303,33 @@
       state.micSingEnabled = true;
       state.micState.active = true;
       state.micState.error = '';
-      showToast('🎤 マイク合唱 ON — あなたの声が会場の残響を通って返ります（ヘッドホン推奨）');
+      if (auto) state.fullAutoSensors.mic = 'done';
+      showToast(auto
+        ? '🤖 フルオート：マイク合唱を自動ON（許可済みのマイクで、あなたの声が会場の残響を通って返ります）'
+        : '🎤 マイク合唱 ON — あなたの声が会場の残響を通って返ります（ヘッドホン推奨）');
       updateLiveMaxUI();
+      try { updateFullAutoUI(); } catch (_) {}
       audioEngine.publishDebugState();
     } catch (err) {
       state.micState.error = (err && err.name) ? err.name : 'error';
       state.micSingEnabled = false;
       state.micState.active = false;
-      showToast(state.micState.error === 'NotAllowedError'
-        ? '🎤 マイク権限が拒否されました（ブラウザのサイト設定からマイクを許可してください）'
-        : '🎤 マイクを開始できませんでした（マイクが未接続か使用中です）');
+      if (auto) state.fullAutoSensors.mic = (state.micState.error === 'NotAllowedError') ? 'denied' : 'prompt';
+      showToast(auto
+        ? (state.micState.error === 'NotAllowedError'
+          ? '🤖 マイク権限が拒否されているためマイク合唱はOFFのまま（サイト設定で許可すると自動でONになります）'
+          : '🤖 マイクを開始できなかったためマイク合唱はOFFのまま（マイクを確認してください）')
+        : (state.micState.error === 'NotAllowedError'
+          ? '🎤 マイク権限が拒否されました（ブラウザのサイト設定からマイクを許可してください）'
+          : '🎤 マイクを開始できませんでした（マイクが未接続か使用中です）'));
       updateLiveMaxUI();
+      try { updateFullAutoUI(); } catch (_) {}
       audioEngine.publishDebugState();
     }
   }
 
-  function stopMicSing() {
+  function stopMicSing(opts = {}) {
+    const auto = !!(opts && opts.auto);
     try {
       const n = state.micNodes;
       if (n) {
@@ -10268,8 +10343,9 @@
     state.micNodes = null;
     state.micSingEnabled = false;
     state.micState.active = false;
-    showToast('🎤 マイク合唱 OFF');
+    if (!auto) showToast('🎤 マイク合唱 OFF');
     updateLiveMaxUI();
+    try { updateFullAutoUI(); } catch (_) {}
     audioEngine.publishDebugState();
   }
 
@@ -10320,6 +10396,8 @@
       if (state.countdownRunning) {
         state.countdownRunning = false;
         if (state.countdownTimer) { clearInterval(state.countdownTimer); state.countdownTimer = null; }
+        // 🤖 開演時刻 → 会場の外の環境音（エントランス等）を止めて会場内へ
+        try { fullAutoExteriorForPhase('off'); } catch (_) {}
         playPaAnnouncement('まもなく開演です。ごゆっくりお楽しみください。');
         if (state.liveStagingEnabled && typeof startOpeningBlackoutLive === 'function') {
           setTimeout(() => startOpeningBlackoutLive(), 1800);
@@ -10357,6 +10435,8 @@
     }
     if (dom.lmAfterglowOverlay) dom.lmAfterglowOverlay.classList.remove('hidden');
     audioEngine.playInterTrackApplause();
+    // 🤖 終演 → 退場後の街の音へ自動で切り替え
+    try { fullAutoExteriorForPhase('exit'); } catch (_) {}
     if (state.bassHapticsEnabled) vibrate([14, 50, 14, 50, 20]);
     audioEngine.publishDebugState();
   }
@@ -10364,6 +10444,9 @@
   function closeAfterglowOverlay() {
     state.afterglowActive = false;
     if (dom.lmAfterglowOverlay) dom.lmAfterglowOverlay.classList.add('hidden');
+    try {
+      if (state.fullAutoEnabled && !(state.fullAutoManual || {}).exterior && state.exteriorAmbience === 'exit') fullAutoExteriorForPhase('off');
+    } catch (_) {}
     audioEngine.publishDebugState();
   }
 
@@ -10412,10 +10495,18 @@
   }
 
   function setupLiveMaxControls() {
+    // 🤖 曲別フルオート: state key → full-auto manual pin key (a hand toggle pins only that item)
+    const FA_STATE_KEY = {
+      spatialAudioEnabled: 'spatial', subHarmEnabled: 'subHarm', earlyRefEnabled: 'earlyRef', bassMonoEnabled: 'bassMono',
+      autoLevelEnabled: 'autoLevel', songAutoTuneEnabled: 'songAuto', chorusDetectEnabled: 'chorus', afterglowEnabled: 'afterglow',
+      liveStagingEnabled: 'staging', autoRelay: 'autoRelay', crossfadeEnabled: 'crossfade', lyricsEnabled: 'lyrics', monitorEnabled: 'monitor',
+      personalEqEnabled: 'personalEq', bpmAutoDjEnabled: 'bpmDj', motionPenlightEnabled: 'motion', micSingEnabled: 'mic'
+    };
     const toggle = (btn, key, msgOn, msgOff) => {
       if (!btn) return;
       btn.addEventListener('click', () => {
         state[key] = !state[key];
+        try { markFullAutoManual(FA_STATE_KEY[key] || key); } catch (_) {}
         showToast(state[key] ? msgOn : msgOff);
         updateLiveMaxUI();
         audioEngine.applyAcousticSettings();
@@ -10429,6 +10520,7 @@
     toggle(dom.lmAutoLevelBtn, 'autoLevelEnabled', '📈 自動音量最適化 ON — 小さい曲を中心に音量をそろえます（大きい曲は下げません）', '📈 自動音量最適化 OFF');
     if (dom.lmSongAutoBtn) dom.lmSongAutoBtn.addEventListener('click', () => {
       state.songAutoTuneEnabled = !state.songAutoTuneEnabled;
+      markFullAutoManual('songAuto');
       showToast(state.songAutoTuneEnabled
         ? '🎼 曲別オートチューン ON — 曲ごとに音を解析してEQ・低域・空気感・残響を自動調整'
         : '🎼 曲別オートチューン OFF — 会場標準の音響に戻します');
@@ -10448,8 +10540,8 @@
     });
     toggle(dom.lmChorusBtn, 'chorusDetectEnabled', '🔥 サビ検知オート演出 ON — 盛り上がりを検知して歓声・ペンライトが爆発', '🔥 サビ検知オート演出 OFF');
     toggle(dom.lmAfterglowBtn, 'afterglowEnabled', '🌙 終演後の余韻モード ON', '🌙 終演後の余韻モード OFF');
-    if (dom.lmMotionBtn) dom.lmMotionBtn.addEventListener('click', () => { toggleMotionPenlight(); });
-    if (dom.lmMicBtn) dom.lmMicBtn.addEventListener('click', () => { toggleMicSing(); });
+    if (dom.lmMotionBtn) dom.lmMotionBtn.addEventListener('click', () => { markFullAutoManual('motion'); toggleMotionPenlight(); });
+    if (dom.lmMicBtn) dom.lmMicBtn.addEventListener('click', () => { markFullAutoManual('mic'); toggleMicSing(); });
     if (dom.lmCountdownSetBtn) dom.lmCountdownSetBtn.addEventListener('click', setShowCountdownFromInput);
     if (dom.lmCountdownClearBtn) dom.lmCountdownClearBtn.addEventListener('click', clearShowCountdown);
     if (dom.lmAfterglowCloseBtn) dom.lmAfterglowCloseBtn.addEventListener('click', () => {
@@ -10493,6 +10585,13 @@
     document.querySelectorAll('.nav-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tabName);
     });
+    // 🤖 フルオート: opening the LIVE tab before the show → pre-show entrance ambience (starts on the first tap)
+    try {
+      if (tabName === 'live' && state.fullAutoEnabled && !state.isPlaying && (state.exteriorAmbience || 'off') === 'off' && !(state.fullAutoManual || {}).exterior) {
+        fullAutoExteriorForPhase('entrance');
+      }
+      if (tabName === 'live') updateFullAutoUI();
+    } catch (_) {}
     syncPlayerUI();
   }
 
@@ -11031,6 +11130,16 @@
     if (!sw) return;
     state.penlightColor = sw.dataset.color;
     dom.penlightSwatches.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('active', s === sw));
+    // 🤖 'auto' = follow the per-song colour again (releases the manual pin); any fixed colour is a manual choice
+    try {
+      if (state.penlightColor === 'auto') {
+        state.fullAutoManual = state.fullAutoManual || {};
+        delete state.fullAutoManual.penlight;
+        updateFullAutoUI();
+      } else {
+        markFullAutoManual('penlight');
+      }
+    } catch (_) {}
     vibrate(10);
   });
 
@@ -11051,6 +11160,7 @@
 
   dom.stageAutoRelayBtn.addEventListener('click', () => {
     state.autoRelay = !state.autoRelay;
+    try { markFullAutoManual('autoRelay'); } catch (_) {}
     dom.stageAutoRelayBtn.classList.toggle('active', state.autoRelay);
     dom.stageAutoRelayBtn.setAttribute('aria-pressed', String(state.autoRelay));
     dom.stageAutoRelayBtn.textContent = state.autoRelay ? '連続リレー ON' : '連続リレー OFF';
@@ -11169,6 +11279,7 @@
     headphone: { label: 'ヘッドホン / イヤホン', sub: 0, punch: 0, high: 0, body: 0, subHarmMul: 0.9, widthMul: 1.02, wetMul: 1.0 }
   };
   const PEQ_PRESETS = {
+    auto: { label: '🤖 曲別自動', bands: [0, 0, 0, 0, 0] },
     flat: { label: 'フラット', bands: [0, 0, 0, 0, 0] },
     bass: { label: '低音強化', bands: [4.5, 2.5, 0, -0.5, 1.0] },
     vocal: { label: 'ボーカル', bands: [-1.0, 1.5, 3.5, 2.5, 1.0] },
@@ -11222,7 +11333,9 @@
         outputProfile: state.outputProfile,
         reverbTrim: state.reverbTrim,
         exteriorAmbience: state.exteriorAmbience === 'off' ? 'off' : state.exteriorAmbience,
-        exteriorVolume: state.exteriorState.volume
+        exteriorVolume: state.exteriorState.volume,
+        fullAutoEnabled: !!state.fullAutoEnabled,
+        fullAutoManual: Object.assign({}, state.fullAutoManual || {})
       }));
     } catch (_) {}
   }
@@ -11243,6 +11356,12 @@
       if (typeof p.outputProfile === 'string') state.outputProfile = p.outputProfile;
       if (isFinite(p.reverbTrim)) state.reverbTrim = clamp(Number(p.reverbTrim), -40, 40);
       if (typeof p.exteriorVolume === 'number') state.exteriorState.volume = clamp(p.exteriorVolume, 0, 1);
+      if (typeof p.fullAutoEnabled === 'boolean') state.fullAutoEnabled = p.fullAutoEnabled;
+      if (p.fullAutoManual && typeof p.fullAutoManual === 'object') {
+        const man = {};
+        Object.keys(p.fullAutoManual).forEach((k) => { if (p.fullAutoManual[k]) man[k] = true; });
+        state.fullAutoManual = man;
+      }
       // Exterior ambience needs a user gesture to start audio, so it always begins OFF after reload
       state.exteriorAmbience = 'off';
     } catch (_) {}
@@ -11573,6 +11692,7 @@
       if (!state.currentTrack || state.currentTrack.id !== track.id) return;
       state.bpmState = { trackId: track.id, status: 'done', bpm: est.bpm, confidence: est.confidence, token };
       updateBpmReadout();
+      try { applySongFullAuto(state.currentTrack, { reason: 'bpm' }); } catch (_) {}
       audioEngine.publishDebugState();
     } catch (_) {
       if (token === -1) return;
@@ -11659,13 +11779,16 @@
     }
     if (hs.events % 6 === 1) updateHeadTrackReadout();
   }
-  async function enableHeadTrack() {
+  async function enableHeadTrack(opts = {}) {
+    const auto = !!(opts && opts.auto);
     const DOE = window.DeviceOrientationEvent;
     if (!DOE) {
       state.headState.permission = 'unsupported';
       state.headState.active = false;
-      showToast('🧭 この端末は頭の向きセンサー（DeviceOrientation）に対応していません');
+      if (auto) state.fullAutoSensors.head = 'unsupported';
+      else showToast('🧭 この端末は頭の向きセンサー（DeviceOrientation）に対応していません');
       updateHeadTrackReadout();
+      updateFullAutoUI();
       return;
     }
     if (typeof DOE.requestPermission === 'function') {
@@ -11673,14 +11796,18 @@
         const res = await DOE.requestPermission();
         if (res !== 'granted') {
           state.headState.permission = 'denied';
-          showToast('🧭 センサーの許可が必要です（ブラウザの設定からモーションと向きを許可してください）');
+          if (auto) state.fullAutoSensors.head = 'denied';
+          showToast(auto
+            ? '🤖 頭の向き連動は許可されなかったためOFFのまま（通常の定位で再生します）'
+            : '🧭 センサーの許可が必要です（ブラウザの設定からモーションと向きを許可してください）');
           updateHeadTrackReadout();
           updateLiveMaxFinalUI();
           return;
         }
       } catch (_) {
         state.headState.permission = 'denied';
-        showToast('🧭 センサーの許可を取得できませんでした');
+        if (auto) state.fullAutoSensors.head = 'denied';
+        showToast(auto ? '🤖 頭の向き連動の許可を取得できなかったためOFFのまま' : '🧭 センサーの許可を取得できませんでした');
         updateHeadTrackReadout();
         updateLiveMaxFinalUI();
         return;
@@ -11693,14 +11820,18 @@
     state.headState.yawDeg = 0;
     state.headState.pan = 0;
     window.addEventListener('deviceorientation', onDeviceOrientation, true);
-    showToast('🧭 頭の向き連動 空間オーディオ ON — イヤホンで頭を動かすと音場が追従します');
+    showToast(auto
+      ? '🤖 フルオート：頭の向き連動 空間オーディオを自動ON（イヤホンで頭を動かすと音場が追従）'
+      : '🧭 頭の向き連動 空間オーディオ ON — イヤホンで頭を動かすと音場が追従します');
     // If the device never delivers a single orientation event, tell the user honestly
     setTimeout(() => {
       if (!state.headTrackEnabled) return;
       if (!state.headState.events) {
         state.headState.active = false;
         state.headState.permission = 'no-events';
-        showToast('🧭 この端末からは向きのセンサー値が届きませんでした（対応端末・許可が必要です）');
+        showToast(auto
+          ? '🤖 この端末からは向きのセンサー値が届かないため、頭の向き連動はOFFのままにしました（通常の定位で再生）'
+          : '🧭 この端末からは向きのセンサー値が届きませんでした（対応端末・許可が必要です）');
         updateHeadTrackReadout();
         updateLiveMaxFinalUI();
       }
@@ -11708,7 +11839,8 @@
     updateLiveMaxFinalUI();
     audioEngine.publishDebugState();
   }
-  function disableHeadTrack() {
+  function disableHeadTrack(opts = {}) {
+    const auto = !!(opts && opts.auto);
     state.headTrackEnabled = false;
     window.removeEventListener('deviceorientation', onDeviceOrientation, true);
     state.headState.active = false;
@@ -11716,7 +11848,7 @@
     state.headState.yawDeg = 0;
     state.headState.baseAlpha = null;
     audioEngine.setHeadPan(0);
-    showToast('🧭 頭の向き連動 空間オーディオ OFF（通常の定位に戻しました）');
+    if (!auto) showToast('🧭 頭の向き連動 空間オーディオ OFF（通常の定位に戻しました）');
     updateLiveMaxFinalUI();
     audioEngine.publishDebugState();
   }
@@ -11742,6 +11874,28 @@
   function applyPersonalEqPreset(name) {
     const p = PEQ_PRESETS[name];
     if (!p) return;
+    if (name === 'auto') {
+      // 🤖 曲別自動: hand the EQ back to the per-song full-auto (releases any manual EQ pin)
+      state.fullAutoManual = state.fullAutoManual || {};
+      delete state.fullAutoManual.personalEq;
+      state.personalEqPreset = 'auto';
+      state.personalEqEnabled = true;
+      const tr = state.currentTrack;
+      if (state.fullAutoEnabled && tr) {
+        applySongFullAuto(tr, { reason: 'peqAuto' });
+      } else {
+        state.personalEqBands = [0, 0, 0, 0, 0];
+      }
+      updatePeqUI();
+      audioEngine.applyAcousticSettings();
+      saveLiveMaxFinalPrefs();
+      audioEngine.publishDebugState();
+      showToast(state.fullAutoEnabled
+        ? '🎛️ パーソナルEQ：🤖 曲別自動 — 曲ごとに最適なカーブへ自動で切り替わります'
+        : '🎛️ パーソナルEQ：🤖 曲別自動（フルオートONで曲ごとに自動調整されます）');
+      return;
+    }
+    markFullAutoManual('personalEq');
     state.personalEqPreset = name;
     state.personalEqBands = p.bands.slice();
     state.personalEqEnabled = true;
@@ -12313,7 +12467,436 @@
     updateReverbTrimUI();
     updateCallPracticeUI();
     updateLyricsNowPlaying();
+    updateFullAutoUI();
     audioEngine.publishDebugState();
+  }
+
+  // =====================================================================
+  // 🤖 曲別フルオート (2026-12-29)
+  //   「全部おまかせ」: every time a song starts, it is analysed and its own settings are tuned
+  //   automatically — personal EQ curve, venue reverb trim, crossfade length, BPM auto-DJ,
+  //   chorus sensitivity, penlight colour, lyrics — plus device output profile and the
+  //   outside-venue ambience before / after the show.
+  //   Every knob can still be overridden by hand (fullAutoManual[key] = true) and reset with
+  //   the「自動に戻す」button.
+  // =====================================================================
+  function fullAutoLog(msg) {
+    try {
+      state.fullAutoLog = state.fullAutoLog || [];
+      state.fullAutoLog.unshift({ t: Date.now(), msg: String(msg) });
+      if (state.fullAutoLog.length > 10) state.fullAutoLog.length = 10;
+    } catch (_) {}
+  }
+  function markFullAutoManual(key) {
+    if (!key) return;
+    if (!state.fullAutoEnabled) return;
+    state.fullAutoManual = state.fullAutoManual || {};
+    if (state.fullAutoManual[key]) return;
+    state.fullAutoManual[key] = true;
+    saveLiveMaxFinalPrefs();
+    try { updateFullAutoUI(); } catch (_) {}
+  }
+  function fmtAutoDb(v) {
+    const n = Math.round((Number(v) || 0) * 2) / 2;
+    return `${n >= 0 ? '+' : ''}${n.toFixed(1)}`;
+  }
+  // 1) Personal EQ: a gentle per-song 5-band curve that sits on top of the venue EQ + song auto tune
+  function computeAutoPeqBands(track, prof) {
+    const off = (prof && track && prof.trackId === track.id && prof.offsets) ? prof.offsets : null;
+    const r = (v) => Math.round(clamp(v, -2.5, 2.5) * 2) / 2;
+    const bands = [0, 0, 0, 0, 0];
+    if (!off) return bands;
+    bands[0] = r((Number(off.sub) || 0) * 0.55);     // 90 Hz  — follows the song's low-end need
+    bands[1] = r((Number(off.body) || 0) * 0.7);     // 250 Hz — cut mud / lift thin low-mids
+    bands[2] = 0;                                     // 1 kHz  — left neutral
+    bands[3] = r((Number(off.vocal) || 0) * 0.5);    // 4 kHz  — vocal presence
+    bands[4] = r((Number(off.high) || 0) * 0.55);    // 10 kHz — air
+    if (state.outputProfile === 'phone') {
+      if (bands[0] > 0) bands[0] = 0;                 // a phone speaker cannot reproduce sub-bass
+      bands[3] = r(bands[3] + 0.5);
+    } else if (state.outputProfile === 'headphone' && bands[4] > 0) {
+      bands[4] = r(bands[4] + 0.5);
+    }
+    return bands;
+  }
+  // 2) Venue reverb trim: long reverberant halls are pulled back, dry clubs get a little more tail,
+  //    then the song's own dynamics nudge it by ±5 %.
+  function computeAutoReverbTrim(track, prof) {
+    const v = VENUES[resolveVenueKey(state.venue)] || VENUES[DEFAULT_VENUE_KEY];
+    const rt = (v && v.rt60Model) ? Number(v.rt60Model.mid) || 0 : 0;
+    let trim = 0;
+    let why = '会場標準';
+    if (rt >= 1.9) { trim = -12; why = `残響の長いホール（RT60 ${rt}s）→ 濁り防止に控えめ`; }
+    else if (rt >= 1.5) { trim = -8; why = `残響長め（RT60 ${rt}s）→ 少し控えめ`; }
+    else if (rt > 0 && rt <= 0.7) { trim = 10; why = `残響短め（RT60 ${rt}s）→ 余韻を少し追加`; }
+    else if (rt > 0 && rt <= 0.95) { trim = 5; why = `残響やや短め（RT60 ${rt}s）→ 余韻を少し追加`; }
+    else if (rt > 0) { why = `RT60 ${rt}s → 会場標準`; }
+    const off = (prof && track && prof.trackId === track.id && prof.offsets) ? prof.offsets : null;
+    if (off) {
+      if ((Number(off.wetMul) || 1) >= 1.04) { trim += 5; why += ' ／ ダイナミックな曲 → +5%'; }
+      else if ((Number(off.wetMul) || 1) <= 0.96) { trim -= 5; why += ' ／ 密度の高い曲 → −5%'; }
+    }
+    if (state.outputProfile === 'phone') trim -= 5;   // small speakers smear with reverb
+    trim = clamp(Math.round(trim / 5) * 5, -25, 25);
+    return { trim, why };
+  }
+  // 3) Crossfade length: slower songs overlap longer, fast songs snap together
+  function computeAutoCrossfadeSec(bpm, prof) {
+    let s = 4;
+    if (bpm) {
+      if (bpm <= 82) s = 6;
+      else if (bpm <= 100) s = 5;
+      else if (bpm <= 122) s = 4;
+      else if (bpm <= 142) s = 3;
+      else s = 2;
+    }
+    const off = (prof && prof.offsets) ? prof.offsets : null;
+    if (off) {
+      if ((Number(off.wetMul) || 1) >= 1.04) s += 1;        // dynamic ballad → longer overlap
+      if ((Number(off.limiterThresh) || 0) <= -0.5) s -= 1; // dense loud master → tighter cut
+    }
+    return clamp(s, 2, 8);
+  }
+  // 4) Chorus detection sensitivity: dynamic songs trigger more easily, loud compressed ones need a bigger surge
+  function computeAutoChorusSensitivity(prof) {
+    const m = (prof && prof.metrics) ? prof.metrics : null;
+    const crest = m ? Number(m.crestDb) : NaN;
+    if (isFinite(crest)) {
+      if (crest >= 13) return { rise: 1.22, minE: 18, cooldownMs: 8000, label: '高感度' };
+      if (crest <= 9.5) return { rise: 1.38, minE: 26, cooldownMs: 10000, label: 'じっくり' };
+    }
+    return { rise: 1.30, minE: 22, cooldownMs: 9000, label: '標準' };
+  }
+  // 5) Penlight colour: follows the song's character (tags) — heavy bass = red, bright = cyan, warm = amber
+  function computeAutoPenlightColor(prof, track) {
+    const tags = (prof && prof.tags) ? prof.tags : [];
+    if (tags.includes('重低音型') || tags.includes('ラウド')) return '#f43f5e';
+    if (tags.includes('高域きらびやか') || tags.includes('ダイナミック')) return '#38bdf8';
+    if (tags.includes('高域おだやか') || tags.includes('こもり気味')) return '#fbbf24';
+    return (track && track.color) || '#38bdf8';
+  }
+  function fullAutoProfileFor(track) {
+    if (!track) return null;
+    if (state.songProfile && state.songProfile.trackId === track.id) return state.songProfile;
+    if (state.songProfileCache && state.songProfileCache.get) {
+      const c = state.songProfileCache.get(track.id);
+      if (c) return c;
+    }
+    return null;
+  }
+  // Apply the per-song auto settings. Called on every track start, again when the song analysis finishes,
+  // when the BPM finishes, and when the venue changes.
+  function applySongFullAuto(track, opts = {}) {
+    if (!state.fullAutoEnabled || !track) return;
+    const tid = track.id;
+    const prof = fullAutoProfileFor(track);
+    const bpmEntry = (state.bpmCache && state.bpmCache.get(tid)) || (state.bpmState && state.bpmState.trackId === tid && state.bpmState.bpm ? state.bpmState : null);
+    const bpm = bpmEntry && bpmEntry.bpm ? Number(bpmEntry.bpm) : null;
+    const sa = state.songAuto || (state.songAuto = {});
+    const man = state.fullAutoManual || {};
+    sa.trackId = tid;
+    sa.trackName = track.trackName || '';
+    sa.ready = !!prof;
+    sa.bpm = bpm;
+    let changed = false;
+    if (!man.personalEq) {
+      const bands = computeAutoPeqBands(track, prof);
+      const same = state.personalEqPreset === 'auto' && bands.every((v, i) => v === state.personalEqBands[i]);
+      sa.eq = bands.slice();
+      if (!same) { state.personalEqBands = bands; state.personalEqPreset = 'auto'; changed = true; }
+      if (!state.personalEqEnabled) { state.personalEqEnabled = true; changed = true; }
+    }
+    if (!man.reverbTrim) {
+      const r = computeAutoReverbTrim(track, prof);
+      sa.reverbTrim = r.trim;
+      sa.reverbWhy = r.why;
+      if (state.reverbTrim !== r.trim) { state.reverbTrim = r.trim; changed = true; }
+    }
+    if (!man.crossfadeSec) {
+      const x = computeAutoCrossfadeSec(bpm, prof);
+      sa.crossfadeSec = x;
+      if (state.crossfadeSec !== x) { state.crossfadeSec = x; changed = true; }
+    }
+    sa.chorus = computeAutoChorusSensitivity(prof);
+    if (!man.penlight) sa.penlightColor = computeAutoPenlightColor(prof, track);
+    sa.appliedAt = Date.now();
+    if (opts.reason === 'track' || opts.reason === 'profile') {
+      fullAutoLog(`🎼 「${track.trackName}」${prof ? 'の解析完了 → この曲用に自動設定' : 'を再生 → 解析と同時に自動設定'}`);
+    }
+    try { updateLiveMaxFinalUI(); } catch (_) {}
+    if (changed) {
+      try { audioEngine.applyAcousticSettings(); } catch (_) {}
+      try { saveLiveMaxFinalPrefs(); } catch (_) {}
+    }
+    try { audioEngine.publishDebugState(); } catch (_) {}
+  }
+  // Device output profile: use whatever the browser exposes (device names, Bluetooth latency) and stay
+  // neutral ('auto' = venue standard) when the output cannot be identified — never guess in a way that
+  // would switch off the spatial engine for someone listening on earbuds.
+  async function detectOutputProfile(reason) {
+    if (!state.fullAutoEnabled) return null;
+    if ((state.fullAutoManual || {}).outputProfile) return null;
+    let pick = 'auto';
+    let why = '出力デバイスを判別できないため会場標準のまま（下のボタンで手動切替できます）';
+    try {
+      const md = navigator.mediaDevices;
+      const ua = navigator.userAgent || '';
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(ua) || !!(navigator.userAgentData && navigator.userAgentData.mobile);
+      if (md && typeof md.enumerateDevices === 'function') {
+        const devs = await md.enumerateDevices();
+        const outs = (devs || []).filter((d) => d.kind === 'audiooutput');
+        const labels = outs.map((d) => String(d.label || '').trim()).filter(Boolean);
+        const joined = labels.join(' | ').toLowerCase();
+        const hpRe = /(airpods|buds|earbud|headphone|headset|earphone|イヤホン|ヘッドホン|ヘッドセット|wh-|wf-|freebuds|beats|momentum|quietcomfort|liberty)/;
+        const btRe = /(bluetooth|bt-|bt |jbl|bose|srs-|soundcore|echo|homepod|soundlink|charge |flip |flip$|tv|bravia|display|hdmi)/;
+        const spkRe = /(speaker|スピーカー|内蔵|built|internal)/;
+        if (joined && hpRe.test(joined)) { pick = 'headphone'; why = '接続機器名から判定：ヘッドホン / イヤホン'; }
+        else if (joined && btRe.test(joined)) { pick = 'speaker'; why = '接続機器名から判定：Bluetoothスピーカー / 外部スピーカー'; }
+        else if (joined && spkRe.test(joined) && isMobile && outs.length <= 1) { pick = 'phone'; why = '端末内蔵スピーカー（他の出力なし）'; }
+      }
+      if (pick === 'auto') {
+        const ctx = audioEngine && audioEngine.ctx;
+        const lat = ctx ? Number(ctx.outputLatency || 0) || Number(ctx.baseLatency || 0) : 0;
+        if (lat >= 0.08) { pick = 'headphone'; why = `Bluetooth推定（出力遅延 ${Math.round(lat * 1000)}ms）`; }
+      }
+    } catch (_) {}
+    state.outputAuto = { detected: pick, reason: why, manual: false, at: Date.now() };
+    if (state.outputProfile !== pick) {
+      state.outputProfile = pick;
+      try { updateOutputProfileUI(); } catch (_) {}
+      try { audioEngine.applyAcousticSettings(); } catch (_) {}
+      try { saveLiveMaxFinalPrefs(); } catch (_) {}
+      const label = pick === 'auto' ? '会場標準' : (OUTPUT_PROFILES[pick] ? OUTPUT_PROFILES[pick].label : pick);
+      fullAutoLog(`🎧 出力プロファイルを自動判定：${label}（${why}）`);
+    }
+    try { updateFullAutoUI(); } catch (_) {}
+    try { audioEngine.publishDebugState(); } catch (_) {}
+    return pick;
+  }
+  // Sensors (permission aware): Android enables silently, iOS asks on the first play tap (or via the
+  // one-tap button in the full-auto card). Denied / unsupported → the screen-drag penlight fallback stays.
+  function fullAutoTrySensors(opts = {}) {
+    if (!state.fullAutoEnabled) return;
+    const man = state.fullAutoManual || {};
+    const sensors = state.fullAutoSensors || (state.fullAutoSensors = { head: 'pending', motion: 'pending', mic: 'pending' });
+    const hasMotion = typeof window.DeviceMotionEvent !== 'undefined';
+    const needsPrompt = hasMotion && typeof window.DeviceMotionEvent.requestPermission === 'function';
+    if (!man.headTrack && !state.headTrackEnabled && sensors.head !== 'done') {
+      if (state.outputProfile === 'phone') sensors.head = 'skipped-phone';
+      else if (needsPrompt && !opts.fromUserGesture) sensors.head = 'needs-gesture';
+      else { sensors.head = 'done'; enableHeadTrack({ auto: true }); }
+    } else if (!man.headTrack && state.headTrackEnabled) {
+      sensors.head = 'done';
+    }
+    if (!man.motion && !state.motionPenlightEnabled && sensors.motion !== 'done') {
+      if (!hasMotion) sensors.motion = 'unsupported';
+      else if (needsPrompt && !opts.fromUserGesture) sensors.motion = 'needs-gesture';
+      else { sensors.motion = 'done'; toggleMotionPenlight({ auto: true }); }
+    } else if (!man.motion && state.motionPenlightEnabled) {
+      sensors.motion = 'done';
+    }
+    if (!man.mic && !state.micSingEnabled && sensors.mic !== 'done' && sensors.mic !== 'checking') {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') sensors.mic = 'unsupported';
+      else if (state.outputProfile === 'phone') sensors.mic = 'skipped-phone';
+      else if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+        sensors.mic = 'checking';
+        try {
+          navigator.permissions.query({ name: 'microphone' }).then((st) => {
+            if (!state.fullAutoEnabled || (state.fullAutoManual || {}).mic || state.micSingEnabled) return;
+            if (st && st.state === 'granted') { sensors.mic = 'done'; toggleMicSing({ auto: true }); }
+            else sensors.mic = (st && st.state === 'denied') ? 'denied' : 'prompt';
+            updateFullAutoUI();
+          }).catch(() => { sensors.mic = 'prompt'; updateFullAutoUI(); });
+        } catch (_) { sensors.mic = 'prompt'; }
+      } else sensors.mic = 'prompt';
+    } else if (!man.mic && state.micSingEnabled) {
+      sensors.mic = 'done';
+    }
+    updateFullAutoUI();
+  }
+  // Called from playTrack: the show is starting → pre-show outside ambience goes away, sensors & output are prepared
+  function fullAutoOnPlaybackStart() {
+    if (!state.fullAutoEnabled) return;
+    const man = state.fullAutoManual || {};
+    if (state.fullAutoExteriorTimer) { clearTimeout(state.fullAutoExteriorTimer); state.fullAutoExteriorTimer = null; }
+    state.fullAutoExteriorPending = null;
+    if (!man.exterior && state.exteriorState && state.exteriorState.active && (state.exteriorState.phase === 'entrance' || state.exteriorState.phase === 'goods')) {
+      stopExteriorAmbience(true);
+      state.exteriorAmbience = 'off';
+      updateExteriorUI();
+      fullAutoLog('🏟️ 開演：会場の外の環境音をオフ（会場内の音に集中）');
+    }
+    if (!state.fullAutoStarted) {
+      state.fullAutoStarted = true;
+      fullAutoTrySensors({ fromUserGesture: true });
+      detectOutputProfile('play');
+    }
+    updateFullAutoUI();
+  }
+  // Outside-venue ambience by show phase: before the show → entrance, after the finale → exit, while playing → off
+  function fullAutoExteriorForPhase(phase) {
+    if (!state.fullAutoEnabled) return;
+    if ((state.fullAutoManual || {}).exterior) return;
+    if ((state.exteriorAmbience || 'off') === phase) return;
+    if (phase === 'off') {
+      state.fullAutoExteriorPending = null;
+      if (state.fullAutoExteriorTimer) { clearTimeout(state.fullAutoExteriorTimer); state.fullAutoExteriorTimer = null; }
+      if (state.exteriorState && state.exteriorState.active) stopExteriorAmbience(true);
+      state.exteriorAmbience = 'off';
+      updateExteriorUI();
+      updateFullAutoUI();
+      return;
+    }
+    if (!audioEngine.ctx && !audioEngine.sfxCtx) {
+      // No audio session yet (browsers need a first tap) → start it as soon as the user taps anywhere
+      state.fullAutoExteriorPending = phase;
+      updateFullAutoUI();
+      return;
+    }
+    state.fullAutoExteriorPending = null;
+    startExteriorAmbience(phase);
+    fullAutoLog(`🏟️ 会場の外の環境音を自動で「${EXTERIOR_PROFILES[phase] ? EXTERIOR_PROFILES[phase].label : phase}」に`);
+    updateFullAutoUI();
+  }
+  // Turn every quality / live feature ON (skipping manual overrides)
+  function applyFullAutoDefaults() {
+    const man = state.fullAutoManual || {};
+    if (!man.spatial) state.spatialAudioEnabled = true;
+    if (!man.subHarm) state.subHarmEnabled = true;
+    if (!man.earlyRef) state.earlyRefEnabled = true;
+    if (!man.bassMono) state.bassMonoEnabled = true;
+    if (!man.autoLevel) state.autoLevelEnabled = true;
+    if (!man.songAuto) state.songAutoTuneEnabled = true;
+    if (!man.chorus) state.chorusDetectEnabled = true;
+    if (!man.afterglow) state.afterglowEnabled = true;
+    if (!man.staging) state.liveStagingEnabled = true;
+    if (!man.autoRelay) state.autoRelay = true;
+    if (!man.crossfade) state.crossfadeEnabled = true;
+    if (!man.lyrics) state.lyricsEnabled = true;
+    if (!man.monitor) state.monitorEnabled = true;
+    if (!man.personalEq) { state.personalEqEnabled = true; if (state.personalEqPreset === 'flat' || !state.personalEqPreset) state.personalEqPreset = 'auto'; }
+    if (!man.bpmDj) state.bpmAutoDjEnabled = true;
+    if (state.personalEqPreset === 'auto' && !man.personalEq) {
+      state.personalEqBands = computeAutoPeqBands(state.currentTrack, fullAutoProfileFor(state.currentTrack));
+    }
+    try { updateLiveMaxUI(); } catch (_) {}
+    try { updateLiveMaxFinalUI(); } catch (_) {}
+    try { syncAcousticControlUI(); } catch (_) {}
+    try { audioEngine.applyAcousticSettings(); } catch (_) {}
+    try { audioEngine.publishDebugState(); } catch (_) {}
+  }
+  function setFullAutoEnabled(on) {
+    state.fullAutoEnabled = !!on;
+    if (on) {
+      state.fullAutoStarted = false;
+      state.fullAutoSensors = { head: 'pending', motion: 'pending', mic: 'pending' };
+      applyFullAutoDefaults();
+      if (state.currentTrack) applySongFullAuto(state.currentTrack, { reason: 'toggle' });
+      detectOutputProfile('toggle');
+      fullAutoTrySensors({ fromUserGesture: true });
+      fullAutoLog('🤖 全部おまかせ（フルオート）ON — 曲ごとに自動で最適化します');
+      showToast('🤖 全部おまかせ ON — 曲ごとにEQ・残響・繋ぎ・演出を自動で最適化します');
+    } else {
+      fullAutoLog('🤖 全部おまかせ（フルオート）OFF — いまの設定のまま手動で使えます');
+      showToast('🤖 全部おまかせ OFF — いまの設定はそのまま。各ボタンで手動調整できます');
+    }
+    saveLiveMaxFinalPrefs();
+    updateFullAutoUI();
+    updateLiveMaxUI();
+    updateLiveMaxFinalUI();
+    audioEngine.publishDebugState();
+  }
+  function resetFullAutoManual() {
+    state.fullAutoManual = {};
+    state.fullAutoSensors = { head: 'pending', motion: 'pending', mic: 'pending' };
+    state.fullAutoEnabled = true;
+    state.fullAutoStarted = false;
+    applyFullAutoDefaults();
+    if (state.currentTrack) applySongFullAuto(state.currentTrack, { reason: 'reset' });
+    detectOutputProfile('reset');
+    fullAutoTrySensors({ fromUserGesture: true });
+    saveLiveMaxFinalPrefs();
+    showToast('🤖 すべて自動に戻しました — 曲ごとの最適化を再開します');
+    updateFullAutoUI();
+  }
+  function fullAutoChip(label, on) {
+    return `<span class="fa-chip${on ? ' on' : ''}">${escapeHtml(label)}</span>`;
+  }
+  function updateFullAutoUI() {
+    const on = !!state.fullAutoEnabled;
+    if (dom.faMasterBtn) {
+      dom.faMasterBtn.classList.toggle('active', on);
+      dom.faMasterBtn.setAttribute('aria-pressed', String(on));
+      dom.faMasterBtn.textContent = `🤖 全部おまかせ（フルオート） ${on ? 'ON' : 'OFF'}`;
+    }
+    const card = dom.fullAutoCard;
+    if (card) card.classList.toggle('fa-off', !on);
+    const sa = state.songAuto || {};
+    const tr = state.currentTrack;
+    if (dom.faStatus) {
+      if (!on) {
+        dom.faStatus.textContent = '🤖 フルオート OFF — いまの設定のまま使えます。ONにすると曲ごとに自動で最適化します';
+      } else if (!tr) {
+        dom.faStatus.textContent = '🤖 フルオート ON — 曲を再生すると、その曲を解析してEQ・残響・繋ぎ・演出を自動設定します';
+      } else if (!sa.ready) {
+        dom.faStatus.textContent = `🤖 フルオート ON — 「${tr.trackName}」を再生中：いまは標準設定、解析が終わり次第この曲用に自動調整します`;
+      } else {
+        dom.faStatus.textContent = `🤖 フルオート ON — 「${tr.trackName}」に合わせて自動設定済み`;
+      }
+    }
+    if (dom.faNowTrack) {
+      dom.faNowTrack.textContent = tr
+        ? `♪ ${tr.trackName}${tr.artistName ? ' / ' + tr.artistName : ''} — ${sa.ready ? 'この曲の自動設定を適用中' : '解析待ち（標準設定で再生中）'}`
+        : '♪ まだ曲が再生されていません';
+    }
+    if (dom.faChips) {
+      if (!on) {
+        dom.faChips.innerHTML = '';
+      } else {
+        const chips = [];
+        const eq = sa.eq || state.personalEqBands || [0, 0, 0, 0, 0];
+        const man = state.fullAutoManual || {};
+        const eqTxt = man.personalEq ? `手動（${state.personalEqPreset}）` : (sa.ready ? `低域 ${fmtAutoDb(eq[0])} / 中低 ${fmtAutoDb(eq[1])} / 中高 ${fmtAutoDb(eq[3])} / 高域 ${fmtAutoDb(eq[4])} dB` : '解析待ち');
+        chips.push(fullAutoChip(`🎛️ EQ ${eqTxt}`, !man.personalEq));
+        chips.push(fullAutoChip(`🌊 残響 ${state.reverbTrim > 0 ? '+' : ''}${Number(state.reverbTrim) || 0}%${man.reverbTrim ? '（手動）' : ''}`, !man.reverbTrim));
+        chips.push(fullAutoChip(`🔗 クロスフェード ${state.crossfadeSec}秒${man.crossfadeSec ? '（手動）' : ''}`, !man.crossfadeSec));
+        chips.push(fullAutoChip(`🥁 ${sa.bpm ? Math.round(sa.bpm) + ' BPM → 近いテンポへ' : 'BPM 解析待ち'}${state.bpmAutoDjEnabled ? '' : '（自動DJ OFF）'}`, !!state.bpmAutoDjEnabled));
+        const ch = sa.chorus || { label: '標準' };
+        chips.push(fullAutoChip(`🔥 サビ検知 ${ch.label}`, !!state.chorusDetectEnabled));
+        chips.push(fullAutoChip(`🔦 ペンライト ${man.penlight || state.penlightColor !== 'auto' ? '手動' : (sa.penlightColor || '自動')}`, !man.penlight && state.penlightColor === 'auto'));
+        const profLabel = state.outputProfile === 'auto' ? '会場標準' : (OUTPUT_PROFILES[state.outputProfile] ? OUTPUT_PROFILES[state.outputProfile].label : state.outputProfile);
+        chips.push(fullAutoChip(`🎧 出力 ${profLabel}${state.outputAuto && state.outputAuto.detected && state.outputAuto.detected !== 'auto' && state.outputProfile === state.outputAuto.detected ? '（自動判定）' : ''}`, true));
+        const ly = state.lyricsLines ? state.lyricsLines.length : 0;
+        chips.push(fullAutoChip(`🎤 歌詞 ${state.lyricsEnabled ? (ly ? ly + '行' : 'なし') : 'OFF'}`, !!state.lyricsEnabled && ly > 0));
+        const extProf = EXTERIOR_PROFILES[state.exteriorAmbience];
+        chips.push(fullAutoChip(`🏟️ 外の環境音 ${extProf ? extProf.label : 'OFF'}`, !!extProf));
+        const hs = state.fullAutoSensors || {};
+        const headTxt = state.headTrackEnabled
+          ? (state.headState.active ? '追従中' : (state.headState.permission === 'no-events' ? 'OFF（センサー値が届かず）' : 'ON'))
+          : (hs.head === 'skipped-phone' ? 'スピーカー出力のためOFF' : (hs.head === 'needs-gesture' ? '許可ボタンでON' : (hs.head === 'unsupported' ? '非対応' : 'OFF')));
+        chips.push(fullAutoChip(`🧭 頭の向き ${headTxt}`, !!state.headTrackEnabled));
+        const motTxt = state.motionPenlightEnabled ? 'ON' : (hs.motion === 'needs-gesture' ? '許可ボタンでON' : (hs.motion === 'unsupported' ? '画面ドラッグで代用' : 'OFF'));
+        chips.push(fullAutoChip(`📱 ペンライト操作 ${motTxt}`, !!state.motionPenlightEnabled));
+        const micTxt = state.micSingEnabled ? 'ON' : (hs.mic === 'prompt' ? '許可で自動ON' : (hs.mic === 'denied' ? '拒否' : (hs.mic === 'skipped-phone' ? 'スピーカー出力のためOFF' : (hs.mic === 'unsupported' ? '非対応' : 'OFF'))));
+        chips.push(fullAutoChip(`🎤 マイク合唱 ${micTxt}`, !!state.micSingEnabled));
+        dom.faChips.innerHTML = chips.join('');
+      }
+    }
+    if (dom.faSensorBtn) {
+      const hs = state.fullAutoSensors || {};
+      const need = on && (hs.head === 'needs-gesture' || hs.motion === 'needs-gesture');
+      dom.faSensorBtn.classList.toggle('hidden', !need);
+    }
+    if (dom.faMicBtn) {
+      const hs = state.fullAutoSensors || {};
+      dom.faMicBtn.classList.toggle('hidden', !(on && hs.mic === 'prompt'));
+    }
+    if (dom.faManualNote) {
+      const keys = Object.keys(state.fullAutoManual || {}).filter((k) => state.fullAutoManual[k]);
+      dom.faManualNote.textContent = keys.length
+        ? `✋ 手動で固定中の項目が${keys.length}件あります（${keys.join(' / ')}）。「↺ 自動に戻す」で全部自動に戻せます`
+        : (on ? '🤖 すべて自動 — 手動で変えた項目だけが固定されます' : '');
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -12333,6 +12916,7 @@
     // 1) Crossfade + BPM DJ
     if (dom.lmCrossfadeBtn) dom.lmCrossfadeBtn.addEventListener('click', () => {
       state.crossfadeEnabled = !state.crossfadeEnabled;
+      markFullAutoManual('crossfade');
       showToast(state.crossfadeEnabled
         ? `🔗 クロスフェード ON — 曲の終わり ${state.crossfadeSec}秒前から次の曲を重ねてシームレスに繋ぎます`
         : '🔗 クロスフェード OFF — 曲間は従来どおり（余韻・拍手演出はそのまま）');
@@ -12342,11 +12926,13 @@
     });
     if (dom.lmCrossfadeSec) dom.lmCrossfadeSec.addEventListener('input', () => {
       state.crossfadeSec = clamp(Math.round(Number(dom.lmCrossfadeSec.value) || 4), 1, 12);
+      markFullAutoManual('crossfadeSec');
       updateCrossfadeUI();
       saveLiveMaxFinalPrefs();
     });
     if (dom.lmBpmDjBtn) dom.lmBpmDjBtn.addEventListener('click', () => {
       state.bpmAutoDjEnabled = !state.bpmAutoDjEnabled;
+      markFullAutoManual('bpmDj');
       showToast(state.bpmAutoDjEnabled
         ? '🥁 BPM自動DJ ON — 今の曲とテンポが近い曲を探して次に繋ぎます（シャッフル・LIVEセトリ併用OK）'
         : '🥁 BPM自動DJ OFF — 曲順どおりに再生します');
@@ -12362,6 +12948,7 @@
     // 2) Personal EQ + hearing
     if (dom.lmPeqBtn) dom.lmPeqBtn.addEventListener('click', () => {
       state.personalEqEnabled = !state.personalEqEnabled;
+      markFullAutoManual('personalEq');
       showToast(state.personalEqEnabled ? '🎛️ パーソナルEQ ON' : '🎛️ パーソナルEQ OFF（会場標準のEQに戻します）');
       updatePeqUI();
       saveLiveMaxFinalPrefs();
@@ -12378,6 +12965,7 @@
         state.personalEqBands[i] = v;
         state.personalEqEnabled = true;
         state.personalEqPreset = 'custom';
+        markFullAutoManual('personalEq');
         updatePeqUI();
         saveLiveMaxFinalPrefs();
         audioEngine.applyAcousticSettings();
@@ -12386,6 +12974,7 @@
     if (dom.peqResetBtn) dom.peqResetBtn.addEventListener('click', () => {
       state.personalEqBands = [0, 0, 0, 0, 0];
       state.personalEqPreset = 'flat';
+      markFullAutoManual('personalEq');
       updatePeqUI();
       saveLiveMaxFinalPrefs();
       audioEngine.applyAcousticSettings();
@@ -12403,6 +12992,7 @@
 
     // 3) Head tracking
     if (dom.lmHeadTrackBtn) dom.lmHeadTrackBtn.addEventListener('click', () => {
+      markFullAutoManual('headTrack');
       if (state.headTrackEnabled) disableHeadTrack(); else enableHeadTrack();
       updateLiveMaxFinalUI();
     });
@@ -12410,6 +13000,7 @@
     // 4) Lyrics
     if (dom.lmLyricsBtn) dom.lmLyricsBtn.addEventListener('click', () => {
       state.lyricsEnabled = !state.lyricsEnabled;
+      markFullAutoManual('lyrics');
       showToast(state.lyricsEnabled ? '🎤 歌詞リアルタイム表示 ON' : '🎤 歌詞リアルタイム表示 OFF');
       updateCrossfadeUI();
       if (state.lyricsEnabled && state.currentTrack) prepareLyricsForTrack(state.currentTrack);
@@ -12457,6 +13048,7 @@
 
     // 7) Exterior ambience
     if (dom.lmExteriorBtn) dom.lmExteriorBtn.addEventListener('click', () => {
+      markFullAutoManual('exterior');
       if (state.exteriorAmbience === 'off') {
         startExteriorAmbience('entrance');
         showToast('🏟️ 会場の外の環境音 ON — 開場前のエントランスの空気を再現（下のボタンで物販・退場後にも切替）');
@@ -12469,6 +13061,7 @@
       const b = e.target.closest('[data-ext-phase]');
       if (!b) return;
       const ph = b.dataset.extPhase;
+      markFullAutoManual('exterior');
       if (ph === 'off') { stopExteriorAmbience(); showToast('🏟️ 会場の外の環境音 OFF'); return; }
       startExteriorAmbience(ph);
       showToast(`🏟️ ${EXTERIOR_PROFILES[ph].label} の環境音に切り替えました`);
@@ -12496,6 +13089,8 @@
       const key = b.dataset.outputProfile;
       if (!(key in OUTPUT_PROFILES)) return;
       state.outputProfile = key;
+      state.outputAuto = Object.assign({}, state.outputAuto || {}, { manual: true, at: Date.now() });
+      markFullAutoManual('outputProfile');
       updateOutputProfileUI();
       saveLiveMaxFinalPrefs();
       audioEngine.applyAcousticSettings();
@@ -12504,12 +13099,14 @@
     });
     if (dom.lmReverbTrim) dom.lmReverbTrim.addEventListener('input', () => {
       state.reverbTrim = clamp(Math.round(Number(dom.lmReverbTrim.value) || 0), -40, 40);
+      markFullAutoManual('reverbTrim');
       updateReverbTrimUI();
       saveLiveMaxFinalPrefs();
       audioEngine.applyAcousticSettings();
     });
     if (dom.lmMonitorToggleBtn) dom.lmMonitorToggleBtn.addEventListener('click', () => {
       state.monitorEnabled = !(state.monitorEnabled !== false);
+      markFullAutoManual('monitor');
       updateCrossfadeUI();
       if (state.monitorEnabled) updateSoundMonitorUI();
       else if (dom.lmMonitorReadout) dom.lmMonitorReadout.textContent = '📊 サウンドモニター OFF';
@@ -12521,6 +13118,58 @@
       if (state.monitorEnabled === false) return;
       try { updateSoundMonitorUI(); } catch (_) {}
     }, 700);
+
+    // 🤖 曲別フルオート (2026-12-29): master switch, reset, one-tap sensor / mic permission, output device changes
+    if (dom.faMasterBtn) dom.faMasterBtn.addEventListener('click', () => setFullAutoEnabled(!state.fullAutoEnabled));
+    if (dom.faResetManualBtn) dom.faResetManualBtn.addEventListener('click', () => resetFullAutoManual());
+    if (dom.faSensorBtn) dom.faSensorBtn.addEventListener('click', () => {
+      state.fullAutoManual = state.fullAutoManual || {};
+      delete state.fullAutoManual.headTrack;
+      delete state.fullAutoManual.motion;
+      state.fullAutoSensors.head = 'pending';
+      state.fullAutoSensors.motion = 'pending';
+      fullAutoTrySensors({ fromUserGesture: true });
+      updateFullAutoUI();
+      if (state.headTrackEnabled || state.motionPenlightEnabled) showToast('🤖 センサーを許可して自動ONにしました（頭の向き連動・ペンライト操作）');
+    });
+    if (dom.faMicBtn) dom.faMicBtn.addEventListener('click', () => {
+      state.fullAutoManual = state.fullAutoManual || {};
+      delete state.fullAutoManual.mic;
+      state.fullAutoSensors.mic = 'pending';
+      updateFullAutoUI();
+      toggleMicSing({ auto: true });
+    });
+    try {
+      if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        navigator.mediaDevices.addEventListener('devicechange', () => { try { detectOutputProfile('devicechange'); } catch (_) {} });
+      }
+    } catch (_) {}
+    // The first real tap anywhere unlocks audio → start a pending pre-show ambience shortly after
+    // (a short delay avoids a blip when that very tap was the Play button — playTrack cancels it)
+    document.addEventListener('pointerdown', () => {
+      if (!state.fullAutoEnabled) return;
+      if (state.fullAutoExteriorPending && !state.fullAutoExteriorTimer && !state.isPlaying && (state.exteriorAmbience || 'off') === 'off' && !(state.fullAutoManual || {}).exterior) {
+        const ph = state.fullAutoExteriorPending;
+        // Unlock the SFX audio context inside this gesture so the ambience can start a moment later
+        try { audioEngine.ensureSfxContext(); } catch (_) {}
+        state.fullAutoExteriorTimer = setTimeout(() => {
+          state.fullAutoExteriorTimer = null;
+          if (!state.fullAutoEnabled || state.isPlaying || (state.exteriorAmbience || 'off') !== 'off' || (state.fullAutoManual || {}).exterior) return;
+          state.fullAutoExteriorPending = null;
+          fullAutoExteriorForPhase(ph);
+        }, 450);
+      }
+    }, { passive: true, capture: true });
+
+    // Start in full-auto: every quality / live feature ON (manual pins are respected)
+    if (state.fullAutoEnabled) {
+      applyFullAutoDefaults();
+      if (state.currentTrack) applySongFullAuto(state.currentTrack, { reason: 'init' });
+      detectOutputProfile('init');
+      fullAutoTrySensors({ fromUserGesture: false });
+    } else {
+      updateFullAutoUI();
+    }
 
     updateLiveMaxFinalUI();
     audioEngine.applyAcousticSettings();

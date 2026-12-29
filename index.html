@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227p" />
+  <link rel="stylesheet" href="styles.css?v=20261229a" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -362,6 +362,28 @@
           </div>
         </div>
 
+        <!-- 🤖 全部おまかせ（曲別フルオート）2026-12-29 -->
+        <div class="glass-card full-auto-card" id="fullAutoCard">
+          <div class="fa-head">
+            <div>
+              <h2 class="card-title">🤖 全部おまかせ（曲別フルオート）</h2>
+              <p class="card-desc">曲を再生するたびに、その曲を解析して <b>EQ・残響の量・クロスフェードの長さ・BPMに合わせた次曲の繋ぎ・サビ検知の感度・歌詞・ペンライトの色・出力プロファイル</b> まで自動で設定します。会場・端末（スピーカー／イヤホン／Bluetooth）・開演前後の環境音も自動。下の各ボタンで手動に変えた項目だけが「手動」で固定され、それ以外は曲ごとに自動で切り替わります。</p>
+            </div>
+          </div>
+          <div class="fa-actions">
+            <button type="button" id="faMasterBtn" class="toggle-pill active" aria-pressed="true" title="音質・LIVE感の全自動化の一括ON/OFF">🤖 全部おまかせ（フルオート） ON</button>
+            <button type="button" id="faResetManualBtn" class="btn-outline fa-reset-btn" title="手動で固定した項目をすべて解除して、また全部自動に戻します">↺ 自動に戻す</button>
+          </div>
+          <div id="faStatus" class="fa-status">🤖 フルオート ON — 曲を再生すると、その曲を解析してEQ・残響・繋ぎ・演出を自動設定します</div>
+          <div id="faNowTrack" class="fa-track">♪ まだ曲が再生されていません</div>
+          <div id="faChips" class="fa-chips"></div>
+          <div class="fa-actions fa-actions-sub">
+            <button type="button" id="faSensorBtn" class="btn-outline fa-perm-btn hidden" title="スマホのモーションセンサーを許可して、頭の向き連動とペンライト操作を自動ONにします">📱 センサーを許可して自動ON</button>
+            <button type="button" id="faMicBtn" class="btn-outline fa-perm-btn hidden" title="マイクを許可して、マイク合唱を自動ONにします">🎤 マイクを許可して自動ON</button>
+          </div>
+          <div id="faManualNote" class="fa-manual-note"></div>
+        </div>
+
         <!-- LIVE MAX 2026-12: Sound Quality + Live Immersion Engines -->
         <div class="glass-card live-max-card" id="liveMaxCard">
           <div class="card-head-row">
@@ -422,7 +444,8 @@
             <button type="button" id="lmHearingBtn" class="toggle-pill" aria-pressed="false" title="ヒアリングチェックの結果に合わせて、聞こえにくい帯域だけをやさしく持ち上げます">👂 ヒアリング補正 OFF</button>
           </div>
           <div id="peqPresetPills" class="lmf-pills">
-            <button type="button" class="lmf-pill active" data-peq-preset="flat">フラット</button>
+            <button type="button" class="lmf-pill active" data-peq-preset="auto" title="曲ごとに解析した内容から、その曲に合うEQカーブを自動で作ります（フルオートON時）">🤖 曲別自動</button>
+            <button type="button" class="lmf-pill" data-peq-preset="flat">フラット</button>
             <button type="button" class="lmf-pill" data-peq-preset="bass">低音強化</button>
             <button type="button" class="lmf-pill" data-peq-preset="vocal">ボーカル</button>
             <button type="button" class="lmf-pill" data-peq-preset="live">ライブ向け</button>
@@ -1040,7 +1063,7 @@
       <div id="cpResult" class="cp-result"></div>
     </div>
   </div>
-  <script src="favorites-data.js?v=20261227p"></script>
-  <script src="app.js?v=20261227p"></script>
+  <script src="favorites-data.js?v=20261229a"></script>
+  <script src="app.js?v=20261229a"></script>
 </body>
 </html>
