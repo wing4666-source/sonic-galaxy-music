@@ -4209,3 +4209,163 @@ button:active {
   .fa-chip { font-size: 0.66rem; padding: 4px 8px; }
   .fa-status { font-size: 0.76rem; }
 }
+
+/* ============================================================
+   💥 迫力ブースト (2026-12-29) — obvious impact & LIVE boost UI
+   ============================================================ */
+.impact-block {
+  margin: 10px 0 14px;
+  padding: 12px 12px 11px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.20) 0%, rgba(251, 191, 36, 0.14) 55%, rgba(56, 189, 248, 0.12) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.22), inset 0 0 18px rgba(251, 191, 36, 0.08);
+}
+.impact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.impact-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fff7ed;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.impact-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+.impact-tier-badge.tier-strong { background: linear-gradient(135deg, #f97316, #ef4444); border-color: #fdba74; }
+.impact-tier-badge.tier-insane { background: linear-gradient(135deg, #ef4444, #a855f7); border-color: #fca5a5; animation: impactPulse 0.9s ease-in-out infinite alternate; }
+.impact-tier-badge.tier-off, .impact-tier-badge.tier-natural { background: rgba(34, 197, 94, 0.35); border-color: rgba(134, 239, 172, 0.6); }
+.impact-tier-badge.bypass { background: rgba(148, 163, 184, 0.4); border-color: rgba(203, 213, 225, 0.7); }
+@keyframes impactPulse {
+  from { box-shadow: 0 0 0 rgba(239, 68, 68, 0.0); transform: scale(1); }
+  to { box-shadow: 0 0 14px rgba(239, 68, 68, 0.85); transform: scale(1.05); }
+}
+.impact-pills {
+  margin-top: 9px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.impact-pill {
+  min-height: 42px;
+  font-size: 14px;
+  font-weight: 800;
+  border-radius: 12px;
+  padding: 8px 6px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #e2e8f0;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.impact-pill.active {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  border-color: #fde68a;
+  color: #fff;
+  box-shadow: 0 0 16px rgba(249, 115, 22, 0.6);
+  transform: translateY(-1px);
+}
+.impact-pill.active[data-impact-tier="insane"] {
+  background: linear-gradient(135deg, #ef4444, #a855f7);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.7);
+}
+.impact-pill.active[data-impact-tier="natural"] {
+  background: linear-gradient(135deg, #16a34a, #0d9488);
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.45);
+}
+.impact-pill.off { opacity: 0.55; }
+.impact-readout {
+  margin-top: 9px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #fef3c7;
+  background: rgba(15, 23, 42, 0.42);
+  border-radius: 10px;
+  padding: 7px 9px;
+}
+.impact-ab-row {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.impact-ab-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #0b1220;
+  background: linear-gradient(135deg, #fde047, #fb923c);
+  border: 1px solid #fef08a;
+  box-shadow: 0 3px 14px rgba(251, 146, 60, 0.5);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.impact-ab-btn.active {
+  background: linear-gradient(135deg, #e2e8f0, #94a3b8);
+  border-color: #f8fafc;
+  color: #0f172a;
+  box-shadow: 0 0 14px rgba(226, 232, 240, 0.65);
+}
+.impact-ab-note {
+  font-size: 11px;
+  color: #fed7aa;
+  line-height: 1.4;
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+.impact-stage-btn {
+  min-height: 40px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #fff7ed;
+  background: rgba(249, 115, 22, 0.28);
+  border: 1px solid rgba(251, 146, 60, 0.7);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.impact-stage-btn.active {
+  background: linear-gradient(135deg, #f97316, #ef4444);
+  border-color: #fde68a;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.6);
+  color: #fff;
+}
+.impact-stage-ab {
+  min-height: 40px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: #0b1220;
+  background: linear-gradient(135deg, #fde047, #fbbf24);
+  border: 1px solid #fef08a;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.impact-stage-ab.active {
+  background: linear-gradient(135deg, #e2e8f0, #94a3b8);
+  border-color: #f8fafc;
+  color: #0f172a;
+}

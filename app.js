@@ -880,8 +880,11 @@
     venue: DEFAULT_VENUE_KEY,
     seatPosition: 'center', // 'front' | 'center' | 'back'
     dspBypass: false, // true = clean flat direct bypass (A/B comparison)
+    // 💥 迫力ブースト（2026-12-29）: 「あからさまな迫力・LIVE感」— natural(従来) / strong(既定) / insane(爆音)
+    impactBoostEnabled: true,
+    impactTier: 'strong',
     bgSafeMode: false, // true = direct non-WebAudio <audio> for aggressive Android OEMs
-    ambienceEnabled: false,
+    ambienceEnabled: true, // 🌊 会場の空気感・ざわめき（LIVE感ブーストの一部として既定ON）
     penlightColor: 'auto',
     autoRelay: true,
     liveQueue: [],
@@ -1151,6 +1154,13 @@
     seatPositionGroup: $('seatPositionGroup'),
     acousticMetricsReadout: $('acousticMetricsReadout'),
     dspQualityReadout: $('dspQualityReadout'),
+    impactToggleBtn: $('impactToggleBtn'),
+    impactTierBadge: $('impactTierBadge'),
+    impactReadout: $('impactReadout'),
+    impactPills: $('impactPills'),
+    impactABBtn: $('impactABBtn'),
+    stageImpactToggleBtn: $('stageImpactToggleBtn'),
+    stageABBtn: $('stageABBtn'),
     ambienceToggleBtn: $('ambienceToggleBtn'),
     ambienceToggleLabel: $('ambienceToggleLabel'),
     ambienceDesc: $('ambienceDesc'),
@@ -2321,6 +2331,19 @@
       return curve;
     }
 
+    makeImpactExcCurve() {
+      // 💥 IMPACT BOOST exciter: asymmetric transfer for the 55-185 Hz band. The 2nd harmonic (x^2) folds a
+      // 60-160 Hz bass note up into 120-320 Hz, where small earbuds (Liberty 4 Pro etc.) actually have output,
+      // so the "don" of the kick / bass line is heard and felt even when 20-40 Hz is physically inaudible.
+      const n = 4096;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / n - 1;
+        curve[i] = Math.tanh(2.4 * x) * 0.55 + 0.58 * x * x - 0.16 + 0.26 * x * Math.abs(x);
+      }
+      return curve;
+    }
+
     initDsp() {
       if (this.dspReady || this.useFallback) return;
       try {
@@ -2537,6 +2560,32 @@
         this.subHarmGain = this.ctx.createGain(); this.subHarmGain.gain.value = 0;
         this.preBus.connect(this.subHarmLP); this.subHarmLP.connect(this.subHarmShaper); this.subHarmShaper.connect(this.subHarmHP);
         this.subHarmHP.connect(this.subHarmLP2); this.subHarmLP2.connect(this.subHarmGain); this.subHarmGain.connect(this.masterBus);
+
+        // ---- 💥 IMPACT BOOST: parallel low-end engine (weight + punch + beat "pump") ----
+        // A dedicated bass bus in parallel with the main chain: 40-170 Hz only, pushed through a punchy
+        // compressor and a beat-following swell (impactLowPump, driven from runLiveMaxAnalysis), so the
+        // low end gains density and an audible pumping motion without muddying the mids.
+        this.impactLowHP = this.ctx.createBiquadFilter(); this.impactLowHP.type = 'highpass'; this.impactLowHP.frequency.value = 40; this.impactLowHP.Q.value = 0.7071;
+        this.impactLowLP = this.ctx.createBiquadFilter(); this.impactLowLP.type = 'lowpass'; this.impactLowLP.frequency.value = 170; this.impactLowLP.Q.value = 0.7071;
+        this.impactLowEQ = this.ctx.createBiquadFilter(); this.impactLowEQ.type = 'peaking'; this.impactLowEQ.frequency.value = 78; this.impactLowEQ.Q.value = 1.1; this.impactLowEQ.gain.value = 0;
+        this.impactLowComp = this.ctx.createDynamicsCompressor();
+        this.impactLowComp.threshold.value = -20; this.impactLowComp.knee.value = 6; this.impactLowComp.ratio.value = 4; this.impactLowComp.attack.value = 0.008; this.impactLowComp.release.value = 0.16;
+        this.impactLowMakeup = this.ctx.createGain(); this.impactLowMakeup.gain.value = 1;
+        this.impactLowPump = this.ctx.createGain(); this.impactLowPump.gain.value = 1;
+        this.impactLowGain = this.ctx.createGain(); this.impactLowGain.gain.value = 0;
+        this.preBus.connect(this.impactLowHP); this.impactLowHP.connect(this.impactLowLP); this.impactLowLP.connect(this.impactLowEQ);
+        this.impactLowEQ.connect(this.impactLowComp); this.impactLowComp.connect(this.impactLowMakeup); this.impactLowMakeup.connect(this.impactLowPump);
+        this.impactLowPump.connect(this.impactLowGain); this.impactLowGain.connect(this.masterBus);
+
+        // ---- 💥 IMPACT BOOST: 55-185 Hz harmonic exciter (audible 2nd harmonic = "don" on small earbuds) ----
+        this.impactExcHP = this.ctx.createBiquadFilter(); this.impactExcHP.type = 'highpass'; this.impactExcHP.frequency.value = 55; this.impactExcHP.Q.value = 0.7071;
+        this.impactExcLP = this.ctx.createBiquadFilter(); this.impactExcLP.type = 'lowpass'; this.impactExcLP.frequency.value = 185; this.impactExcLP.Q.value = 0.7071;
+        this.impactExcShaper = this.ctx.createWaveShaper(); this.impactExcShaper.oversample = '4x'; this.impactExcShaper.curve = this.makeImpactExcCurve();
+        this.impactExcHP2 = this.ctx.createBiquadFilter(); this.impactExcHP2.type = 'highpass'; this.impactExcHP2.frequency.value = 72; this.impactExcHP2.Q.value = 0.7071;
+        this.impactExcTone = this.ctx.createBiquadFilter(); this.impactExcTone.type = 'peaking'; this.impactExcTone.frequency.value = 128; this.impactExcTone.Q.value = 0.8; this.impactExcTone.gain.value = 8;
+        this.impactExcGain = this.ctx.createGain(); this.impactExcGain.gain.value = 0;
+        this.preBus.connect(this.impactExcHP); this.impactExcHP.connect(this.impactExcLP); this.impactExcLP.connect(this.impactExcShaper);
+        this.impactExcShaper.connect(this.impactExcHP2); this.impactExcHP2.connect(this.impactExcTone); this.impactExcTone.connect(this.impactExcGain); this.impactExcGain.connect(this.masterBus);
 
         // ---- Binaural seat localisation (inter-aural crossfeed + ITD + seat air tone) ----
         this.spatialBypass = this.ctx.createGain(); this.spatialBypass.gain.value = 0;
@@ -2998,6 +3047,8 @@
       let bodyGain = preset.bodyGain;
       let highGain = preset.highGain;
       let makeup = clamp(preset.makeup || 1.0, 0.9, 1.22);
+      let warmMix = preset.warmMix || 0;
+      let warmDrive = preset.warmDrive || 0;
 
       // 🎼 SONG MATCH: per-song automatic tuning offsets (additive on top of venue + seat + LIVE MAX, never in A/B bypass)
       // Every offset is passed through fin(): a single NaN/Infinity from analysis would otherwise poison
@@ -3051,8 +3102,8 @@
       }
       const rvTrim = clamp(Number(state.reverbTrim) || 0, -40, 40) / 100;
       if (rvTrim !== 0) wet = clamp(wet * (1 + rvTrim), 0.04, 0.82);
-      const loudnessTrim = clamp(1.30, 1.0, 1.32);
-      const outLimiterThreshold = -2.0;
+      let loudnessTrim = 1.30;
+      let outLimiterThreshold = -2.0;
       let slapGain = preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0);
       // 🎙️ LIVE音源モード: a real live recording already contains the hall's reverb, applause and crowd air.
       // Stacking the full venue IR on top doubles the reverb and muddies it → pull the wet path back hard,
@@ -3063,6 +3114,45 @@
         slapGain = slapGain * 0.45;
         early.g1 *= 0.55;
         early.g2 *= 0.55;
+      }
+
+      // 💥 IMPACT BOOST (2026-12-29): 「あからさまな迫力・LIVE感」
+      // Everything below is multiplied on top of the venue + seat + per-song + output-profile values.
+      // natural = exactly the previous tuning (no boost). strong / insane progressively push: bass weight &
+      // kick punch, 80-160 Hz harmonics (felt on small earbuds), loudness (more drive into the mastering
+      // limiter, never more peak), reverb / early reflections / stereo width, crowd & ambience.
+      // A/B original (dspBypass) returns early above, so the original path stays 100% untouched.
+      const impactOn = !!state.impactBoostEnabled;
+      // NOTE: the engine constructor calls publishDebugState() before IMPACT_TIERS is assigned (var hoisting),
+      // so the table lookup is guarded and falls back to natural (no boost) during that first call.
+      const tierTable = (typeof IMPACT_TIERS !== 'undefined' && IMPACT_TIERS) ? IMPACT_TIERS : null;
+      const imNatural = (tierTable && tierTable.natural) || { key: 'natural', label: '自然', icon: '🌿' };
+      const impactTierObj = (tierTable && (tierTable[state.impactTier] || tierTable.strong)) || imNatural;
+      const im = impactOn ? impactTierObj : imNatural;
+      let impactLowGain = 0, impactLowDrive = 0, impactLowMakeup = 1, impactExcGain = 0;
+      if (impactOn) {
+        // LIVE recordings already carry their own hall reverb: keep the reverb-side boost gentler there
+        const liveAtten = liveSrc ? 0.35 : 1;
+        const mulTo = (m) => 1 + (((m == null ? 1 : m) - 1) * liveAtten);
+        subGain = clamp(subGain + (im.subAdd || 0), 0, 18);
+        punchGain = clamp(punchGain + (im.punchAdd || 0), 0, 18);
+        subHarmGain = clamp(subHarmGain * (im.harmMul || 1), 0, 0.5);
+        warmMix = clamp(warmMix + (im.warmMixAdd || 0), 0, 0.85);
+        warmDrive = clamp(warmDrive * (im.warmDriveMul || 1), 0, 1);
+        makeup = clamp(makeup * (im.makeupMul || 1), 0.9, 3.2);
+        loudnessTrim = clamp(loudnessTrim * (im.trimMul || 1), 1.0, 4.0);
+        limThresh = clamp(limThresh + (im.limThreshAdd || 0), -16, -1.5);
+        limRatio = clamp(limRatio * (im.limRatioMul || 1), 2.2, 20);
+        outLimiterThreshold = clamp(im.outLim != null ? im.outLim : -2.0, -3, -0.4);
+        wet = clamp(wet * mulTo(im.wetMul), 0.04, 0.9);
+        early.g1 = clamp(early.g1 * mulTo(im.earlyMul), 0, 0.6);
+        early.g2 = clamp(early.g2 * mulTo(im.earlyMul), 0, 0.5);
+        slapGain = clamp(slapGain * mulTo(im.slapMul), 0, 0.6);
+        sideWidth = clamp(sideWidth * (im.widthMul || 1), 0.86, 2.2);
+        impactLowGain = clamp(im.lowGain || 0, 0, 1.2);
+        impactLowDrive = clamp(im.lowDrive || 0, -12, 12);
+        impactLowMakeup = clamp(im.lowMakeup || 1, 1, 3);
+        impactExcGain = clamp(im.excGain || 0, 0, 0.6);
       }
 
       return {
@@ -3082,8 +3172,8 @@
         wetLpFreq: preset.wetLpFreq,
         slapSec: preset.slapSec,
         slapGain,
-        warmDrive: preset.warmDrive,
-        warmMix: preset.warmMix,
+        warmDrive,
+        warmMix,
         makeup,
         hapticBoost: clamp(preset.hapticBoost || 1.0, 0.8, 1.6),
         spatial: profDisableSpatial ? null : spatial,
@@ -3096,6 +3186,19 @@
         outputProfile: state.outputProfile,
         reverbTrim: Number(state.reverbTrim) || 0,
         liveSource: liveSrc,
+        impact: {
+          enabled: impactOn,
+          tier: im.key,
+          label: im.label,
+          lowGain: impactLowGain,
+          lowDrive: impactLowDrive,
+          lowMakeup: impactLowMakeup,
+          excGain: impactExcGain,
+          crowdMul: impactOn ? (im.crowdMul || 1) : 1,
+          ambMul: impactOn ? (im.ambMul || 1) : 1,
+          flashMul: impactOn ? (im.flashMul || 1) : 1,
+          chorusMul: impactOn ? (im.chorusMul || 1) : 1
+        },
         songTune: songOff && state.songProfile ? {
           trackId: state.songProfile.trackId,
           source: state.songProfile.source,
@@ -3322,6 +3425,14 @@
           // ---- LIVE MAX: sub-harmonic bass enhancer ----
           if (this.subHarmGain) this.subHarmGain.gain.setTargetAtTime(p.subHarmGain || 0, t, tau);
 
+          // ---- 💥 IMPACT BOOST: parallel low-end engine + 55-185Hz harmonic exciter ----
+          if (p.impact && this.impactLowGain) {
+            this.impactLowGain.gain.setTargetAtTime(p.impact.lowGain || 0, t, tau);
+            this.impactLowEQ.gain.setTargetAtTime(p.impact.lowDrive || 0, t, tau);
+            this.impactLowMakeup.gain.setTargetAtTime(p.impact.lowMakeup || 1, t, tau);
+            this.impactExcGain.gain.setTargetAtTime(p.impact.excGain || 0, t, tau);
+          }
+
           // ---- LIVE MAX: seat early reflections ----
           if (this.earlyGain1) {
             this.earlyDelay1.delayTime.setTargetAtTime(p.early.d1, t, tau);
@@ -3376,7 +3487,10 @@
           const songTxt = p.songTune && p.songTune.changes && p.songTune.changes.length ? ` ・ 🎼 曲別: ${p.songTune.changes.slice(0, 3).join(' / ')}` : '';
           const peqTxt = state.personalEqEnabled ? (state.personalEqPreset !== 'flat' || state.hearingEnabled ? ` ・ 🎛️ パーソナルEQ ${state.personalEqPreset}${state.hearingEnabled ? '＋ヒアリング補正' : ''}` : '') : '';
           const xfTxt = state.crossfadeEnabled ? ` ・ 🔗 クロスフェード ${state.crossfadeSec}s` : '';
-          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}`;
+          const impactTxt = (p.impact && p.impact.enabled && p.impact.tier !== 'natural')
+            ? `💥 迫力ブースト[${p.impact.label}]（低域エンジン +${p.subGain.toFixed(1)}dB/キック+${p.punchGain.toFixed(1)}dB・倍音エキサイター ${Math.round((p.impact.excGain || 0) * 100)}%・音圧×${(p.loudnessTrim || 1).toFixed(2)}） ・ `
+            : '';
+          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${impactTxt}${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}`;
         }
       }
 
@@ -3405,11 +3519,14 @@
         blue_note_tokyo: { bp: 480, q: 0.80, lp: 1400, gain: 0.032 }
       };
       const prof = ambProfiles[preset.ambience] || ambProfiles[DEFAULT_VENUE_KEY];
+      // 💥 IMPACT BOOST: the crowd bed under the music is pushed up so the venue is felt all the way through
+      const imAmb = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { ambMul: 1 };
+      const ambLevel = clamp(prof.gain * (imAmb.ambMul || 1), 0, 0.22);
       try {
         this.ambFilter1.frequency.setTargetAtTime(prof.bp, t, 0.12);
         this.ambFilter1.Q.setTargetAtTime(prof.q, t, 0.12);
         this.ambFilter2.frequency.setTargetAtTime(prof.lp, t, 0.12);
-        this.ambGain.gain.setTargetAtTime(active ? prof.gain : 0.0, t, 0.25);
+        this.ambGain.gain.setTargetAtTime(active ? ambLevel : 0.0, t, 0.25);
       } catch (_) {}
     }
 
@@ -3423,10 +3540,11 @@
         dom.dspStatusBadge.textContent = '🎛️ DSP 待機中';
       } else if (state.dspBypass) {
         dom.dspStatusBadge.textContent = '🎧 原音フラット（OFF）';
-      } else if (this.liveFftConfirmed) {
-        dom.dspStatusBadge.textContent = '🎛️ REAL DSP LIVE';
       } else {
-        dom.dspStatusBadge.textContent = '🎛️ 音響DSP LIVE';
+        const imB = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+        const iTag = (imB && imB.key && imB.key !== 'natural') ? ` ・ ${imB.icon}${imB.label}` : '';
+        if (this.liveFftConfirmed) dom.dspStatusBadge.textContent = '🎛️ REAL DSP LIVE' + iTag;
+        else dom.dspStatusBadge.textContent = '🎛️ 音響DSP LIVE' + iTag;
       }
     }
 
@@ -3570,6 +3688,11 @@
           subHarmGain: eff.subHarmGain || 0,
           early: eff.early || null,
           sideWidth: eff.sideWidth || 1.0,
+          impact: eff.impact || null,
+          impactPump: this.lastImpactPump != null ? this.lastImpactPump : null,
+          impactSwellCount: this.impactSwellCount || 0,
+          ambienceEnabled: !!state.ambienceEnabled,
+          ambienceGain: this.ambGain ? Number(this.ambGain.gain.value.toFixed(4)) : null,
           sessionTracks: state.sessionLog.tracksPlayed.length,
           sessionMaxHeat: state.sessionLog.maxHeat,
           masterBands: this.lastMasterBands || null,
@@ -3580,7 +3703,15 @@
             subHarmNode: this.subHarmGain ? Number(this.subHarmGain.gain.value.toFixed(3)) : null,
             earlyNode1: this.earlyGain1 ? Number(this.earlyGain1.gain.value.toFixed(3)) : null,
             msIn: this.msIn ? Number(this.msIn.gain.value.toFixed(3)) : null,
-            msBypass: this.msBypass ? Number(this.msBypass.gain.value.toFixed(3)) : null
+            msBypass: this.msBypass ? Number(this.msBypass.gain.value.toFixed(3)) : null,
+            impactLowGain: this.impactLowGain ? Number(this.impactLowGain.gain.value.toFixed(3)) : null,
+            impactLowEQ: this.impactLowEQ ? Number(this.impactLowEQ.gain.value.toFixed(2)) : null,
+            impactLowMakeup: this.impactLowMakeup ? Number(this.impactLowMakeup.gain.value.toFixed(3)) : null,
+            impactLowPump: this.impactLowPump ? Number(this.impactLowPump.gain.value.toFixed(3)) : null,
+            impactExcGain: this.impactExcGain ? Number(this.impactExcGain.gain.value.toFixed(3)) : null,
+            ambGain: this.ambGain ? Number(this.ambGain.gain.value.toFixed(4)) : null,
+            wetGain: this.wetGain ? Number(this.wetGain.gain.value.toFixed(3)) : null,
+            sideWidth: this.msWidth ? Number(this.msWidth.gain.value.toFixed(3)) : null
           } : null
         },
         // ---- LIVE MAX FINAL (2026-12-29): crossfade / personal EQ / head tracking / lyrics / BPM DJ / call practice / exterior ambience ----
@@ -4246,6 +4377,27 @@
         try { this.autoLevelGain.gain.setTargetAtTime(st.autoTarget, this.ctx.currentTime, 0.7); } catch (_) {}
         this.lastAutoLevel = Number(st.autoTarget.toFixed(3));
       }
+      // ---- 💥 IMPACT BOOST: dynamic low-end pumping (低域エネルギーに応じた動的EQポンピング) ----
+      // Follows the 50-115 Hz energy: the parallel bass bus swells on every kick / bass hit and relaxes
+      // between them, so the bass line "breathes" (pumps) with the beat. No effect when the boost is OFF.
+      if (this.impactLowPump && this.ctx && this.dspReady && !state.dspBypass) {
+        try {
+          const imP = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+          let pumpGain = 1.0;
+          if (imP && imP.key !== 'natural' && (imP.lowGain || 0) > 0.01) {
+            const lb = this.lastMasterBands ? Math.max(this.lastMasterBands.f55 || -140, this.lastMasterBands.f110 || -140) : -140;
+            const lvl = clamp((lb + 46) / 34, 0, 1);
+            const prevP = this._impactPumpEma || 0;
+            this._impactPumpEma = lvl > prevP ? prevP + (lvl - prevP) * 0.55 : prevP + (lvl - prevP) * 0.16;
+            const depth = clamp(0.45 + (imP.lowGain || 0) * 0.7, 0, 1.2);
+            pumpGain = clamp(0.74 + this._impactPumpEma * 0.62 * depth, 0.7, 1.5);
+          } else {
+            this._impactPumpEma = 0;
+          }
+          this.impactLowPump.gain.setTargetAtTime(pumpGain, this.ctx.currentTime, 0.06);
+          this.lastImpactPump = Number(pumpGain.toFixed(3));
+        } catch (_) {}
+      }
       // ---- Chorus / peak detection: energy surge over the recent baseline triggers live staging ----
       const e = total / 48;
       // Reset the chorus baseline when a new track begins (so the intro fade-in is not mistaken for a chorus)
@@ -4255,6 +4407,7 @@
         st.trackStartAt = now;
         st.energyEma = 0;
         st.quietSince = 0;
+        if (this._impactSwell) this._impactSwell.next = 0;
       }
       const prevEma = st.energyEma || e;
       st.energyEma = st.energyEma ? st.energyEma * 0.955 + e * 0.045 : e;
@@ -4279,6 +4432,28 @@
           }
           st.quietSince = 0;
         }
+      }
+      // ---- 💥 IMPACT BOOST: mid-song crowd swell (曲中にも歓声・拍手の波を薄く敷く) ----
+      // Every ~10-22 s a short cheer swell rises under the music (only when the song is energetic and
+      // the source is not a LIVE recording that already carries its own crowd).
+      if (state.impactBoostEnabled && state.ambienceEnabled && state.liveStagingEnabled && state.isPlaying && !state.dspBypass && !state.bgSafeMode && this.dspReady) {
+        try {
+          const imS = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+          const cmS = (imS && imS.crowdMul) || 1;
+          if (cmS > 1.05) {
+            if (!this._impactSwell) this._impactSwell = { next: 0 };
+            if (!this._impactSwell.next) this._impactSwell.next = now + 6000 + Math.random() * 4000;
+            if (now >= this._impactSwell.next) {
+              const hotNow = st.hot || 0;
+              this._impactSwell.next = now + clamp(17000 - hotNow * 6000, 9000, 19000) + Math.random() * 6000;
+              if (hotNow > 0.2 && !isLiveSourceTrack(state.currentTrack) && state.stageEffects) {
+                this.playStageSfx('cheer', { level: clamp(0.42 + hotNow * 0.34 + (cmS - 1) * 0.10, 0.4, 1.05) });
+                state.stageEffects.flash = Math.max(state.stageEffects.flash || 0, (0.08 + hotNow * 0.12) * ((imS && imS.flashMul) || 1));
+                this.impactSwellCount = (this.impactSwellCount || 0) + 1;
+              }
+            }
+          }
+        } catch (_) {}
       }
       // 🎼 SONG MATCH realtime fallback: if the track could not be decoded offline (CORS etc.), learn its
       // balance from ~6 s of the live post-DSP spectrum and then apply the same automatic offsets.
@@ -4348,16 +4523,28 @@
       try {
         const preset = VENUES[resolveVenueKey(state.venue)] || VENUES[DEFAULT_VENUE_KEY];
         const seatMul = state.seatPosition === 'front' ? 1.15 : state.seatPosition === 'back' ? 0.72 : 1.0;
+        // 💥 IMPACT BOOST: cheers / claps / encore calls are pushed up so the crowd is unmistakable
+        const imCrowd = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { crowdMul: 1 };
+        const crowdMul = clamp(imCrowd.crowdMul || 1, 1, 2.8);
         const lpHz = clamp((preset.crowdLp || (preset.wetLpFreq || 9000) * 0.6) * seatMul, 900, 14000);
         const lp = ctx.createBiquadFilter();
         lp.type = 'lowpass';
         lp.frequency.value = lpHz;
         lp.Q.value = 0.5;
         const dry = ctx.createGain();
-        dry.gain.value = 0.9;
+        dry.gain.value = clamp(0.9 * crowdMul, 0, 2.4);
         node.connect(lp);
         lp.connect(dry);
         dry.connect(ctx.destination);
+        // measurement tap (never connected to the speakers): lets us verify crowd levels numerically
+        try {
+          if (!this.sfxTap || this.sfxTap.context !== ctx) {
+            this.sfxTap = ctx.createAnalyser();
+            this.sfxTap.fftSize = 2048;
+            this.sfxTap.smoothingTimeConstant = 0.2;
+          }
+          dry.connect(this.sfxTap);
+        } catch (_) {}
         // One-shot crowd SFX: release the per-shot filter/gain chain once the tail has rung out, otherwise
         // every clap / cheer leaves nodes attached to the destination for the rest of the session.
         setTimeout(() => {
@@ -4375,7 +4562,7 @@
             this.crowdWetOut.connect(ctx.destination);
           }
           if (this.crowdConv.buffer !== this.convolver.buffer) this.crowdConv.buffer = this.convolver.buffer;
-          this.crowdWetOut.gain.value = clamp(preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08, 0.05, 0.7);
+          this.crowdWetOut.gain.value = clamp((preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08) * crowdMul, 0.05, 1.5);
           node.connect(this.crowdConv);
         }
       } catch (_) {
@@ -4383,10 +4570,11 @@
       }
     }
 
-    playStageSfx(type) {
+    playStageSfx(type, opts) {
       const ctx = this.ensureSfxContext();
       if (!ctx) return;
       const now = ctx.currentTime;
+      const lvl = clamp(Number(opts && opts.level) || 1, 0.1, 2.0);
 
       if (type === 'cheer') {
         // Swelling stadium crowd roar via filtered noise
@@ -4406,7 +4594,7 @@
 
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.26, now + 0.35);
+        g.gain.linearRampToValueAtTime(0.34 * lvl, now + 0.35);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
         src.connect(bp);
@@ -4427,7 +4615,7 @@
           hp.frequency.value = 1300 + idx * 140;
           hp.Q.value = 0.9;
           const g = ctx.createGain();
-          g.gain.setValueAtTime(0.28, now + offset);
+          g.gain.setValueAtTime(0.32 * lvl, now + offset);
           g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
           src.connect(hp);
           hp.connect(g);
@@ -4584,7 +4772,7 @@
         bp.Q.value = 0.8;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.14, now + 0.14);
+        g.gain.linearRampToValueAtTime(0.22, now + 0.14);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
         src.connect(bp);
         bp.connect(g);
@@ -4613,7 +4801,7 @@
           bp.frequency.value = 1220 + idx * 110;
           bp.Q.value = 0.85;
           const g = ctx.createGain();
-          g.gain.setValueAtTime(0.24, now + offset);
+          g.gain.setValueAtTime(0.30, now + offset);
           g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
           src.connect(bp);
           bp.connect(g);
@@ -4633,7 +4821,7 @@
         rBp.Q.value = 1.2;
         const rG = ctx.createGain();
         rG.gain.setValueAtTime(0.001, now + 0.65);
-        rG.gain.linearRampToValueAtTime(0.26, now + 1.0);
+        rG.gain.linearRampToValueAtTime(0.34, now + 1.0);
         rG.gain.exponentialRampToValueAtTime(0.001, now + 0.65 + roarDur);
         rSrc.connect(rBp);
         rBp.connect(rG);
@@ -7659,7 +7847,7 @@
       ? '🔋 画面オフ安定（直接再生）'
       : audioEngine.corsFallback
         ? '🎵 標準再生（会場DSP未適用）'
-        : dspOn ? `${v.name} ・ ${seatLabel}` : '🎧 原音フラット（比較中）';
+        : dspOn ? `${v.name} ・ ${seatLabel}${(state.impactBoostEnabled && state.impactTier !== 'natural') ? ` ・ ${getImpactTier().icon}迫力${getImpactTier().label}` : ''}` : '🎧 原音フラット（比較中）';
     dom.venueAcousticDesc.textContent = dspOn
       ? v.desc
       : '原音フラットバイパス中 — 右の「原音 OFF」をタップで即座に会場音響とA/B比較できます';
@@ -7689,6 +7877,7 @@
       ? (state.dspBypass || audioEngine.useFallback ? 'ON（音響復帰時）' : 'ON')
       : 'OFF';
 
+    try { updateImpactUI(); } catch (_) {}
     if (dom.venueAcousticSpecBox) {
       const rt = v.rt60Model || { low: 0, mid: 0, high: 0 };
       const tagHtml = v.isRealVenue
@@ -7767,6 +7956,7 @@
 
   function toggleVenueAmbience() {
     state.ambienceEnabled = !state.ambienceEnabled;
+    try { markFullAutoManual('ambience'); } catch (_) {}
     syncAcousticControlUI();
     audioEngine.updateAmbienceState();
     audioEngine.publishDebugState();
@@ -9502,11 +9692,13 @@
     audioEngine.playEncoreCall();
     vibrate([20, 90, 20, 90, 32]);
     showEncoreBanner(`✨ ENCORE CALL!! — ${track ? track.trackName : 'アンコール突入'} ✨`);
-    state.stageEffects.flash = 0.72;
+    const imEnc = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { flashMul: 1 };
+    const encMul = clamp(imEnc.flashMul || 1, 1, 1.5);
+    state.stageEffects.flash = clamp(0.72 * encMul, 0, 1.1);
     const rect = sCanvas.getBoundingClientRect();
     const w = rect.width || 360;
     const h = rect.height || 320;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < Math.round(30 * encMul); i++) {
       state.stageEffects.particles.push({
         x: Math.random() * w,
         y: h * (0.62 + Math.random() * 0.25),
@@ -10461,15 +10653,24 @@
     if (!state.liveStagingEnabled) return;
     state.lastStagingEvent = 'chorus';
     state.stagingEventsCount += 1;
-    state.stageEffects.chorusBurst = clamp(0.55 + heat * 0.55 + bassShare * 0.25, 0.45, 1.0);
-    state.stageEffects.flash = Math.max(state.stageEffects.flash || 0, 0.42 + heat * 0.35);
+    // 💥 IMPACT BOOST: the chorus explosion is scaled by the boost tier (bigger flash, bigger roar, more particles)
+    const imBurst = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { flashMul: 1, chorusMul: 1 };
+    const fMul = clamp(imBurst.flashMul || 1, 1, 1.6);
+    const cMul = clamp(imBurst.chorusMul || 1, 1, 1.5);
+    state.stageEffects.chorusBurst = clamp((0.55 + heat * 0.55 + bassShare * 0.25) * cMul, 0.45, 1.45);
+    state.stageEffects.flash = Math.max(state.stageEffects.flash || 0, clamp((0.42 + heat * 0.35) * fMul, 0, 1.15));
     // 🎙️ LIVE音源: the crowd is already in the recording, so only the light / penlight show fires
-    if (!isLiveSourceTrack(state.currentTrack)) audioEngine.playStageSfx('cheer');
-    if (state.bassHapticsEnabled) vibrate([16, 30, 26]);
+    if (!isLiveSourceTrack(state.currentTrack)) {
+      audioEngine.playStageSfx('cheer', { level: 1.0 });
+      // second roar wave 380 ms later: bigger, wider, more obvious
+      setTimeout(() => { try { audioEngine.playStageSfx('cheer', { level: 0.8 }); } catch (_) {} }, 380);
+    }
+    if (state.bassHapticsEnabled) vibrate([22, 26, 30, 22, 40]);
     const rect = sCanvas.getBoundingClientRect();
     const w = rect.width || 360;
     const h = rect.height || 320;
-    for (let i = 0; i < 40; i++) {
+    const nParticles = Math.round(40 * cMul * cMul);
+    for (let i = 0; i < nParticles; i++) {
       state.stageEffects.particles.push({
         x: Math.random() * w,
         y: h * (0.56 + Math.random() * 0.36),
@@ -11578,6 +11779,50 @@
     speaker: { label: 'Bluetoothスピーカー', sub: 1.0, punch: 0.5, high: 0.5, body: 0.5, subHarmMul: 1.0, widthMul: 1.05, wetMul: 0.96 },
     headphone: { label: 'ヘッドホン / イヤホン', sub: 0, punch: 0, high: 0, body: 0, subHarmMul: 0.9, widthMul: 1.02, wetMul: 1.0 }
   };
+  // =====================================================================
+  // 💥 迫力ブースト (2026-12-29) — 「あからさまな迫力・LIVE感」
+  //   natural : 従来の音（ブーストなし）
+  //   strong  : 既定。低音・音圧・残響・歓声・視覚演出を明確に押し上げる
+  //   insane  : 爆音。限界まで押し込む（クリップ0は出力リミッター＋安全段で保証）
+  //   原音A/B（dspBypass）は常に無補正のまま。
+  // =====================================================================
+  var IMPACT_TIERS = {
+    natural: {
+      key: 'natural', label: '自然', icon: '🌿', desc: '従来の音（ブーストなし）',
+      subAdd: 0, punchAdd: 0, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
+      warmMixAdd: 0, warmDriveMul: 1, wetMul: 1, earlyMul: 1, slapMul: 1, widthMul: 1,
+      makeupMul: 1, trimMul: 1, limThreshAdd: 0, limRatioMul: 1, outLim: -2.0,
+      ambMul: 1, crowdMul: 1, flashMul: 1, chorusMul: 1
+    },
+    strong: {
+      key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・残響・歓声を明確に強化（おすすめ・既定）',
+      subAdd: 4.0, punchAdd: 3.5, harmMul: 1.9, excGain: 0.52, lowGain: 0.55, lowDrive: 5.0, lowMakeup: 1.5,
+      warmMixAdd: 0.16, warmDriveMul: 1.3, wetMul: 1.6, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.22,
+      makeupMul: 1.18, trimMul: 1.45, limThreshAdd: -2.0, limRatioMul: 1.7, outLim: -1.5,
+      ambMul: 2.2, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
+    },
+    insane: {
+      key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード（クリップ0で安全に）',
+      subAdd: 7.5, punchAdd: 6.5, harmMul: 3.0, excGain: 0.72, lowGain: 1.05, lowDrive: 10.5, lowMakeup: 2.35,
+      warmMixAdd: 0.30, warmDriveMul: 1.6, wetMul: 2.4, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.55,
+      makeupMul: 1.55, trimMul: 2.7, limThreshAdd: -4.0, limRatioMul: 2.6, outLim: -0.7,
+      ambMul: 3.2, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
+    }
+  };
+  var IMPACT_TIER_ORDER = ['natural', 'strong', 'insane'];
+  function getImpactTierKey() {
+    const k = state.impactTier;
+    return (IMPACT_TIERS && IMPACT_TIERS[k]) ? k : 'strong';
+  }
+  function getImpactTier() {
+    return (IMPACT_TIERS && IMPACT_TIERS[getImpactTierKey()]) || { key: 'natural', label: '自然', icon: '🌿' };
+  }
+  // The tier actually applied to the sound: natural when the boost is OFF or in original A/B bypass.
+  function getImpactTierEffective() {
+    if (!IMPACT_TIERS) return { key: 'natural', label: '自然', icon: '🌿' };
+    if (!state.impactBoostEnabled || state.dspBypass) return IMPACT_TIERS.natural;
+    return getImpactTier();
+  }
   const PEQ_PRESETS = {
     auto: { label: '🤖 曲別自動', bands: [0, 0, 0, 0, 0] },
     flat: { label: 'フラット', bands: [0, 0, 0, 0, 0] },
@@ -11802,7 +12047,9 @@
         fullAutoManual: Object.assign({}, state.fullAutoManual || {}),
         liveSourceMode: state.liveSourceMode || 'auto',
         liveSourceFlags: Object.assign({}, state.liveSourceFlags || {}),
-        versionLinks: Object.assign({}, state.versionLinks || {})
+        versionLinks: Object.assign({}, state.versionLinks || {}),
+        impactBoostEnabled: !!state.impactBoostEnabled,
+        impactTier: getImpactTierKey()
       }));
     } catch (_) {}
   }
@@ -11841,6 +12088,9 @@
         Object.keys(p.fullAutoManual).forEach((k) => { if (p.fullAutoManual[k]) man[k] = true; });
         state.fullAutoManual = man;
       }
+      // 💥 迫力ブースト設定
+      if (typeof p.impactBoostEnabled === 'boolean') state.impactBoostEnabled = p.impactBoostEnabled;
+      if (typeof p.impactTier === 'string' && IMPACT_TIERS && IMPACT_TIERS[p.impactTier]) state.impactTier = p.impactTier;
       // Exterior ambience needs a user gesture to start audio, so it always begins OFF after reload
       state.exteriorAmbience = 'off';
     } catch (_) {}
@@ -13424,7 +13674,233 @@
       dom.lmMonitorBar.classList.toggle('hot', peakDb != null && peakDb > -1);
     }
   }
+  // =====================================================================
+  // 💥 迫力ブースト UI + 数値検証API (2026-12-29)
+  // =====================================================================
+  function updateImpactUI() {
+    const on = !!state.impactBoostEnabled;
+    const tier = getImpactTier();
+    const bypass = !!state.dspBypass;
+    if (dom.impactToggleBtn) {
+      dom.impactToggleBtn.classList.toggle('active', on);
+      dom.impactToggleBtn.setAttribute('aria-pressed', String(on));
+      dom.impactToggleBtn.textContent = on ? '🔥 迫力ブースト ON' : '🌿 迫力ブースト OFF';
+    }
+    if (dom.impactTierBadge) {
+      dom.impactTierBadge.textContent = bypass ? '🎧 原音（A/B中）' : (on ? `${tier.icon} ${tier.label}` : '🌿 自然');
+      dom.impactTierBadge.className = 'impact-tier-badge' + (bypass ? ' bypass' : (on ? ' tier-' + tier.key : ' tier-off'));
+    }
+    if (dom.impactPills) {
+      dom.impactPills.querySelectorAll('[data-impact-tier]').forEach((b) => {
+        const k = b.dataset.impactTier;
+        const active = on && k === tier.key;
+        b.classList.toggle('active', active);
+        b.classList.toggle('off', !on);
+        b.setAttribute('aria-pressed', String(active));
+      });
+    }
+    if (dom.impactReadout) {
+      const t = (IMPACT_TIERS && (IMPACT_TIERS[tier.key] || IMPACT_TIERS.strong)) || { key: 'natural', label: '自然', icon: '🌿' };
+      if (bypass) {
+        dom.impactReadout.textContent = `🎧 原音A/B中 — 無補正の原音を再生しています。もう一度「原音と聞き比べ」をタップで ${t.icon}${t.label} に戻ります`;
+      } else if (!on) {
+        dom.impactReadout.textContent = '🌿 迫力ブースト OFF — 従来の音（自然）で再生中。「強い」「爆音」をタップですぐ戻せます';
+      } else {
+        dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 倍音 ×${(t.harmMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 客席の空気感 ×${(t.ambMul || 1).toFixed(1)}`;
+      }
+    }
+    if (dom.impactABBtn) {
+      dom.impactABBtn.classList.toggle('active', bypass);
+      dom.impactABBtn.setAttribute('aria-pressed', String(bypass));
+      dom.impactABBtn.textContent = bypass ? '🎧 原音を再生中 — タップで迫力ブーストに戻る' : '🎧 原音と聞き比べ（A/B）';
+    }
+    if (dom.stageImpactToggleBtn) {
+      dom.stageImpactToggleBtn.classList.toggle('active', on && !bypass);
+      dom.stageImpactToggleBtn.setAttribute('aria-pressed', String(on));
+      dom.stageImpactToggleBtn.textContent = bypass ? '🎧 原音中' : (on ? `${tier.icon} 迫力 ${tier.label}` : '🌿 迫力 OFF');
+    }
+    if (dom.stageABBtn) {
+      dom.stageABBtn.classList.toggle('active', bypass);
+      dom.stageABBtn.setAttribute('aria-pressed', String(bypass));
+      dom.stageABBtn.textContent = bypass ? '🎧 原音 → 戻す' : '🎧 原音A/B';
+    }
+  }
+  function setImpactBoostEnabled(on, opts = {}) {
+    state.impactBoostEnabled = !!on;
+    if (!(opts && opts.auto)) { try { markFullAutoManual('impact'); } catch (_) {} }
+    try { syncAcousticControlUI(); } catch (_) {}
+    try { audioEngine.applyAcousticSettings(); } catch (_) {}
+    try { updateFullAutoUI(); } catch (_) {}
+    if (!(opts && opts.silent)) {
+      vibrate(14);
+      const t = getImpactTier();
+      showToast(state.impactBoostEnabled
+        ? `💥 迫力ブースト ON — ${t.icon}${t.label}：低音・音圧・残響・歓声を押し上げます`
+        : '🌿 迫力ブースト OFF — 従来の音（自然）に戻しました');
+    }
+    try { saveLiveMaxFinalPrefs(); } catch (_) {}
+  }
+  function setImpactTier(key, opts = {}) {
+    if (!IMPACT_TIERS[key]) return;
+    state.impactTier = key;
+    if (key !== 'natural' && !state.impactBoostEnabled) state.impactBoostEnabled = true;
+    if (!(opts && opts.auto)) { try { markFullAutoManual('impact'); } catch (_) {} }
+    try { syncAcousticControlUI(); } catch (_) {}
+    try { audioEngine.applyAcousticSettings(); } catch (_) {}
+    try { updateFullAutoUI(); } catch (_) {}
+    if (!(opts && opts.silent)) {
+      vibrate(16);
+      const t = IMPACT_TIERS[key];
+      showToast(`${t.icon} 迫力ブースト「${t.label}」— ${t.desc}`);
+    }
+    try { saveLiveMaxFinalPrefs(); } catch (_) {}
+  }
+  function cycleImpactTier() {
+    const cur = getImpactTierKey();
+    const next = IMPACT_TIER_ORDER[(IMPACT_TIER_ORDER.indexOf(cur) + 1) % IMPACT_TIER_ORDER.length];
+    if (!state.impactBoostEnabled) state.impactBoostEnabled = true;
+    setImpactTier(next);
+  }
+  // Numeric verification helper: polls the post-DSP master tap (or the crowd/clap SFX tap) and returns
+  // RMS / peak / clipped samples / band maxima (dB) over the requested window.
+  function measureImpactTap(kind, ms) {
+    return new Promise((resolve) => {
+      const dur = clamp(Number(ms) || 1200, 200, 8000);
+      const isSfx = kind === 'sfx';
+      // master = post-DSP processed master tap / direct = pre-headPanner output tap (carries the untouched
+      // original in A/B bypass, so original vs boosted can be measured on the very same tap) / sfx = crowd tap
+      const an = isSfx ? (audioEngine.sfxTap || null) : (kind === 'direct' ? (audioEngine.analyser || null) : (audioEngine.masterAnalyser || null));
+      if (!an) { resolve({ ok: false, error: isSfx ? 'no-sfx-tap (再生して歓声/拍手を鳴らしてください)' : 'no-master-analyser (DSP起動前に呼ばれました)' }); return; }
+      const td = new Float32Array(an.fftSize);
+      const fd = new Float32Array(an.frequencyBinCount);
+      const sr = an.context ? an.context.sampleRate : 48000;
+      const binHz = sr / an.fftSize;
+      const bandMaxDb = (f0, f1) => {
+        const a = Math.max(1, Math.floor(f0 / binHz));
+        const b = Math.min(fd.length - 1, Math.ceil(f1 / binHz));
+        let m = -160;
+        for (let i = a; i <= b; i++) if (fd[i] > m) m = fd[i];
+        return Number(m.toFixed(1));
+      };
+      const bands = { f55: -160, f110: -160, f165: -160, f220: -160, f330: -160, f660: -160, f1320: -160, low: -160, mid: -160, high: -160 };
+      // energy-averaged bands (mean power per bin, dB): a stabler loudness-per-band readout than the max-bin bands
+      const eDef = { sub: [40, 80], punch: [80, 160], low: [40, 250], mid: [250, 4000], high: [4000, 16000] };
+      const eSum = { sub: 0, punch: 0, low: 0, mid: 0, high: 0 };
+      const bandMeanDb = (f0, f1) => {
+        const a = Math.max(1, Math.floor(f0 / binHz));
+        const b = Math.min(fd.length - 1, Math.ceil(f1 / binHz));
+        let sp = 0, c = 0;
+        for (let i = a; i <= b; i++) { sp += Math.pow(10, fd[i] / 10); c += 1; }
+        return 10 * Math.log10(Math.max(1e-16, sp / Math.max(1, c)));
+      };
+      let n = 0, sumRmsDb = 0, peak = 0, clips = 0, sumRmsSq = 0;
+      let thdPct = 0, thdFundDb = -160, thdCount = 0;
+      const t0 = performance.now();
+      const tick = () => {
+        try {
+          an.getFloatTimeDomainData(td);
+          let ss = 0, pk = 0, cl = 0;
+          for (let i = 0; i < td.length; i++) {
+            const v = td[i]; ss += v * v;
+            const a = Math.abs(v);
+            if (a > pk) pk = a;
+            if (a >= 0.999) cl++;
+          }
+          const rms = Math.sqrt(ss / td.length);
+          sumRmsSq += rms * rms; n += 1;
+          sumRmsDb += 20 * Math.log10(Math.max(1e-7, rms));
+          if (pk > peak) peak = pk;
+          clips += cl;
+          an.getFloatFrequencyData(fd);
+          const upd = (k, f0, f1) => { const v = bandMaxDb(f0, f1); if (v > bands[k]) bands[k] = v; };
+          upd('f55', 50, 60); upd('f110', 104, 116); upd('f165', 159, 171); upd('f220', 214, 226);
+          upd('f330', 324, 336); upd('f660', 650, 670); upd('f1320', 1290, 1350);
+          upd('low', 40, 250); upd('mid', 250, 4000); upd('high', 4000, 16000);
+          eSum.sub += bandMeanDb(eDef.sub[0], eDef.sub[1]); eSum.punch += bandMeanDb(eDef.punch[0], eDef.punch[1]);
+          eSum.low += bandMeanDb(eDef.low[0], eDef.low[1]); eSum.mid += bandMeanDb(eDef.mid[0], eDef.mid[1]); eSum.high += bandMeanDb(eDef.high[0], eDef.high[1]);
+          // THD estimate (harmonics 2..8 of the strongest partial between 80 Hz and 2.5 kHz)
+          if (!isSfx) {
+            let fb = -1, fa = -160;
+            const a0 = Math.max(1, Math.floor(80 / binHz)), b0 = Math.min(fd.length - 1, Math.ceil(2500 / binHz));
+            for (let i = a0; i <= b0; i++) if (fd[i] > fa) { fa = fd[i]; fb = i; }
+            if (fb > 0 && fa > -90) {
+              const fund = Math.pow(10, fa / 20);
+              let hs = 0;
+              for (let h = 2; h <= 8; h++) {
+                const idx = fb * h;
+                if (idx >= fd.length) break;
+                let hm = -160;
+                for (let k = idx - 1; k <= idx + 1; k++) if (k >= 0 && k < fd.length && fd[k] > hm) hm = fd[k];
+                if (hm > -120) hs += Math.pow(10, hm / 20) * Math.pow(10, hm / 20);
+              }
+              thdPct += (Math.sqrt(hs) / Math.max(1e-9, fund)) * 100;
+              thdFundDb += (fa - thdFundDb) / (thdCount + 1);
+              thdCount += 1;
+            }
+          }
+        } catch (_) {}
+        if (performance.now() - t0 < dur) setTimeout(tick, 25);
+        else resolve({
+          ok: true, kind: isSfx ? 'sfx' : (kind === 'direct' ? 'direct' : 'master'), ms: dur, frames: n,
+          thdPct: thdCount ? Number((thdPct / thdCount).toFixed(2)) : null,
+          thdFundDb: Number(thdFundDb.toFixed(1)),
+          rmsDb: Number((10 * Math.log10(Math.max(1e-12, sumRmsSq / Math.max(1, n)))).toFixed(2)),
+          avgRmsDb: Number((sumRmsDb / Math.max(1, n)).toFixed(2)),
+          peakDb: Number((20 * Math.log10(Math.max(1e-7, peak))).toFixed(2)),
+          peak: Number(peak.toFixed(4)),
+          clips,
+          bands,
+          energy: {
+            sub: Number((eSum.sub / Math.max(1, n)).toFixed(1)), punch: Number((eSum.punch / Math.max(1, n)).toFixed(1)),
+            low: Number((eSum.low / Math.max(1, n)).toFixed(1)), mid: Number((eSum.mid / Math.max(1, n)).toFixed(1)), high: Number((eSum.high / Math.max(1, n)).toFixed(1))
+          }
+        });
+      };
+      tick();
+    });
+  }
+  function initImpactBoost() {
+    try {
+      if (dom.impactToggleBtn) dom.impactToggleBtn.addEventListener('click', () => setImpactBoostEnabled(!state.impactBoostEnabled));
+      if (dom.impactPills) dom.impactPills.addEventListener('click', (ev) => {
+        const b = ev.target && ev.target.closest ? ev.target.closest('[data-impact-tier]') : null;
+        if (!b) return;
+        setImpactTier(b.dataset.impactTier);
+      });
+      if (dom.impactABBtn) dom.impactABBtn.addEventListener('click', () => { toggleDspBypass(); try { updateImpactUI(); } catch (_) {} });
+      if (dom.stageABBtn) dom.stageABBtn.addEventListener('click', () => { toggleDspBypass(); try { updateImpactUI(); } catch (_) {} });
+      if (dom.stageImpactToggleBtn) {
+        let lpTimer = null, longFired = false;
+        const cancel = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+        dom.stageImpactToggleBtn.addEventListener('pointerdown', () => {
+          longFired = false;
+          lpTimer = setTimeout(() => { lpTimer = null; longFired = true; cycleImpactTier(); }, 550);
+        });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach((evName) => dom.stageImpactToggleBtn.addEventListener(evName, cancel));
+        dom.stageImpactToggleBtn.addEventListener('click', () => {
+          if (longFired) { longFired = false; return; }
+          setImpactBoostEnabled(!state.impactBoostEnabled);
+        });
+      }
+    } catch (_) {}
+    try { updateImpactUI(); } catch (_) {}
+    // numeric verification API (used by automated tests / QA)
+    window.__SONIC_IMPACT__ = {
+      tiers: IMPACT_TIERS,
+      order: IMPACT_TIER_ORDER.slice(),
+      get: () => ({ enabled: !!state.impactBoostEnabled, tier: getImpactTierKey(), bypass: !!state.dspBypass, effective: getImpactTierEffective().key }),
+      setTier: (k) => setImpactTier(k, { silent: true }),
+      setEnabled: (v) => setImpactBoostEnabled(!!v, { silent: true }),
+      cycle: () => cycleImpactTier(),
+      measureMaster: (ms) => measureImpactTap('master', ms),
+      measureDirect: (ms) => measureImpactTap('direct', ms),
+      measureSfx: (ms) => measureImpactTap('sfx', ms),
+      fireCheer: (level) => { try { audioEngine.playStageSfx('cheer', { level: level || 1 }); return true; } catch (e) { return String(e); } },
+      fireApplause: () => { try { audioEngine.playInterTrackApplause(); return true; } catch (e) { return String(e); } }
+    };
+  }
   function updateLiveMaxFinalUI() {
+    try { updateImpactUI(); } catch (_) {}
     updateCrossfadeUI();
     updatePeqUI();
     updateHeadTrackReadout();
@@ -13756,6 +14232,9 @@
     if (!man.monitor) state.monitorEnabled = true;
     if (!man.personalEq) { state.personalEqEnabled = true; if (state.personalEqPreset === 'flat' || !state.personalEqPreset) state.personalEqPreset = 'auto'; }
     if (!man.bpmDj) state.bpmAutoDjEnabled = true;
+    // 💥 迫力ブースト & 客席の空気感: フルオートでは既定でON（手動で固定した場合は尊重）
+    if (!man.impact) { state.impactBoostEnabled = true; if (!IMPACT_TIERS || !IMPACT_TIERS[state.impactTier] || state.impactTier === 'natural') state.impactTier = 'strong'; }
+    if (!man.ambience) state.ambienceEnabled = true;
     if (state.personalEqPreset === 'auto' && !man.personalEq) {
       state.personalEqBands = computeAutoPeqBands(state.currentTrack, fullAutoProfileFor(state.currentTrack));
     }
@@ -13843,6 +14322,8 @@
         chips.push(fullAutoChip(`🥁 ${sa.bpm ? Math.round(sa.bpm) + ' BPM → 近いテンポへ' : 'BPM 解析待ち'}${state.bpmAutoDjEnabled ? '' : '（自動DJ OFF）'}`, !!state.bpmAutoDjEnabled));
         const ch = sa.chorus || { label: '標準' };
         chips.push(fullAutoChip(`🔥 サビ検知 ${ch.label}`, !!state.chorusDetectEnabled));
+        chips.push(fullAutoChip(`💥 迫力ブースト ${state.impactBoostEnabled ? getImpactTier().icon + getImpactTier().label : 'OFF'}${man.impact ? '（手動）' : ''}`, !!state.impactBoostEnabled && state.impactTier !== 'natural'));
+        chips.push(fullAutoChip(`🌊 客席の空気感 ${state.ambienceEnabled ? 'ON' : 'OFF'}${man.ambience ? '（手動）' : ''}`, !!state.ambienceEnabled));
         chips.push(fullAutoChip(`🔦 ペンライト ${man.penlight || state.penlightColor !== 'auto' ? '手動' : (sa.penlightColor || '自動')}`, !man.penlight && state.penlightColor === 'auto'));
         const profLabel = state.outputProfile === 'auto' ? '会場標準' : (OUTPUT_PROFILES[state.outputProfile] ? OUTPUT_PROFILES[state.outputProfile].label : state.outputProfile);
         chips.push(fullAutoChip(`🎧 出力 ${profLabel}${state.outputAuto && state.outputAuto.detected && state.outputAuto.detected !== 'auto' && state.outputProfile === state.outputAuto.detected ? '（自動判定）' : ''}`, true));
@@ -14239,6 +14720,7 @@
       updateFullAutoUI();
     }
 
+    try { initImpactBoost(); } catch (_) {}
     updateLiveMaxFinalUI();
     audioEngine.applyAcousticSettings();
   }
