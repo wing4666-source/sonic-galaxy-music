@@ -11917,7 +11917,7 @@
       warmMixAdd: 0.16, warmDriveMul: 1.2, wetMul: 0.85, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
       makeupMul: 1.14, trimMul: 1.50, limThreshAdd: -2.5, limRatioMul: 1.8, outLim: -1.2,
       wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -3.5, guardRatio: 6, lowPumpMax: 1.2,
-      ambMul: 1.8, crowdMul: 1.8, flashMul: 1.15, chorusMul: 1.1
+      ambMul: 2.2, crowdMul: 2.0, flashMul: 1.15, chorusMul: 1.1
     }
   };
   var IMPACT_TIER_ORDER = ['natural', 'strong', 'insane', 'car'];
