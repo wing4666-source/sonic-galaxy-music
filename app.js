@@ -1161,6 +1161,22 @@
     impactABBtn: $('impactABBtn'),
     stageImpactToggleBtn: $('stageImpactToggleBtn'),
     stageABBtn: $('stageABBtn'),
+    // 🚗 ドライブモード (2026-12-29)
+    stageDriveBtn: $('stageDriveBtn'),
+    driveOverlay: $('driveOverlay'),
+    driveTitle: $('driveTitle'),
+    driveArtist: $('driveArtist'),
+    driveMeta: $('driveMeta'),
+    drivePlayBtn: $('drivePlayBtn'),
+    drivePrevBtn: $('drivePrevBtn'),
+    driveNextBtn: $('driveNextBtn'),
+    driveTierBtn: $('driveTierBtn'),
+    driveABBtn: $('driveABBtn'),
+    driveVenueBtn: $('driveVenueBtn'),
+    driveSeatBtn: $('driveSeatBtn'),
+    driveCloseBtn: $('driveCloseBtn'),
+    driveNote: $('driveNote'),
+    driveViz: $('driveViz'),
     ambienceToggleBtn: $('ambienceToggleBtn'),
     ambienceToggleLabel: $('ambienceToggleLabel'),
     ambienceDesc: $('ambienceDesc'),
@@ -2500,10 +2516,25 @@
         this.peq[2].connect(this.peq[3]);
         this.peq[3].connect(this.peq[4]);
         this.peq[4].connect(this.punchEQ);
-        this.punchEQ.connect(this.subEQ);
+        // 💥 IMPACT BOOST: dedicated 80-160 Hz "don" band EQ (the range small earbuds reproduce best).
+        // Gain is tier-driven (0 in natural / A/B original), so 強い / 爆音 raise the audible kick body
+        // without adding sub-60 Hz rumble that earbuds cannot play.
+        this.impactPunchEQ = this.ctx.createBiquadFilter();
+        this.impactPunchEQ.type = 'peaking';
+        this.impactPunchEQ.frequency.value = 122;
+        this.impactPunchEQ.Q.value = 0.9;
+        this.impactPunchEQ.gain.value = 0;
+        this.punchEQ.connect(this.impactPunchEQ);
+        this.impactPunchEQ.connect(this.subEQ);
         this.subEQ.connect(this.bodyEQ);
         this.bodyEQ.connect(this.vocalEQ);
-        this.vocalEQ.connect(this.highEQ);
+        // 🚗 CAR MODE (2026-12-29): cabin boom cut (220 Hz) + presence lift (3.1 kHz) against road noise.
+        // Both sit at 0 dB for every other output profile, so the studio / headphone / venue paths are untouched.
+        this.carMudEQ = this.ctx.createBiquadFilter(); this.carMudEQ.type = 'peaking'; this.carMudEQ.frequency.value = 220; this.carMudEQ.Q.value = 0.9; this.carMudEQ.gain.value = 0;
+        this.carPresEQ = this.ctx.createBiquadFilter(); this.carPresEQ.type = 'peaking'; this.carPresEQ.frequency.value = 3100; this.carPresEQ.Q.value = 0.8; this.carPresEQ.gain.value = 0;
+        this.vocalEQ.connect(this.carMudEQ);
+        this.carMudEQ.connect(this.carPresEQ);
+        this.carPresEQ.connect(this.highEQ);
         this.highEQ.connect(this.airFilter);
 
         // Parallel Warmth Blend
@@ -2670,8 +2701,20 @@
           this.outputSafety.curve = curve;
           this.outputSafety.oversample = '4x';
         }
+        // 💥 IMPACT BOOST guard (2026-12-29): fast "catch" limiter between the loudness trim and the
+        // transparent output limiter. The 爆音 tier drives the chain hard; this stage absorbs the big
+        // swings with a sub-ms attack so the final limiter + safety clipper only see small residuals —
+        // no crackle, no level swings when 爆音 is combined with a lush venue IR. Ratio 1 (transparent)
+        // in 自然 / A/B original.
+        this.impactGuard = this.ctx.createDynamicsCompressor();
+        this.impactGuard.threshold.value = 0;
+        this.impactGuard.knee.value = 2;
+        this.impactGuard.ratio.value = 1;
+        this.impactGuard.attack.value = 0.0008;
+        this.impactGuard.release.value = 0.14;
         this.autoLevelGain.connect(this.loudnessTrim);
-        this.loudnessTrim.connect(this.outputLimiter);
+        this.loudnessTrim.connect(this.impactGuard);
+        this.impactGuard.connect(this.outputLimiter);
         this.outputLimiter.connect(this.outputSafetyIn);
         this.outputSafetyIn.connect(this.outputSafety);
         this.outputSafety.connect(this.processedOutputGain);
@@ -2752,7 +2795,10 @@
 
         this.ambFilter1.connect(this.ambFilter2);
         this.ambFilter2.connect(this.ambGain);
-        this.ambGain.connect(this.masterBus);
+        // 2026-12-29: the crowd bed is added AFTER the mastering limiter (processedOutputGain). Feeding it
+        // into masterBus made the compressor react to the applause/crowd noise itself, so the music
+        // dipped and swelled (音量が暴れる) whenever the crowd got loud at 爆音.
+        this.ambGain.connect(this.processedOutputGain);
 
         this.ambSource = this.ctx.createBufferSource();
         this.ambSource.buffer = this.ambNoiseBuffer;
@@ -3090,15 +3136,19 @@
       // and a venue reverb trim, applied AFTER the per-song offsets so they always stack additively.
       const prof = (typeof OUTPUT_PROFILES !== 'undefined' && OUTPUT_PROFILES[state.outputProfile]) || null;
       let profDisableSpatial = false;
+      let carPresence = 0, carMud = 0;
       if (prof) {
         subGain = clamp(subGain + (prof.sub || 0), 0, 14);
         punchGain = clamp(punchGain + (prof.punch || 0), 0, 12);
         highGain = clamp(highGain + (prof.high || 0), 0, 12);
         bodyGain = clamp(bodyGain + (prof.body || 0), 0, 12);
+        vocalGain = clamp(vocalGain + (prof.vocal || 0), -5, 7);
         subHarmGain = clamp(subHarmGain * (prof.subHarmMul || 1), 0, 0.3);
         sideWidth = clamp(sideWidth * (prof.widthMul || 1), 0.86, 1.25);
         wet = clamp(wet * (prof.wetMul || 1), 0.04, 0.82);
         if (prof.disableSpatial) profDisableSpatial = true;
+        carPresence = clamp(prof.carPresence || 0, 0, 6);
+        carMud = clamp(prof.carMud || 0, -5, 0);
       }
       const rvTrim = clamp(Number(state.reverbTrim) || 0, -40, 40) / 100;
       if (rvTrim !== 0) wet = clamp(wet * (1 + rvTrim), 0.04, 0.82);
@@ -3129,30 +3179,49 @@
       const imNatural = (tierTable && tierTable.natural) || { key: 'natural', label: '自然', icon: '🌿' };
       const impactTierObj = (tierTable && (tierTable[state.impactTier] || tierTable.strong)) || imNatural;
       const im = impactOn ? impactTierObj : imNatural;
-      let impactLowGain = 0, impactLowDrive = 0, impactLowMakeup = 1, impactExcGain = 0;
+      let impactLowGain = 0, impactLowDrive = 0, impactLowMakeup = 1, impactExcGain = 0, impactPunchBand = 0;
+      let impactGuardThresh = 0, impactGuardRatio = 1, impactLowPumpMax = 1.0;
       if (impactOn) {
         // LIVE recordings already carry their own hall reverb: keep the reverb-side boost gentler there
         const liveAtten = liveSrc ? 0.35 : 1;
         const mulTo = (m) => 1 + (((m == null ? 1 : m) - 1) * liveAtten);
-        subGain = clamp(subGain + (im.subAdd || 0), 0, 18);
-        punchGain = clamp(punchGain + (im.punchAdd || 0), 0, 18);
-        subHarmGain = clamp(subHarmGain * (im.harmMul || 1), 0, 0.5);
-        warmMix = clamp(warmMix + (im.warmMixAdd || 0), 0, 0.85);
-        warmDrive = clamp(warmDrive * (im.warmDriveMul || 1), 0, 1);
-        makeup = clamp(makeup * (im.makeupMul || 1), 0.9, 3.2);
-        loudnessTrim = clamp(loudnessTrim * (im.trimMul || 1), 1.0, 4.0);
+        // ---- 2026-12-29 stability governor (爆音×LIVE会場で音が乱れる対策) ----
+        // A lush hall (wet 0.35–0.5) combined with 爆音's reverb ×2.4 used to push wet to 0.9 and the stereo
+        // width to 2.2: the reverb summed as loud as the dry music, the master compressor pumped on every
+        // bass beat and the limiter tore the waveform (crackle / mush / level swings). Now the extra
+        // reverb / early / slapback is scaled by how wet the venue already is (dry venues get the full
+        // lift, already-lush halls ~45%) and every path has a hard ceiling.
+        const wetLoad = clamp((wet - 0.12) / 0.30, 0, 1);
+        const wetHead = 1 - 0.55 * wetLoad;
+        const wetBase = wet, earlyBase1 = early.g1, earlyBase2 = early.g2, slapBase = slapGain, widthBase = sideWidth;
+        const earlyCap = im.earlyCap != null ? im.earlyCap : 0.22;
+        const slapCap = im.slapCap != null ? im.slapCap : 0.24;
+        subGain = clamp(subGain + (im.subAdd || 0), 0, 16);
+        punchGain = clamp(punchGain + (im.punchAdd || 0), 0, 16);
+        subHarmGain = clamp(subHarmGain * (im.harmMul || 1), 0, 0.42);
+        // A venue that already runs hot PA saturation (Kアリーナ 0.20, 武道館 0.18…) must not be stacked to
+        // 0.44+ — that was the biggest single source of the 爆音×LIVE会場 "音が割れる" (THD on a 1 kHz tone
+        // jumped from 7.7% to 48%). The tier's added saturation fades out as the venue's own rises.
+        warmMix = clamp(warmMix + (im.warmMixAdd || 0) * (1 - clamp(warmMix / 0.24, 0, 1) * 0.90), 0, 0.42);
+        warmDrive = clamp(warmDrive * (im.warmDriveMul || 1), 0, 1.5);
+        makeup = clamp(makeup * (im.makeupMul || 1), 0.9, 2.2);
+        loudnessTrim = clamp(loudnessTrim * (im.trimMul || 1), 1.0, 3.0);
         limThresh = clamp(limThresh + (im.limThreshAdd || 0), -16, -1.5);
-        limRatio = clamp(limRatio * (im.limRatioMul || 1), 2.2, 20);
+        limRatio = clamp(limRatio * (im.limRatioMul || 1), 2.2, 14);
         outLimiterThreshold = clamp(im.outLim != null ? im.outLim : -2.0, -3, -0.4);
-        wet = clamp(wet * mulTo(im.wetMul), 0.04, 0.9);
-        early.g1 = clamp(early.g1 * mulTo(im.earlyMul), 0, 0.6);
-        early.g2 = clamp(early.g2 * mulTo(im.earlyMul), 0, 0.5);
-        slapGain = clamp(slapGain * mulTo(im.slapMul), 0, 0.6);
-        sideWidth = clamp(sideWidth * (im.widthMul || 1), 0.86, 2.2);
-        impactLowGain = clamp(im.lowGain || 0, 0, 1.2);
+        wet = clamp(wetBase * (1 + (mulTo(im.wetMul) - 1) * wetHead), 0.04, im.wetCap != null ? im.wetCap : 0.6);
+        early.g1 = clamp(earlyBase1 * (1 + (mulTo(im.earlyMul) - 1) * wetHead), 0, earlyCap);
+        early.g2 = clamp(earlyBase2 * (1 + (mulTo(im.earlyMul) - 1) * wetHead), 0, earlyCap * 0.8);
+        slapGain = clamp(slapBase * (1 + (mulTo(im.slapMul) - 1) * wetHead), 0, slapCap);
+        sideWidth = clamp(widthBase * (im.widthMul || 1), 0.86, im.widthCap != null ? im.widthCap : 1.4);
+        impactLowGain = clamp(im.lowGain || 0, 0, 0.95);
         impactLowDrive = clamp(im.lowDrive || 0, -12, 12);
-        impactLowMakeup = clamp(im.lowMakeup || 1, 1, 3);
-        impactExcGain = clamp(im.excGain || 0, 0, 0.78);
+        impactLowMakeup = clamp(im.lowMakeup || 1, 1, 2.0);
+        impactExcGain = clamp(im.excGain || 0, 0, 0.62);
+        impactPunchBand = clamp(im.punchBandAdd || 0, 0, 9);
+        impactGuardThresh = clamp(im.guardThresh != null ? im.guardThresh : 0, -12, 0);
+        impactGuardRatio = clamp(im.guardRatio || 1, 1, 20);
+        impactLowPumpMax = clamp(im.lowPumpMax || 1, 1, 1.35);
       }
 
       return {
@@ -3183,6 +3252,8 @@
         sideWidth,
         loudnessTrim,
         outLimiterThreshold,
+        carPresence,
+        carMud,
         outputProfile: state.outputProfile,
         reverbTrim: Number(state.reverbTrim) || 0,
         liveSource: liveSrc,
@@ -3194,6 +3265,10 @@
           lowDrive: impactLowDrive,
           lowMakeup: impactLowMakeup,
           excGain: impactExcGain,
+          punchBand: impactPunchBand,
+          guardThresh: impactGuardThresh,
+          guardRatio: impactGuardRatio,
+          lowPumpMax: impactLowPumpMax,
           crowdMul: impactOn ? (im.crowdMul || 1) : 1,
           ambMul: impactOn ? (im.ambMul || 1) : 1,
           flashMul: impactOn ? (im.flashMul || 1) : 1,
@@ -3393,6 +3468,8 @@
           this.slapDelay.delayTime.setTargetAtTime(p.slapSec, t, tau);
           this.slapGain.gain.setTargetAtTime(p.slapGain, t, tau);
 
+          if (this.carMudEQ) this.carMudEQ.gain.setTargetAtTime(p.carMud || 0, t, tau);
+          if (this.carPresEQ) this.carPresEQ.gain.setTargetAtTime(p.carPresence || 0, t, tau);
           this.makeupGain.gain.setTargetAtTime(p.makeup, t, tau);
 
           // 2026-12 loudness fix: loudness trim (restores perceived level) + safety output limiter (no >0dBFS clipping)
@@ -3403,6 +3480,10 @@
             this.outputLimiter.ratio.setTargetAtTime(20, t, tau);
             this.outputLimiter.attack.setTargetAtTime(0.0004, t, tau);
             this.outputLimiter.release.setTargetAtTime(0.08, t, tau);
+          }
+          if (this.impactGuard && p.impact) {
+            this.impactGuard.threshold.setTargetAtTime(p.impact.guardThresh != null ? p.impact.guardThresh : 0, t, tau);
+            this.impactGuard.ratio.setTargetAtTime(p.impact.guardRatio != null ? p.impact.guardRatio : 1, t, tau);
           }
 
           // ---- LIVE MAX: binaural seat localisation ----
@@ -3431,6 +3512,7 @@
             this.impactLowEQ.gain.setTargetAtTime(p.impact.lowDrive || 0, t, tau);
             this.impactLowMakeup.gain.setTargetAtTime(p.impact.lowMakeup || 1, t, tau);
             this.impactExcGain.gain.setTargetAtTime(p.impact.excGain || 0, t, tau);
+            if (this.impactPunchEQ) this.impactPunchEQ.gain.setTargetAtTime(p.impact.punchBand || 0, t, tau);
           }
 
           // ---- LIVE MAX: seat early reflections ----
@@ -3488,7 +3570,7 @@
           const peqTxt = state.personalEqEnabled ? (state.personalEqPreset !== 'flat' || state.hearingEnabled ? ` ・ 🎛️ パーソナルEQ ${state.personalEqPreset}${state.hearingEnabled ? '＋ヒアリング補正' : ''}` : '') : '';
           const xfTxt = state.crossfadeEnabled ? ` ・ 🔗 クロスフェード ${state.crossfadeSec}s` : '';
           const impactTxt = (p.impact && p.impact.enabled && p.impact.tier !== 'natural')
-            ? `💥 迫力ブースト[${p.impact.label}]（低域エンジン +${p.subGain.toFixed(1)}dB/キック+${p.punchGain.toFixed(1)}dB・倍音エキサイター ${Math.round((p.impact.excGain || 0) * 100)}%・音圧×${(p.loudnessTrim || 1).toFixed(2)}） ・ `
+            ? `💥 迫力ブースト[${p.impact.label}]（低域エンジン +${p.subGain.toFixed(1)}dB/キック+${p.punchGain.toFixed(1)}dB・倍音エキサイター ${Math.round((p.impact.excGain || 0) * 100)}%・パンチ帯(80-160Hz) +${(p.impact.punchBand || 0).toFixed(1)}dB・音圧×${(p.loudnessTrim || 1).toFixed(2)}） ・ `
             : '';
           dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${impactTxt}${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}`;
         }
@@ -3574,6 +3656,7 @@
         lastRealFftSum: this.lastRealFftSum,
         venue: state.venue,
         seatPosition: state.seatPosition,
+        outputProfile: state.outputProfile,
         irCacheKey: `${state.venue}:${state.seatPosition}`,
         irCacheSize: this.irCache.size,
         preDelayNodeSec: eff.preDelaySec,
@@ -3709,6 +3792,9 @@
             impactLowMakeup: this.impactLowMakeup ? Number(this.impactLowMakeup.gain.value.toFixed(3)) : null,
             impactLowPump: this.impactLowPump ? Number(this.impactLowPump.gain.value.toFixed(3)) : null,
             impactExcGain: this.impactExcGain ? Number(this.impactExcGain.gain.value.toFixed(3)) : null,
+            impactPunchEQ: this.impactPunchEQ ? Number(this.impactPunchEQ.gain.value.toFixed(2)) : null,
+            carMudEQ: this.carMudEQ ? Number(this.carMudEQ.gain.value.toFixed(2)) : null,
+            carPresEQ: this.carPresEQ ? Number(this.carPresEQ.gain.value.toFixed(2)) : null,
             ambGain: this.ambGain ? Number(this.ambGain.gain.value.toFixed(4)) : null,
             wetGain: this.wetGain ? Number(this.wetGain.gain.value.toFixed(3)) : null,
             sideWidth: this.msWidth ? Number(this.msWidth.gain.value.toFixed(3)) : null
@@ -4370,7 +4456,12 @@
         const norm = clamp(total / (48 * 150), 0, 1.5);
         st.levelEma = st.levelEma ? st.levelEma * 0.988 + norm * 0.012 : norm;
         let target = 1.0;
-        if (st.levelEma > 0.03 && st.levelEma < 0.62) {
+        const imAL = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+        // 2026-12-29: while 迫力ブースト is active it already owns loudness (trim + guard). Letting the slow
+        // auto-level loop lift at the same time made the level breathe twice → "音量が暴れる".
+        if (imAL && imAL.key && imAL.key !== 'natural') {
+          target = 1.0;
+        } else if (st.levelEma > 0.03 && st.levelEma < 0.62) {
           target = clamp(Math.pow(0.62 / st.levelEma, 0.36), 1.0, 1.18);
         }
         st.autoTarget = st.autoTarget ? st.autoTarget * 0.96 + target * 0.04 : target;
@@ -4389,8 +4480,9 @@
             const lvl = clamp((lb + 46) / 34, 0, 1);
             const prevP = this._impactPumpEma || 0;
             this._impactPumpEma = lvl > prevP ? prevP + (lvl - prevP) * 0.55 : prevP + (lvl - prevP) * 0.16;
-            const depth = clamp(0.45 + (imP.lowGain || 0) * 0.7, 0, 1.2);
-            pumpGain = clamp(0.74 + this._impactPumpEma * 0.62 * depth, 0.7, 1.5);
+            const depth = clamp(0.40 + (imP.lowGain || 0) * 0.55, 0, 1.0);
+            const pMax = clamp((imP.lowPumpMax || 1.25), 1.0, 1.35);
+            pumpGain = clamp(0.78 + this._impactPumpEma * 0.50 * depth, 0.72, pMax);
           } else {
             this._impactPumpEma = 0;
           }
@@ -5348,7 +5440,9 @@
           ? '🔋 画面オフ安定（直接再生）'
           : state.dspBypass
             ? '🎧 原音フラット'
-            : `${(VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).name} (${getSeatLabel(state.venue, state.seatPosition)})`;
+            : (state.outputProfile === 'car'
+                ? `🚗 車載モード ・ ${(VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).name}`
+                : `${(VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).name} (${getSeatLabel(state.venue, state.seatPosition)})`);
         const setlistLabel = state.liveQueueTitle ? ` ・ ${state.liveQueueTitle}` : '';
         navigator.mediaSession.metadata = new MediaMetadata({
           title: t.trackName,
@@ -11777,7 +11871,13 @@
     auto: null,
     phone: { label: 'スマホ内蔵スピーカー', sub: -2.0, punch: 0.5, high: 1.0, body: 0.5, subHarmMul: 1.5, widthMul: 1.0, wetMul: 1.0, disableSpatial: true },
     speaker: { label: 'Bluetoothスピーカー', sub: 1.0, punch: 0.5, high: 0.5, body: 0.5, subHarmMul: 1.0, widthMul: 1.05, wetMul: 0.96 },
-    headphone: { label: 'ヘッドホン / イヤホン', sub: 0, punch: 0, high: 0, body: 0, subHarmMul: 0.9, widthMul: 1.02, wetMul: 1.0 }
+    headphone: { label: 'ヘッドホン / イヤホン', sub: 0, punch: 0, high: 0, body: 0, subHarmMul: 0.9, widthMul: 1.02, wetMul: 1.0 },
+    // 🚗 車載スピーカー (2026-12-29): a car cabin is a small, dead room with speakers down by the doors and
+    // knees, plus road/wind noise that masks 1–4 kHz. So: pull back sub (<80 Hz only rattles the doors),
+    // push the 100–200 Hz kick/door body, lift presence +2.5 dB and vocal +1.5 dB against the road noise,
+    // tame the 220 Hz boom, dry the reverb (a cabin has almost none) and collapse the binaural crossfeed
+    // (the speakers are already 1.4 m apart — extra crossfeed just makes it hollow).
+    car: { label: '🚗 車載スピーカー', sub: -1.0, punch: 4.0, high: 2.5, body: 1.5, vocal: 1.5, subHarmMul: 1.15, widthMul: 0.92, wetMul: 0.72, disableSpatial: true, carPresence: 3.5, carMud: -1.5 }
   };
   // =====================================================================
   // 💥 迫力ブースト (2026-12-29) — 「あからさまな迫力・LIVE感」
@@ -11789,27 +11889,38 @@
   var IMPACT_TIERS = {
     natural: {
       key: 'natural', label: '自然', icon: '🌿', desc: '従来の音（ブーストなし）',
-      subAdd: 0, punchAdd: 0, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
+      subAdd: 0, punchAdd: 0, punchBandAdd: 0, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
       warmMixAdd: 0, warmDriveMul: 1, wetMul: 1, earlyMul: 1, slapMul: 1, widthMul: 1,
       makeupMul: 1, trimMul: 1, limThreshAdd: 0, limRatioMul: 1, outLim: -2.0,
+      wetCap: 0.82, earlyCap: 0.42, slapCap: 0.42, widthCap: 1.25, guardThresh: 0, guardRatio: 1, lowPumpMax: 1.0,
       ambMul: 1, crowdMul: 1, flashMul: 1, chorusMul: 1
     },
     strong: {
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・残響・歓声を明確に強化（おすすめ・既定）',
-      subAdd: 4.0, punchAdd: 3.5, harmMul: 1.9, excGain: 0.52, lowGain: 0.55, lowDrive: 5.0, lowMakeup: 1.5,
-      warmMixAdd: 0.16, warmDriveMul: 1.3, wetMul: 1.6, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.22,
-      makeupMul: 1.18, trimMul: 1.45, limThreshAdd: -2.0, limRatioMul: 1.7, outLim: -1.5,
-      ambMul: 2.2, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
+      subAdd: 4.0, punchAdd: 3.5, punchBandAdd: 3.5, harmMul: 1.9, excGain: 0.50, lowGain: 0.50, lowDrive: 4.5, lowMakeup: 1.40,
+      warmMixAdd: 0.12, warmDriveMul: 1.1, wetMul: 1.6, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.22,
+      makeupMul: 1.10, trimMul: 1.45, limThreshAdd: -1.5, limRatioMul: 1.3, outLim: -1.5,
+      wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.34, guardThresh: -3.0, guardRatio: 5, lowPumpMax: 1.26,
+      ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
     insane: {
-      key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード（クリップ0で安全に）',
-      subAdd: 7.5, punchAdd: 6.5, harmMul: 3.0, excGain: 0.72, lowGain: 1.05, lowDrive: 10.5, lowMakeup: 2.35,
-      warmMixAdd: 0.30, warmDriveMul: 1.6, wetMul: 2.4, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.55,
-      makeupMul: 1.55, trimMul: 2.7, limThreshAdd: -4.0, limRatioMul: 2.6, outLim: -0.7,
-      ambMul: 3.2, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
+      key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード（LIVE会場と重ねても割れない設計）',
+      subAdd: 7.0, punchAdd: 6.5, punchBandAdd: 5.5, harmMul: 2.6, excGain: 0.62, lowGain: 0.95, lowDrive: 8.5, lowMakeup: 1.90,
+      warmMixAdd: 0.18, warmDriveMul: 1.15, wetMul: 2.4, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.50,
+      makeupMul: 1.30, trimMul: 2.50, limThreshAdd: -2.5, limRatioMul: 1.4, outLim: -1.0,
+      wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.42, guardThresh: -4.5, guardRatio: 10, lowPumpMax: 1.32,
+      ambMul: 3.0, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
+    },
+    car: {
+      key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
+      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, harmMul: 1.3, excGain: 0.60, lowGain: 0.55, lowDrive: 5.0, lowMakeup: 1.60,
+      warmMixAdd: 0.16, warmDriveMul: 1.2, wetMul: 0.85, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
+      makeupMul: 1.14, trimMul: 1.50, limThreshAdd: -2.5, limRatioMul: 1.8, outLim: -1.2,
+      wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -3.5, guardRatio: 6, lowPumpMax: 1.2,
+      ambMul: 1.8, crowdMul: 1.8, flashMul: 1.15, chorusMul: 1.1
     }
   };
-  var IMPACT_TIER_ORDER = ['natural', 'strong', 'insane'];
+  var IMPACT_TIER_ORDER = ['natural', 'strong', 'insane', 'car'];
   function getImpactTierKey() {
     const k = state.impactTier;
     return (IMPACT_TIERS && IMPACT_TIERS[k]) ? k : 'strong';
@@ -13705,6 +13816,8 @@
         dom.impactReadout.textContent = `🎧 原音A/B中 — 無補正の原音を再生しています。もう一度「原音と聞き比べ」をタップで ${t.icon}${t.label} に戻ります`;
       } else if (!on) {
         dom.impactReadout.textContent = '🌿 迫力ブースト OFF — 従来の音（自然）で再生中。「強い」「爆音」をタップですぐ戻せます';
+      } else if (tier.key === 'car') {
+        dom.impactReadout.textContent = `🚗 車載：キック帯(100〜160Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ サブ +${(t.subAdd || 0).toFixed(1)}dB ・ 明瞭度 +3.5dB(3.1kHz) ・ こもり補正 −1.5dB(220Hz) ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)}`;
       } else {
         dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 倍音 ×${(t.harmMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 客席の空気感 ×${(t.ambMul || 1).toFixed(1)}`;
       }
@@ -13724,6 +13837,7 @@
       dom.stageABBtn.setAttribute('aria-pressed', String(bypass));
       dom.stageABBtn.textContent = bypass ? '🎧 原音 → 戻す' : '🎧 原音A/B';
     }
+    try { updateDriveUI(); } catch (_) {}
   }
   function setImpactBoostEnabled(on, opts = {}) {
     state.impactBoostEnabled = !!on;
@@ -13794,6 +13908,7 @@
         return 10 * Math.log10(Math.max(1e-16, sp / Math.max(1, c)));
       };
       let n = 0, sumRmsDb = 0, peak = 0, clips = 0, sumRmsSq = 0;
+      const rmsSeq = [];
       let thdPct = 0, thdFundDb = -160, thdCount = 0;
       const t0 = performance.now();
       const tick = () => {
@@ -13811,6 +13926,7 @@
           sumRmsDb += 20 * Math.log10(Math.max(1e-7, rms));
           if (pk > peak) peak = pk;
           clips += cl;
+          rmsSeq.push(20 * Math.log10(Math.max(1e-7, rms)));
           an.getFloatFrequencyData(fd);
           const upd = (k, f0, f1) => { const v = bandMaxDb(f0, f1); if (v > bands[k]) bands[k] = v; };
           upd('f55', 50, 60); upd('f110', 104, 116); upd('f165', 159, 171); upd('f220', 214, 226);
@@ -13849,6 +13965,9 @@
           peakDb: Number((20 * Math.log10(Math.max(1e-7, peak))).toFixed(2)),
           peak: Number(peak.toFixed(4)),
           clips,
+          // level stability (2026-12-29): frame-to-frame RMS swing. Large values = the level is
+          // pumping / breathing (the "音量が暴れる" symptom); healthy music stays around 2-4 dB std.
+          swingDb: (() => { if (rmsSeq.length < 4) return null; let m = 0; for (const v of rmsSeq) m += v; m /= rmsSeq.length; let vv = 0, mx = 0; for (let i = 0; i < rmsSeq.length; i++) { const d = rmsSeq[i] - m; vv += d * d; if (i > 0) mx = Math.max(mx, Math.abs(rmsSeq[i] - rmsSeq[i - 1])); } return { std: Number(Math.sqrt(vv / rmsSeq.length).toFixed(2)), maxStep: Number(mx.toFixed(2)) }; })(),
           bands,
           energy: {
             sub: Number((eSum.sub / Math.max(1, n)).toFixed(1)), punch: Number((eSum.punch / Math.max(1, n)).toFixed(1)),
@@ -13858,6 +13977,98 @@
       };
       tick();
     });
+  }
+  // =====================================================================
+  // 🚗 ドライブモード (2026-12-29) — 運転中でもワンタップで操作できる大きなボタン画面
+  //   開くと出力プロファイルを「車載スピーカー」、迫力ブーストを「🚗 車載」に切り替える
+  //   （車内のこもり補正・走行ノイズに負けない中高域・100〜160Hzのドン・残響は控えめ）。
+  //   閉じても設定はそのまま。元のイヤホン設定に戻すのは「🎧 ヘッドホン/イヤホン」をタップ。
+  // =====================================================================
+  function openDriveMode() {
+    try {
+      state.outputProfile = 'car';
+      state.outputAuto = Object.assign({}, state.outputAuto || {}, { manual: true, at: Date.now() });
+      try { markFullAutoManual('outputProfile'); } catch (_) {}
+      if (getImpactTierKey() !== 'car') {
+        state._tierBeforeCar = getImpactTierKey();
+        setImpactTier('car', { auto: true, silent: true });
+      }
+      if (!state.impactBoostEnabled) setImpactBoostEnabled(true, { auto: true, silent: true });
+      try { updateOutputProfileUI(); } catch (_) {}
+      audioEngine.applyAcousticSettings();
+      if (dom.driveOverlay) { dom.driveOverlay.classList.remove('hidden'); document.body.classList.add('drive-open'); }
+      if (dom.stageDriveBtn) dom.stageDriveBtn.setAttribute('aria-pressed', 'true');
+      updateDriveUI();
+      vibrate(18);
+      showToast('🚗 ドライブモード ON — 車載スピーカーに最適化（こもり補正・明瞭な中高域・100〜160Hzのドン）');
+    } catch (_) {}
+  }
+  function closeDriveMode() {
+    try {
+      if (dom.driveOverlay) dom.driveOverlay.classList.add('hidden');
+      document.body.classList.remove('drive-open');
+      if (dom.stageDriveBtn) dom.stageDriveBtn.setAttribute('aria-pressed', 'false');
+    } catch (_) {}
+  }
+  function updateDriveUI() {
+    try {
+      if (!dom.driveOverlay || dom.driveOverlay.classList.contains('hidden')) return;
+      const t = state.currentTrack;
+      const tier = getImpactTier();
+      const on = !!state.impactBoostEnabled;
+      const bypass = !!state.dspBypass;
+      const venue = VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY];
+      if (dom.driveTitle) dom.driveTitle.textContent = t ? (t.trackName || '再生中') : 'SONIC GALAXY';
+      if (dom.driveArtist) dom.driveArtist.textContent = t ? (t.artistName || '') : '曲を再生してください';
+      if (dom.driveMeta) dom.driveMeta.textContent = `${bypass ? '🎧 原音A/B中' : (on ? tier.icon + ' 迫力 ' + tier.label : '🌿 迫力 OFF')} ・ 🎪 ${venue.name} ・ 💺 ${getSeatLabel(state.venue, state.seatPosition)}`;
+      if (dom.drivePlayBtn) dom.drivePlayBtn.textContent = state.isPlaying ? '⏸' : '▶';
+      if (dom.driveTierBtn) {
+        dom.driveTierBtn.textContent = bypass ? '🎧 原音中' : (on ? `${tier.icon} 迫力 ${tier.label}` : '🌿 迫力 OFF');
+        dom.driveTierBtn.classList.toggle('active', on && !bypass);
+      }
+      if (dom.driveABBtn) {
+        dom.driveABBtn.textContent = bypass ? '🎧 原音 → 戻す' : '🎧 原音A/B';
+        dom.driveABBtn.classList.toggle('active', bypass);
+      }
+      if (dom.driveVenueBtn) {
+        const vName = String(venue.name || '').replace(/^[^\p{L}\p{N}]+/u, '');
+        dom.driveVenueBtn.textContent = `🎪 ${vName.length > 9 ? vName.slice(0, 8) + '…' : vName}`;
+      }
+      if (dom.driveViz) dom.driveViz.classList.toggle('paused', !state.isPlaying);
+      if (dom.driveSeatBtn) dom.driveSeatBtn.textContent = `💺 ${getSeatLabel(state.venue, state.seatPosition)}`;
+    } catch (_) {}
+  }
+  function initDriveMode() {
+    try {
+      if (dom.stageDriveBtn) dom.stageDriveBtn.addEventListener('click', () => {
+        if (dom.driveOverlay && dom.driveOverlay.classList.contains('hidden')) openDriveMode(); else closeDriveMode();
+      });
+      if (dom.driveCloseBtn) dom.driveCloseBtn.addEventListener('click', closeDriveMode);
+      if (dom.drivePlayBtn) dom.drivePlayBtn.addEventListener('click', () => {
+        if (!state.currentTrack && state.liveQueue.length) playTrack(state.liveQueue[0], { fromQueue: true, autoAdvanceOnMissing: true });
+        else if (state.currentTrack && !state.currentTrack.previewUrl && (state.currentTrack.source === 'yt_favorites' || state.currentTrack.source === 'local_file')) playTrack(state.currentTrack, { fromQueue: true, autoAdvanceOnMissing: false });
+        else audioEngine.togglePlay();
+        setTimeout(updateDriveUI, 250);
+      });
+      if (dom.driveNextBtn) dom.driveNextBtn.addEventListener('click', () => { playNextInQueue({ auto: false }); setTimeout(updateDriveUI, 300); });
+      if (dom.drivePrevBtn) dom.drivePrevBtn.addEventListener('click', () => { playPrevInQueue(); setTimeout(updateDriveUI, 300); });
+      if (dom.driveTierBtn) dom.driveTierBtn.addEventListener('click', () => { cycleImpactTier(); updateDriveUI(); });
+      if (dom.driveABBtn) dom.driveABBtn.addEventListener('click', () => { toggleDspBypass(); try { updateImpactUI(); } catch (_) {} updateDriveUI(); });
+      if (dom.driveVenueBtn) dom.driveVenueBtn.addEventListener('click', () => {
+        const keys = Object.keys(VENUES);
+        const i = keys.indexOf(resolveVenueKey(state.venue));
+        setVenueMode(keys[(i + 1) % keys.length], true);
+        updateDriveUI();
+      });
+      if (dom.driveSeatBtn) dom.driveSeatBtn.addEventListener('click', () => {
+        const keys = Object.keys(SEAT_POSITIONS);
+        const i = keys.indexOf(state.seatPosition);
+        setSeatPosition(keys[(i + 1) % keys.length], true);
+        updateDriveUI();
+      });
+      // keep the big readout in sync while the overlay is open
+      setInterval(() => { try { if (dom.driveOverlay && !dom.driveOverlay.classList.contains('hidden')) updateDriveUI(); } catch (_) {} }, 700);
+    } catch (_) {}
   }
   function initImpactBoost() {
     try {
@@ -13883,6 +14094,7 @@
         });
       }
     } catch (_) {}
+    try { initDriveMode(); } catch (_) {}
     try { updateImpactUI(); } catch (_) {}
     // numeric verification API (used by automated tests / QA)
     window.__SONIC_IMPACT__ = {
@@ -14105,7 +14317,11 @@
         const hpRe = /(airpods|buds|earbud|headphone|headset|earphone|イヤホン|ヘッドホン|ヘッドセット|wh-|wf-|freebuds|beats|momentum|quietcomfort|liberty)/;
         const btRe = /(bluetooth|bt-|bt |jbl|bose|srs-|soundcore|echo|homepod|soundlink|charge |flip |flip$|tv|bravia|display|hdmi)/;
         const spkRe = /(speaker|スピーカー|内蔵|built|internal)/;
-        if (joined && hpRe.test(joined)) { pick = 'headphone'; why = '接続機器名から判定：ヘッドホン / イヤホン'; }
+        // 🚗 car head units / Android Auto announce themselves with the car maker, 'car audio', 'handsfree' or
+        // the Japanese equivalents. Checked BEFORE the headphone rule so "Car Audio" never lands on 'speaker'.
+        const carRe = /(car\b|car\s*(audio|stereo|kit|play)|my\s*car|handsfree|ハンズフリー|車載|車の|くるま|トヨタ|toyota|ホンダ|honda|ニッサン|nissan|日産|スズキ|suzuki|ダイハツ|daihatsu|マツダ|mazda|スバル|subaru|レクサス|lexus|bmw|audi|メルセデス|mercedes|ベンツ|フォルクスワーゲン|volkswagen|vw\b|ポルシェ|porsche|テスラ|tesla|byd|hyundai|kia\b|ボルボ|volvo|プジョー|peugeot|ルノー|renault|フィアット|fiat|ジープ|jeep|シボレー|chevrolet|キャデラック|cadillac|android\s*auto|カーナビ|ナビ|carplay|drive\s*mode)/;
+        if (joined && carRe.test(joined)) { pick = 'car'; why = '接続機器名から判定：車載スピーカー / カーヘッドユニット'; }
+        else if (joined && hpRe.test(joined)) { pick = 'headphone'; why = '接続機器名から判定：ヘッドホン / イヤホン'; }
         else if (joined && btRe.test(joined)) { pick = 'speaker'; why = '接続機器名から判定：Bluetoothスピーカー / 外部スピーカー'; }
         else if (joined && spkRe.test(joined) && isMobile && outs.length <= 1) { pick = 'phone'; why = '端末内蔵スピーカー（他の出力なし）'; }
       }
@@ -14118,7 +14334,20 @@
     state._outputDetectBusy = false;
     state.outputAuto = { detected: pick, reason: why, manual: false, at: Date.now() };
     if (state.outputProfile !== pick) {
+      const prevProf = state.outputProfile;
       state.outputProfile = pick;
+      // 🚗 Car detected → also switch the impact tier to the car-specific tuning (and back when leaving the car)
+      try {
+        if (pick === 'car' && state.impactBoostEnabled && getImpactTierKey() !== 'car') {
+          state._tierBeforeCar = getImpactTierKey();
+          setImpactTier('car', { auto: true, silent: true });
+          showToast('🚗 車載スピーカーを検出 — 車内ブーストに自動切替（100〜160Hzのドン＋明瞭な中高域）');
+        } else if (prevProf === 'car' && pick !== 'car' && getImpactTierKey() === 'car') {
+          const back = (state._tierBeforeCar && IMPACT_TIERS[state._tierBeforeCar] && state._tierBeforeCar !== 'car') ? state._tierBeforeCar : 'strong';
+          setImpactTier(back, { auto: true, silent: true });
+          state._tierBeforeCar = null;
+        }
+      } catch (_) {}
       try { updateOutputProfileUI(); } catch (_) {}
       try { audioEngine.applyAcousticSettings(); } catch (_) {}
       try { saveLiveMaxFinalPrefs(); } catch (_) {}
@@ -14582,6 +14811,18 @@
       saveLiveMaxFinalPrefs();
       audioEngine.applyAcousticSettings();
       const label = key === 'auto' ? '会場標準（補正なし）' : OUTPUT_PROFILES[key].label;
+      // 🚗 car profile also switches to the car impact tier (and restores the previous tier when leaving it)
+      try {
+        if (key === 'car' && getImpactTierKey() !== 'car') {
+          state._tierBeforeCar = getImpactTierKey();
+          setImpactTier('car', { silent: true });
+        } else if (key !== 'car' && getImpactTierKey() === 'car') {
+          const back = (state._tierBeforeCar && IMPACT_TIERS[state._tierBeforeCar] && state._tierBeforeCar !== 'car') ? state._tierBeforeCar : 'strong';
+          setImpactTier(back, { silent: true });
+          state._tierBeforeCar = null;
+        }
+      } catch (_) {}
+      try { updateImpactUI(); } catch (_) {}
       showToast(`🎧 出力プロファイル：${label} に合わせて低域・定位・残響を補正しました`);
     });
     if (dom.lmReverbTrim) dom.lmReverbTrim.addEventListener('input', () => {

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261229d" />
+  <link rel="stylesheet" href="styles.css?v=20261229e" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -332,6 +332,7 @@
               <button type="button" id="stageShuffleBtn" class="transport-btn shuffle-btn" aria-label="シャッフル再生" aria-pressed="false" title="シャッフル再生">🔀</button>
               <button type="button" id="stageImpactToggleBtn" class="impact-stage-btn active" aria-pressed="true" title="迫力ブースト ON/OFF（長押しで 自然→強い→爆音 を切替）">🔥 迫力 強い</button>
               <button type="button" id="stageABBtn" class="impact-stage-ab" aria-pressed="false" title="原音（無補正）と聞き比べ">🎧 原音A/B</button>
+              <button type="button" id="stageDriveBtn" class="impact-stage-btn drive-launch-btn" aria-pressed="false" title="運転中でも押しやすい大きなボタンのドライブモード（車載スピーカー最適化＋迫力 車載）">🚗 ドライブ</button>
               <button type="button" id="stageAutoRelayBtn" class="relay-toggle active" aria-pressed="true">連続リレー ON</button>
               <a id="stageYtMusicBtn" class="stage-ytm-btn" href="#" target="_blank" rel="noopener noreferrer">YT Music ↗</a>
             </div>
@@ -403,7 +404,8 @@
             <div id="impactPills" class="lmf-pills impact-pills" role="group" aria-label="迫力ブースト強度">
               <button type="button" class="lmf-pill impact-pill" data-impact-tier="natural" aria-pressed="false" title="従来の自然な音（ブーストなし）">🌿 自然</button>
               <button type="button" class="lmf-pill impact-pill active" data-impact-tier="strong" aria-pressed="true" title="低音・音圧・残響・歓声を明確に強化（おすすめ・既定）">🔥 強い</button>
-              <button type="button" class="lmf-pill impact-pill" data-impact-tier="insane" aria-pressed="false" title="限界まで押し込む爆音モード（クリップ0で安全に）">💥 爆音</button>
+              <button type="button" class="lmf-pill impact-pill" data-impact-tier="insane" aria-pressed="false" title="限界まで押し込む爆音モード（LIVE会場と重ねても割れない設計）">💥 爆音</button>
+              <button type="button" class="lmf-pill impact-pill" data-impact-tier="car" aria-pressed="false" title="車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調">🚗 車載</button>
             </div>
             <div id="impactReadout" class="impact-readout">🔥 強い：サブ +4.0dB ・ キック +3.5dB ・ 低域エンジン ×1.55 ・ 倍音 ×1.9 ・ 音圧 ×1.55 ・ 残響 ×1.60 ・ ステレオ幅 ×1.22 ・ 歓声 ×1.9 ・ 客席の空気感 ×2.2</div>
             <div class="impact-ab-row">
@@ -550,6 +552,7 @@
             <button type="button" class="lmf-pill" data-output-profile="phone">📱 スマホスピーカー</button>
             <button type="button" class="lmf-pill" data-output-profile="speaker">🔈 Bluetoothスピーカー</button>
             <button type="button" class="lmf-pill" data-output-profile="headphone">🎧 ヘッドホン/イヤホン</button>
+            <button type="button" class="lmf-pill" data-output-profile="car">🚗 車載スピーカー</button>
           </div>
           <div class="lmf-row">
             <label class="lmf-label" for="lmReverbTrim">会場の残響量（-40〜+40%） <span id="lmReverbTrimVal">0%</span></label>
@@ -1118,7 +1121,33 @@
       <div id="cpResult" class="cp-result"></div>
     </div>
   </div>
-  <script src="favorites-data.js?v=20261229d"></script>
-  <script src="app.js?v=20261229d"></script>
+  <!-- 🚗 ドライブモード (2026-12-29): huge one-tap controls for the car -->
+  <div id="driveOverlay" class="drive-overlay hidden" role="dialog" aria-label="ドライブモード">
+    <div class="drive-top">
+      <div class="drive-now">
+        <div id="driveTitle" class="drive-title">SONIC GALAXY</div>
+        <div id="driveArtist" class="drive-artist">曲を再生してください</div>
+        <div id="driveMeta" class="drive-meta">🚗 車載モード</div>
+      </div>
+      <button type="button" id="driveCloseBtn" class="drive-close" aria-label="ドライブモードを閉じる">✕</button>
+    </div>
+    <div class="drive-grid drive-grid-3">
+      <button type="button" id="drivePrevBtn" class="drive-btn" aria-label="前の曲">⏮</button>
+      <button type="button" id="drivePlayBtn" class="drive-btn drive-play" aria-label="再生/一時停止">▶</button>
+      <button type="button" id="driveNextBtn" class="drive-btn" aria-label="次の曲">⏭</button>
+    </div>
+    <div class="drive-grid drive-grid-2">
+      <button type="button" id="driveTierBtn" class="drive-btn drive-big">🔥 迫力 強い</button>
+      <button type="button" id="driveABBtn" class="drive-btn drive-big">🎧 原音A/B</button>
+    </div>
+    <div class="drive-grid drive-grid-2">
+      <button type="button" id="driveVenueBtn" class="drive-btn drive-big drive-sub">🎪 会場</button>
+      <button type="button" id="driveSeatBtn" class="drive-btn drive-big drive-sub">💺 席</button>
+    </div>
+    <div id="driveViz" class="drive-viz paused" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <div id="driveNote" class="drive-note">大きなボタンで運転中でもワンタップ。迫力は 🚗車載 → 強い → 爆音 → 自然 と切替できます。</div>
+  </div>
+  <script src="favorites-data.js?v=20261229e"></script>
+  <script src="app.js?v=20261229e"></script>
 </body>
 </html>
