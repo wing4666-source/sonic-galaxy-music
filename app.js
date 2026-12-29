@@ -981,6 +981,10 @@
     afterglowEnabled: true,      // B8 post-show afterglow mode
     afterglowActive: false,
     sessionLog: { startedAt: Date.now(), tracksPlayed: [], chorusCount: 0, venueKey: DEFAULT_VENUE_KEY, maxHeat: 0, venueSwitches: 0 },
+    // 🎙️ LIVE音源モード / オリジナル⇄LIVE切替 (2026-12-29)
+    liveSourceMode: 'auto',      // 'auto' | 'on' (常にLIVE音源として扱う) | 'off' (常に通常音源)
+    liveSourceFlags: {},         // per-track manual override: { [trackId]: 'live' | 'studio' }
+    versionLinks: {},            // manual original ⇄ LIVE pairing: { [trackId]: otherTrackId }
 
     // Background & Rendering Lifecycle
     isDocumentHidden: Boolean(document.hidden),
@@ -1322,6 +1326,16 @@
     lmMonitorReadout: $('lmMonitorReadout'),
     lmMonitorBar: $('lmMonitorBar'),
     lmMonitorToggleBtn: $('lmMonitorToggleBtn'),
+    // 🎙️ LIVE音源モード (2026-12-29)
+    liveSourceCard: $('liveSourceCard'),
+    liveSourceModePills: $('liveSourceModePills'),
+    liveSourceReadout: $('liveSourceReadout'),
+    liveSourceTrackBtn: $('liveSourceTrackBtn'),
+    versionPairReadout: $('versionPairReadout'),
+    versionSwitchBtn: $('versionSwitchBtn'),
+    livePairSelect: $('livePairSelect'),
+    livePairSetBtn: $('livePairSetBtn'),
+    livePairClearBtn: $('livePairClearBtn'),
     // 🤖 曲別フルオート (2026-12-29)
     fullAutoCard: $('fullAutoCard'),
     faMasterBtn: $('faMasterBtn'),
@@ -1380,7 +1394,15 @@
   }
 
   function clamp(v, min, max) {
+    // NaN/undefined must never leak into an audio parameter or a CSS value (NaN would poison every
+    // downstream sum and could silence or glitch the DSP chain).
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return min;
     return Math.max(min, Math.min(max, v));
+  }
+  // Finite-number guard used for audio parameter math (NaN/Infinity → safe fallback)
+  function fin(v, fallback = 0) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
   }
 
   function formatTime(sec) {
@@ -2372,6 +2394,11 @@
         this.shaper = this.ctx.createWaveShaper();
         this.shaper.oversample = '4x';
         this.shaper.curve = this.makeSaturationCurve(0.2);
+        this._satDrive = 0.2;        // drive value currently loaded in the WaveShaper curve
+        this._satPendingDrive = null; // drive waiting for its duck-then-swap
+        this._satTimer = null;
+        this._convPending = null;     // impulse response waiting for its duck-then-swap
+        this._convTimer = null;
         this.warmGain = this.ctx.createGain();
         this.warmGain.gain.value = 0.0;
 
@@ -2626,27 +2653,32 @@
     initAmbienceNodes() {
       if (!this.ctx || this.ambGain) return;
       try {
+        const sr = this.ctx.sampleRate;
         const dur = 4.0;
-        const len = Math.floor(this.ctx.sampleRate * dur);
-        const buf = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
-        // Generate smooth pink-ish stereo bed noise with seamless crossfade wrap
+        const len = Math.floor(sr * dur);
+        const fadeLen = Math.min(Math.floor(sr * 0.35), Math.floor(len * 0.25));
+        const buf = this.ctx.createBuffer(2, len, sr);
+        // Smooth pink-ish stereo crowd bed. The material is generated `fadeLen` samples LONGER than the
+        // loop and the HEAD is crossfaded (equal-power) with that continuation, so the last sample flows
+        // into the first sample of the loop in the original signal: truly seamless, no click every 4 s.
+        // (The old code crossfaded the TAIL with the head, which still left a value jump at the wrap.)
         for (let ch = 0; ch < 2; ch++) {
-          const d = buf.getChannelData(ch);
+          const src = new Float32Array(len + fadeLen);
           let b0 = 0, b1 = 0, b2 = 0;
-          for (let i = 0; i < len; i++) {
+          for (let i = 0; i < len + fadeLen; i++) {
             const white = Math.random() * 2 - 1;
             b0 = 0.997 * b0 + white * 0.029;
             b1 = 0.985 * b1 + white * 0.032;
             b2 = 0.950 * b2 + white * 0.048;
-            // Slow organic crowd swell modulation
-            const swell = 0.85 + 0.15 * Math.sin((i / len) * Math.PI * 2 * (ch === 0 ? 2 : 3));
-            d[i] = (b0 + b1 + b2 + white * 0.015) * swell;
+            // Slow organic crowd swell — integer cycles per loop, so the modulation is loop-periodic too
+            const swell = 0.85 + 0.15 * Math.sin(((i % len) / len) * Math.PI * 2 * (ch === 0 ? 2 : 3));
+            src[i] = (b0 + b1 + b2 + white * 0.015) * swell;
           }
-          // Crossfade last 0.2s with start for zero loop click
-          const fadeLen = Math.floor(this.ctx.sampleRate * 0.2);
+          const d = buf.getChannelData(ch);
+          for (let i = 0; i < len; i++) d[i] = src[i];
           for (let i = 0; i < fadeLen; i++) {
-            const t = i / fadeLen;
-            d[len - fadeLen + i] = d[len - fadeLen + i] * (1 - t) + d[i] * t;
+            const x = i / fadeLen;
+            d[i] = src[len + i] * Math.cos(x * Math.PI * 0.5) + src[i] * Math.sin(x * Math.PI * 0.5);
           }
         }
         this.ambNoiseBuffer = buf;
@@ -2962,7 +2994,23 @@
       let makeup = clamp(preset.makeup || 1.0, 0.9, 1.22);
 
       // 🎼 SONG MATCH: per-song automatic tuning offsets (additive on top of venue + seat + LIVE MAX, never in A/B bypass)
-      const songOff = getActiveSongOffsets();
+      // Every offset is passed through fin(): a single NaN/Infinity from analysis would otherwise poison
+      // the whole parameter set and could throw inside setTargetAtTime (aborting applyAcousticSettings).
+      const songOffRaw = getActiveSongOffsets();
+      const songOff = songOffRaw ? {
+        sub: fin(songOffRaw.sub, 0),
+        punch: fin(songOffRaw.punch, 0),
+        body: fin(songOffRaw.body, 0),
+        vocal: fin(songOffRaw.vocal, 0),
+        high: fin(songOffRaw.high, 0),
+        airMul: fin(songOffRaw.airMul, 1),
+        wetMul: fin(songOffRaw.wetMul, 1),
+        makeupMul: fin(songOffRaw.makeupMul, 1),
+        sideWidthMul: fin(songOffRaw.sideWidthMul, 1),
+        subHarmMul: fin(songOffRaw.subHarmMul, 1),
+        limiterThresh: fin(songOffRaw.limiterThresh, 0),
+        limiterRatioMul: fin(songOffRaw.limiterRatioMul, 1)
+      } : null;
       if (songOff) {
         subGain = clamp(subGain + (songOff.sub || 0), -4, 10);
         punchGain = clamp(punchGain + (songOff.punch || 0), 0, 10);
@@ -2999,6 +3047,17 @@
       if (rvTrim !== 0) wet = clamp(wet * (1 + rvTrim), 0.04, 0.82);
       const loudnessTrim = clamp(1.30, 1.0, 1.32);
       const outLimiterThreshold = -2.0;
+      let slapGain = preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0);
+      // 🎙️ LIVE音源モード: a real live recording already contains the hall's reverb, applause and crowd air.
+      // Stacking the full venue IR on top doubles the reverb and muddies it → pull the wet path back hard,
+      // soften the slap / early reflections, and keep the recording's own atmosphere intact.
+      const liveSrc = isLiveSourceTrack(state.currentTrack);
+      if (liveSrc) {
+        wet = clamp(wet * 0.34, 0.02, 0.3);
+        slapGain = slapGain * 0.45;
+        early.g1 *= 0.55;
+        early.g2 *= 0.55;
+      }
 
       return {
         bypass: false,
@@ -3016,7 +3075,7 @@
         airFreq,
         wetLpFreq: preset.wetLpFreq,
         slapSec: preset.slapSec,
-        slapGain: preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0),
+        slapGain,
         warmDrive: preset.warmDrive,
         warmMix: preset.warmMix,
         makeup,
@@ -3030,6 +3089,7 @@
         outLimiterThreshold,
         outputProfile: state.outputProfile,
         reverbTrim: Number(state.reverbTrim) || 0,
+        liveSource: liveSrc,
         songTune: songOff && state.songProfile ? {
           trackId: state.songProfile.trackId,
           source: state.songProfile.source,
@@ -3048,8 +3108,116 @@
       };
     }
 
+    // True while one of the DSP <audio> slots is actually producing sound.
+    isAudioFlowing() {
+      try {
+        if (!this.ctx || this.ctx.state !== 'running') return false;
+        return [this.audio, this.audio2].some((el) => el && !el.paused && !el.ended);
+      } catch (_) { return false; }
+    }
+
+    // WaveShaperNode.curve hot-swap. Replacing the curve of a WaveShaper that is passing audio makes the
+    // output jump to a new non-linear mapping mid-waveform → audible "pop". While audio is flowing the warm
+    // branch is muted first (clean path to unity), the curve is swapped ~90 ms later, then the settings are
+    // re-applied which fades the warm branch back in smoothly. Idempotent: no swap when the drive is unchanged.
+    ensureSatCurve(drive) {
+      if (!this.shaper) return;
+      const d = Math.round(clamp(fin(drive, 0.2), 0, 1) * 1000) / 1000;
+      if (this._satDrive != null && Math.abs(this._satDrive - d) < 0.012) return;
+      if (this._satPendingDrive != null && Math.abs(this._satPendingDrive - d) < 0.012) return;
+      if (!this.isAudioFlowing()) {
+        try { this.shaper.curve = this.makeSaturationCurve(d); this._satDrive = d; } catch (_) {}
+        this._satPendingDrive = null;
+        return;
+      }
+      const t = this.ctx.currentTime;
+      this._satPendingDrive = d;
+      try {
+        this.cleanGain.gain.cancelScheduledValues(t);
+        this.cleanGain.gain.setTargetAtTime(1.0, t, 0.012);
+        this.warmGain.gain.cancelScheduledValues(t);
+        this.warmGain.gain.setTargetAtTime(0.0, t, 0.012);
+      } catch (_) {}
+      if (this._satTimer) clearTimeout(this._satTimer);
+      this._satTimer = setTimeout(() => {
+        this._satTimer = null;
+        const nd = this._satPendingDrive;
+        this._satPendingDrive = null;
+        if (nd == null) return;
+        try { this.shaper.curve = this.makeSaturationCurve(nd); this._satDrive = nd; } catch (_) {}
+        try { this.applyAcousticSettings(); } catch (_) {}
+      }, 90);
+    }
+
+    // ConvolverNode.buffer hot-swap (venue / seat change while playing). Assigning a new buffer while the
+    // reverb tail is sounding truncates it abruptly → "tick". Duck the wet path to silence, swap, restore.
+    swapConvolverBuffer(ir) {
+      if (!this.convolver || !ir) return;
+      if (this.convolver.buffer === ir) return;
+      if (this._convPending === ir) return;
+      if (!this.isAudioFlowing()) {
+        try { this.convolver.buffer = ir; } catch (_) {}
+        this._convPending = null;
+        return;
+      }
+      const t = this.ctx.currentTime;
+      this._convPending = ir;
+      try {
+        this.wetGain.gain.cancelScheduledValues(t);
+        this.wetGain.gain.setTargetAtTime(0.0001, t, 0.015);
+      } catch (_) {}
+      if (this._convTimer) clearTimeout(this._convTimer);
+      this._convTimer = setTimeout(() => {
+        this._convTimer = null;
+        const nir = this._convPending;
+        this._convPending = null;
+        if (nir) { try { this.convolver.buffer = nir; } catch (_) {} }
+        try { this.applyAcousticSettings(); } catch (_) {}
+      }, 110);
+    }
+
     applyAcousticSettings() {
       const p = this.computeEffectiveParams();
+
+      // Final safety net: a single NaN/Infinity reaching an AudioParam throws (and aborts the rest of this
+      // update, leaving the chain half-configured), so every scalar is coerced to a finite value first.
+      p.dry = clamp(fin(p.dry, 0.92), 0, 1);
+      p.wet = clamp(fin(p.wet, 0.18), 0, 1);
+      p.preDelaySec = clamp(fin(p.preDelaySec, 0.02), 0, 0.3);
+      p.subGain = clamp(fin(p.subGain, 2), -24, 24);
+      p.punchGain = clamp(fin(p.punchGain, 1.5), -24, 24);
+      p.bodyGain = clamp(fin(p.bodyGain, 0), -24, 24);
+      p.vocalGain = clamp(fin(p.vocalGain, 0), -24, 24);
+      p.highGain = clamp(fin(p.highGain, 0), -24, 24);
+      p.airFreq = clamp(fin(p.airFreq, 12000), 500, 20000);
+      p.wetLpFreq = clamp(fin(p.wetLpFreq, 6000), 200, 20000);
+      p.slapSec = clamp(fin(p.slapSec, 0.1), 0.005, 1.5);
+      p.slapGain = clamp(fin(p.slapGain, 0), 0, 2);
+      p.warmDrive = clamp(fin(p.warmDrive, 0), 0, 2);
+      p.warmMix = clamp(fin(p.warmMix, 0), 0, 1);
+      p.makeup = clamp(fin(p.makeup, 1), 0.2, 4);
+      p.subHarmGain = clamp(fin(p.subHarmGain, 0), 0, 1);
+      p.sideWidth = clamp(fin(p.sideWidth, 1), 0.2, 4);
+      p.loudnessTrim = clamp(fin(p.loudnessTrim, 1), 0.1, 4);
+      p.outLimiterThreshold = clamp(fin(p.outLimiterThreshold, -2), -40, 0);
+      if (p.spatial) {
+        p.spatial.cf = clamp(fin(p.spatial.cf, 0.2), 0, 2);
+        p.spatial.itd = clamp(fin(p.spatial.itd, 0.0004), 0, 0.005);
+        p.spatial.tone = clamp(fin(p.spatial.tone, 12000), 200, 20000);
+      }
+      if (p.early) {
+        p.early.d1 = clamp(fin(p.early.d1, 0.012), 0.0001, 0.5);
+        p.early.d2 = clamp(fin(p.early.d2, 0.026), 0.0001, 0.5);
+        p.early.g1 = clamp(fin(p.early.g1, 0), 0, 2);
+        p.early.g2 = clamp(fin(p.early.g2, 0), 0, 2);
+      }
+      if (p.limiter) {
+        p.limiter.threshold = clamp(fin(p.limiter.threshold, -3), -24, 0);
+        p.limiter.knee = clamp(fin(p.limiter.knee, 5), 0, 40);
+        p.limiter.ratio = clamp(fin(p.limiter.ratio, 3), 1, 20);
+        p.limiter.attack = clamp(fin(p.limiter.attack, 0.003), 0.0001, 0.1);
+        p.limiter.release = clamp(fin(p.limiter.release, 0.14), 0.01, 1);
+      }
 
       // Update live acoustic metrics UI readout
       if (dom.acousticMetricsReadout) {
@@ -3076,9 +3244,7 @@
           this.directOutputGain.gain.setTargetAtTime(p.bypass ? 1 : 0, t, tau);
           if (!p.bypass) {
             const ir = this.createImpulseResponse(state.venue, state.seatPosition);
-            if (ir && this.convolver.buffer !== ir) {
-              this.convolver.buffer = ir;
-            }
+            if (ir && this.convolver.buffer !== ir) this.swapConvolverBuffer(ir);
           }
           this.subEQ.gain.setTargetAtTime(p.subGain, t, tau);
           if (this.punchEQ) this.punchEQ.gain.setTargetAtTime(p.punchGain, t, tau);
@@ -3097,9 +3263,12 @@
           }
 
           if (p.warmDrive > 0.01 && p.warmMix > 0.01) {
-            this.shaper.curve = this.makeSaturationCurve(p.warmDrive);
-            this.cleanGain.gain.setTargetAtTime(1 - p.warmMix * 0.55, t, tau);
-            this.warmGain.gain.setTargetAtTime(p.warmMix * 0.58, t, tau);
+            // The curve is only rebuilt when the drive value really changes, and while audio is playing
+            // the warm branch is ducked first (see ensureSatCurve) so the swap happens on silence.
+            this.ensureSatCurve(p.warmDrive);
+            const satDuck = this._satPendingDrive != null;
+            this.cleanGain.gain.setTargetAtTime(satDuck ? 1.0 : 1 - p.warmMix * 0.55, t, satDuck ? 0.012 : tau);
+            this.warmGain.gain.setTargetAtTime(satDuck ? 0.0 : p.warmMix * 0.58, t, satDuck ? 0.012 : tau);
           } else {
             this.cleanGain.gain.setTargetAtTime(1.0, t, tau);
             this.warmGain.gain.setTargetAtTime(0.0, t, tau);
@@ -3108,7 +3277,9 @@
           this.dryGain.gain.setTargetAtTime(p.dry, t, tau);
           this.preDelay.delayTime.setTargetAtTime(p.preDelaySec, t, tau);
           this.wetLP.frequency.setTargetAtTime(p.wetLpFreq, t, tau);
-          this.wetGain.gain.setTargetAtTime(p.wet, t, tau);
+          // While the impulse response is being swapped the wet path is held silent (see swapConvolverBuffer)
+          if (this._convPending) this.wetGain.gain.setTargetAtTime(0.0001, t, 0.02);
+          else this.wetGain.gain.setTargetAtTime(p.wet, t, tau);
 
           this.slapDelay.delayTime.setTargetAtTime(p.slapSec, t, tau);
           this.slapGain.gain.setTargetAtTime(p.slapGain, t, tau);
@@ -3342,6 +3513,7 @@
         localDbAvailable: state.localDbAvailable,
         currentTrackSource: state.currentTrack ? (state.currentTrack.source || 'itunes') : null,
         currentTrackId: state.currentTrack ? state.currentTrack.id : null,
+        currentTrackName: state.currentTrack ? state.currentTrack.trackName : null,
         currentDurationSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.duration) ? el.duration : 0; })(),
         currentTimeSec: (() => { const el = this.activeEl ? this.activeEl() : null; return el && isFinite(el.currentTime) ? el.currentTime : 0; })(),
         // LIVE MAX (2026-12) engines & experience flags
@@ -3483,6 +3655,26 @@
           outputAuto: Object.assign({}, state.outputAuto || {}),
           songAuto: Object.assign({}, state.songAuto || {}, { eq: state.songAuto && state.songAuto.eq ? state.songAuto.eq.slice() : null, chorus: state.songAuto && state.songAuto.chorus ? Object.assign({}, state.songAuto.chorus) : null }),
           fullAutoLog: (state.fullAutoLog || []).slice(0, 5).map((e) => e.msg),
+          // 🎙️ LIVE音源モード / オリジナル⇄LIVE切替 (2026-12-29)
+          liveSource: (() => {
+            try {
+              const cur = state.currentTrack;
+              const alt = findVersionAlternate(cur);
+              return {
+                mode: state.liveSourceMode || 'auto',
+                currentIsLive: isLiveSourceTrack(cur),
+                currentReason: liveSourceAutoReason(cur),
+                currentFlag: cur ? ((state.liveSourceFlags || {})[cur.id] || null) : null,
+                effWet: eff.wet,
+                effSlapGain: eff.slapGain,
+                altTrackId: alt ? alt.id : null,
+                altTrackName: alt ? alt.trackName : null,
+                altIsLive: alt ? isLiveSourceTrack(alt) : null,
+                flags: Object.assign({}, state.liveSourceFlags || {}),
+                links: Object.assign({}, state.versionLinks || {})
+              };
+            } catch (_) { return null; }
+          })(),
           autoEnabled: {
             spatial: !!state.spatialAudioEnabled, subHarm: !!state.subHarmEnabled, earlyRef: !!state.earlyRefEnabled,
             bassMono: !!state.bassMonoEnabled, autoLevel: !!state.autoLevelEnabled, songAuto: !!state.songAutoTuneEnabled,
@@ -3600,15 +3792,31 @@
       if (!this.xfGainA || !this.xfGainB || !this.ctx) return;
       const t = this.ctx.currentTime;
       const cur = this.slotGain(this.primarySlot);
-      const other = this.slotGain(this.primarySlot === 'A' ? 'B' : 'A');
+      const otherSlot = this.primarySlot === 'A' ? 'B' : 'A';
+      const other = this.slotGain(otherSlot);
+      const otherEl = this.slotEl(otherSlot);
+      const seq = this.xfSeq;
+      // Ramp instead of jumping: an instant gain step on a live signal is a click.
       try {
         cur.gain.cancelScheduledValues(t);
-        cur.gain.setValueAtTime(1, t);
+        cur.gain.setTargetAtTime(1, t, 0.02);
         other.gain.cancelScheduledValues(t);
-        other.gain.setValueAtTime(0, t);
+        other.gain.setTargetAtTime(0.0001, t, 0.012);
       } catch (_) {}
-      const otherEl = this.slotEl(this.primarySlot === 'A' ? 'B' : 'A');
-      try { if (!otherEl.paused) otherEl.pause(); } catch (_) {}
+      // Pause the other element only after its gain has faded to silence (~90 ms).
+      if (this._slotPauseTimer) { clearTimeout(this._slotPauseTimer); this._slotPauseTimer = null; }
+      if (otherEl && !otherEl.paused) {
+        this._slotPauseTimer = setTimeout(() => {
+          this._slotPauseTimer = null;
+          if (seq !== this.xfSeq || this.primarySlot === otherSlot) return; // slot was reused meanwhile
+          try { otherEl.pause(); } catch (_) {}
+          try {
+            const tt = this.ctx.currentTime;
+            other.gain.cancelScheduledValues(tt);
+            other.gain.setValueAtTime(0, tt);
+          } catch (_) {}
+        }, 90);
+      }
     }
 
     // Hard stop of any crossfade (pause / explicit track change) so the old slot never lingers
@@ -3682,18 +3890,24 @@
         fromG.gain.setValueAtTime(1, t);
         fromG.gain.setValueCurveAtTime(cOut, t, dur);
         toG.gain.cancelScheduledValues(t);
-        toG.gain.setValueAtTime(0, t);
-        toG.gain.setValueCurveAtTime(cIn, t, dur);
+        toG.gain.setValueAtTime(0, t); // stays silent until the new track is really playing
       } catch (_) {
         try {
           fromG.gain.setTargetAtTime(0, t, dur / 3);
-          toG.gain.setTargetAtTime(1, t, dur / 3);
+          toG.gain.setTargetAtTime(0, t, 0.01);
         } catch (__) {}
       }
 
-      // Finish: stop the old slot, restore its gain for the next reuse
-      setTimeout(() => {
-        if (seq !== this.xfSeq) return;
+      // Finish: stop the old slot, restore gains for the next reuse.
+      // The incoming slot is only faded in once its play() promise resolves (see below), because starting
+      // the fade curve at `t` while the new track is still buffering let it appear mid-curve at a random
+      // gain — heard as a "pop"/"tick" on slow streams.
+      let finished = false;
+      let finishTimer = null;
+      const finish = () => {
+        if (finished || seq !== this.xfSeq) return;
+        finished = true;
+        if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
         try { fromEl.pause(); } catch (_) {}
         try {
           const tt = this.ctx.currentTime;
@@ -3711,11 +3925,25 @@
           syncPlayerUI();
         }
         this.publishDebugState();
-      }, Math.round(dur * 1000) + 40);
+      };
+      finishTimer = setTimeout(finish, Math.round(dur * 1000) + 60);
 
       return Promise.resolve(playPromise).then(() => {
-        if (opId !== this.playOpId) return false;
+        if (opId !== this.playOpId || seq !== this.xfSeq) return false;
         state.isPlaying = true;
+        if (!finished) {
+          try {
+            const tt = this.ctx.currentTime;
+            const remaining = Math.max(0.12, dur - Math.max(0, tt - t));
+            toG.gain.cancelScheduledValues(tt);
+            toG.gain.setValueAtTime(0, tt);
+            toG.gain.setValueCurveAtTime(cIn, tt, remaining);
+            if (finishTimer) clearTimeout(finishTimer);
+            finishTimer = setTimeout(finish, Math.round(remaining * 1000) + 60);
+          } catch (_) {
+            try { toG.gain.setTargetAtTime(1, this.ctx.currentTime, 0.05); } catch (__) {}
+          }
+        }
         this.updateAmbienceState();
         syncPlayerUI();
         this.publishDebugState();
@@ -3725,8 +3953,15 @@
         // Crossfade target could not play: fall back to the normal single-slot path
         this.xfSeq += 1;
         this.xfInProgress = false;
+        if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
         this.primarySlot = fromSlot;
-        try { fromG.gain.cancelScheduledValues(this.ctx.currentTime); fromG.gain.setValueAtTime(1, this.ctx.currentTime); } catch (_) {}
+        try {
+          const now = this.ctx.currentTime;
+          fromG.gain.cancelScheduledValues(now);
+          fromG.gain.setTargetAtTime(1, now, 0.04);
+          toG.gain.cancelScheduledValues(now);
+          toG.gain.setTargetAtTime(0, now, 0.01);
+        } catch (_) {}
         return this.playUrl(url, { seamless: true });
       });
     }
@@ -4111,6 +4346,13 @@
         node.connect(lp);
         lp.connect(dry);
         dry.connect(ctx.destination);
+        // One-shot crowd SFX: release the per-shot filter/gain chain once the tail has rung out, otherwise
+        // every clap / cheer leaves nodes attached to the destination for the rest of the session.
+        setTimeout(() => {
+          try { node.disconnect(); } catch (_) {}
+          try { lp.disconnect(); } catch (_) {}
+          try { dry.disconnect(); } catch (_) {}
+        }, 6000);
         if (this.convolver && this.convolver.buffer && this.convolver.context === ctx) {
           if (!this.crowdConv || this.crowdConv.context !== ctx) {
             this.crowdConv = ctx.createConvolver();
@@ -4309,6 +4551,8 @@
 
     // Subtle non-blocking inter-track applause + venue reverb tail (layered on sfxCtx)
     playInterTrackApplause() {
+      // 🎙️ LIVE音源: the recording already has its own applause / crowd — never add artificial claps on top
+      try { if (isLiveSourceTrack(state.currentTrack)) return; } catch (_) {}
       const ctx = this.ensureSfxContext();
       if (!ctx) return;
       const now = ctx.currentTime;
@@ -4503,6 +4747,8 @@
       const rms = Math.sqrt(sumSq / Math.max(1, nS));
       const sideRatio = Math.sqrt(sideSq / Math.max(1e-12, sumSq));
       let pos = 0;
+      const frameLevels = []; // per-frame mean-square, used for the "reverb / crowd density" estimate
+      const frameFlat = [];   // per-frame spectral flatness (200 Hz–8 kHz): broadband crowd/room noise ≈ high, tonal tails ≈ 0
       const frameCount = Math.max(1, Math.floor((total - FFT_N) / hop) + 1);
       for (let f = 0; f < frameCount && pos + FFT_N <= total; f++, pos += hop) {
         let frSq = 0;
@@ -4512,9 +4758,11 @@
           fftRe[i] = v * hann[i];
           fftIm[i] = 0;
         }
-        if (frSq / FFT_N < 1e-7) continue;
+        frameLevels.push(frSq / FFT_N);
+        if (frSq / FFT_N < 1e-7) { frameFlat.push(0); continue; }
         fft();
         frames++;
+        let flLog = 0, flSum = 0, flCnt = 0;
         for (let k = 1; k < FFT_N / 2; k++) {
           const p = fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k];
           const hz = k * binHz;
@@ -4522,7 +4770,9 @@
             if (hz >= BANDS[b][1] && hz < BANDS[b][2]) { bandPower[b] += p; break; }
           }
           if (hz >= 60 && hz <= 12000) { specSum += p; centSum += p * hz; }
+          if (hz >= 200 && hz <= 8000) { flLog += Math.log(p + 1e-20); flSum += p; flCnt++; }
         }
+        frameFlat.push(flCnt > 4 && flSum > 0 ? Math.exp(flLog / flCnt) / (flSum / flCnt) : 0);
       }
       if (!frames) return null;
       let sumBands = 0;
@@ -4536,6 +4786,24 @@
       const presShare = db((bandPower[4] + bandPower[5]) / sumBands);
       const peakDb = 20 * Math.log10(Math.max(1e-6, peak));
       const rmsDb = 20 * Math.log10(Math.max(1e-6, rms));
+      // Reverb / crowd density: how loud the quietest 10% of frames are compared with the loudest 10%.
+      // A dry studio master drops to (near) digital silence between phrases, while a live recording keeps
+      // a high floor from the hall reverb tail and the crowd, so p10 sits close to p90.
+      let floorRelDb = -40;
+      let quietFlatness = 0;
+      if (frameLevels.length >= 8) {
+        const sorted = frameLevels.slice().sort((a, b) => a - b);
+        const p10 = sorted[Math.floor(sorted.length * 0.10)] || 0;
+        const p90 = sorted[Math.floor(sorted.length * 0.90)] || 0;
+        floorRelDb = Math.round(10 * Math.log10(Math.max(1e-12, p10) / Math.max(1e-12, p90)) * 10) / 10;
+        // Spectral flatness of the quietest 20% of frames: a live hall keeps broadband crowd/room noise there,
+        // while a dry studio master falls to (near) silence or a purely tonal reverb tail.
+        const idx = frameLevels.map((v, i) => i).sort((a, b) => frameLevels[a] - frameLevels[b]);
+        const qn = Math.max(3, Math.floor(idx.length * 0.20));
+        let fs = 0;
+        for (let i = 0; i < qn; i++) fs += frameFlat[idx[i]] || 0;
+        quietFlatness = Math.round((fs / qn) * 1000) / 1000;
+      }
       return {
         durationSec: Math.round(buffer.duration * 10) / 10,
         analyzedSec: Math.round((total / sr) * 10) / 10,
@@ -4549,7 +4817,9 @@
         subShare: Math.round(share.sub * 100) / 100,
         bassShare: Math.round(share.bass * 100) / 100,
         sideRatio: Math.round(sideRatio * 1000) / 1000,
-        centroidHz: Math.round(centSum / Math.max(1e-12, specSum))
+        centroidHz: Math.round(centSum / Math.max(1e-12, specSum)),
+        floorRelDb,
+        quietFlatness
       };
     }
 
@@ -4634,6 +4904,11 @@
       else if (side > 0.5) tags.push('ステレオ広め');
 
       const summary = tags.join('・') + (changes.length ? ' → ' + changes.join(' ・ ') : ' → 補正なし（会場標準）');
+      // 🎙️ LIVE音源の自動判定（解析ベース）: 残響・歓声の多い録音は「静かな区間」が持ち上がり、かつ
+      // そこに歓声・客席・ホールの広帯域ノイズ（スペクトル平坦度が高い）が残っている。
+      // 密度の高いスタジオ音源（音が途切れず、静かな区間が楽音の余韻だけ）を誤判定しないための2条件。
+      const flatOk = (m.quietFlatness != null) && m.quietFlatness > 0.06;
+      const liveHint = flatOk && m.floorRelDb != null && (m.floorRelDb > -16 || (m.floorRelDb > -20 && side > 0.45));
       return {
         trackId: track ? track.id : null,
         trackName: track ? track.trackName : '',
@@ -4642,7 +4917,9 @@
         tags,
         changes,
         offsets,
-        summary
+        summary,
+        liveHint: !!liveHint,
+        liveHintWhy: liveHint ? `残響・歓声の密度が高い（静かな区間 ${m.floorRelDb}dB・平坦度 ${m.quietFlatness}）` : ''
       };
     }
 
@@ -4821,6 +5098,9 @@
       updateSongProfileUI();
       audioEngine.applyAcousticSettings();
       try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
+      // 🎙️ 解析で「残響・歓声の密度が高い」と判定されたらLIVE音源モードへ自動で切替
+      try { updateLiveSourceUI(true); } catch (_) {}
+      try { syncPlayerUI(); } catch (_) {}
       showSongTuneToast(profile);
     } catch (_) {
       if (token !== state.songAnalysisToken) return;
@@ -4832,6 +5112,9 @@
   }
 
   const audioEngine = new SonicAudioEngine();
+  // Diagnostics hook for the automated noise / click / NaN regression tests
+  window.__SONIC_ENGINE__ = audioEngine;
+  window.__SONIC_STATE__ = state;
 
   // -----------------------------
   // Android / Lock-Screen Media Session API
@@ -6673,7 +6956,9 @@
         ? (t.itunesMatchState === 'none' ? ' ・ 試聴未対応（YT直接再生）' : t.itunesMatchState === 'matching' ? ' ・ 試聴確認中' : '')
         : '';
       const localHint = t.source === 'local_file' ? ' ・ フル尺' : '';
-      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year ? `${t.year}年` : 'ローカル音源'} ・ ${t.moodLabel}${ytHint}${localHint}`;
+      // 🎙️ LIVE音源モード: show clearly that this track is treated as a live recording (reverb pulled back)
+      const liveHint = isLiveSourceTrack(t) ? ' ・ 🎙️ LIVE音源' : '';
+      dom.stageTrackArtist.textContent = `${t.artistName} ・ ${t.year ? `${t.year}年` : 'ローカル音源'} ・ ${t.moodLabel}${ytHint}${localHint}${liveHint}`;
       const links = buildExternalLinks(t);
       dom.stageYtMusicBtn.href = links.ytMusic;
       dom.stageYtMusicBtn.textContent = links.isDirect ? 'YT Musicで直接再生 ↗' : 'YT Musicで検索 ↗';
@@ -6681,7 +6966,7 @@
       dom.miniArt.src = t.artwork || 'favicon.svg';
       dom.miniTitle.textContent = t.trackName;
       const vLabel = state.dspBypass ? '🎧 原音フラット' : (VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).name;
-      dom.miniArtist.textContent = `${t.artistName} ・ ${vLabel}`;
+      dom.miniArtist.textContent = `${t.artistName} ・ ${vLabel}${liveHint}`;
 
       if (state.activeTab !== 'live') {
         dom.miniPlayer.classList.remove('hidden');
@@ -6706,6 +6991,7 @@
         ? '🔋 画面オフ安定'
         : (VENUES[state.venue] || VENUES[DEFAULT_VENUE_KEY]).name;
     }
+    try { updateLiveSourceUI(); } catch (_) {}
   }
 
   // -----------------------------
@@ -10164,7 +10450,8 @@
     state.stagingEventsCount += 1;
     state.stageEffects.chorusBurst = clamp(0.55 + heat * 0.55 + bassShare * 0.25, 0.45, 1.0);
     state.stageEffects.flash = Math.max(state.stageEffects.flash || 0, 0.42 + heat * 0.35);
-    audioEngine.playStageSfx('cheer');
+    // 🎙️ LIVE音源: the crowd is already in the recording, so only the light / penlight show fires
+    if (!isLiveSourceTrack(state.currentTrack)) audioEngine.playStageSfx('cheer');
     if (state.bassHapticsEnabled) vibrate([16, 30, 26]);
     const rect = sCanvas.getBoundingClientRect();
     const w = rect.width || 360;
@@ -11308,6 +11595,169 @@
   const LIVEMAX_FINAL_LS_KEY = 'sonic_galaxy_livemax_final_v1';
   const LYRICS_LS_KEY = 'sonic_galaxy_lyrics_v1';
 
+  // ============================================================================================
+  // 🎙️ LIVE音源モード & オリジナル⇄LIVEバージョン切替 (2026-12-29)
+  // --------------------------------------------------------------------------------------------
+  // 本物のLIVE録音は会場の残響・歓声・空気感がすでに音源に入っている。そこへ会場IRの残響を丸ごと重ねると
+  // 残響が二重になって濁るため、LIVE音源と判定した曲は残響(wet)・スラップ・初期反射を絞り、自動の歓声/
+  // 拍手挿入を止めて原音の空気感を活かす。判定は「曲名・ファイル名・アルバム名・会場名」＋「解析（静かな
+  // 区間の持ち上がり＝残響・歓声密度）」の自動判定、または1曲ごとの手動フラグ（自動判定より優先）。
+  // ============================================================================================
+  // NOTE: 「ライブ(?!ラリ)」— 既定のアルバム名「ローカルライブラリ」をLIVEと誤判定しないための先読み
+  const LIVE_SOURCE_NAME_RE = /(^|[^a-z])(live|acoustic|unplugged|concert|arena|hall|zepp|fes|festival|tour)([^a-z]|$)|ライブ(?!ラリ)|弾き語り|アコースティック|生演奏|コンサート|ホール|アリーナ|ドーム|スタジアム|武道館|フェス|会場|ツアー|zepp|billboard|blue\s*note|hollywood\s*bowl|red\s*rocks|sphere|musikverein|carnegie|albert\s*hall|concertgebouw|opera\s*house|elbphilharmonie|walt\s*disney|garden\s*theater/i;
+  const LIVE_SOURCE_ARTIST_RE = /(ライブ|弾き語り|アコースティック|live\s*(映像|音源|version|ver\.?|at|tour)|[\(\[（【]live[\)\]）】])/i;
+
+  function liveSourceAutoReason(track) {
+    if (!track) return null;
+    const collName = (track.collectionName && track.collectionName !== 'ローカルライブラリ') ? track.collectionName : '';
+    const nameText = [track.trackName, track.fileName, collName].filter(Boolean).join(' ');
+    if (LIVE_SOURCE_NAME_RE.test(nameText)) return 'name';
+    if (LIVE_SOURCE_ARTIST_RE.test(String(track.artistName || ''))) return 'name';
+    const prof = (state.songProfile && state.songProfile.trackId === track.id)
+      ? state.songProfile
+      : (state.songProfileCache && state.songProfileCache.get ? state.songProfileCache.get(track.id) : null);
+    if (prof && prof.liveHint) return 'analysis';
+    return null;
+  }
+
+  function isLiveSourceTrack(track) {
+    if (!track) return false;
+    const flag = (state.liveSourceFlags || {})[track.id];
+    if (flag === 'live') return true;
+    if (flag === 'studio') return false;
+    if (state.liveSourceMode === 'on') return true;
+    if (state.liveSourceMode === 'off') return false;
+    return !!liveSourceAutoReason(track);
+  }
+
+  // Normalised base title so "曲名 (Live at 東京ドーム)" and "曲名" are recognised as the same song
+  function versionBaseTitle(name) {
+    let s = String(name || '');
+    try { s = s.normalize('NFKC'); } catch (_) {}
+    s = s.toLowerCase();
+    s = s.replace(/[\(\[【（〈<「『][^\)\]】）〉>」』]*[\)\]】）〉>」』]/g, (m) => (
+      /(live|ライブ|弾き語り|acoustic|アコースティック|unplugged|remix|instrumental|off\s*vocal|karaoke|カラオケ|inst\b|ver\b|version|edit|short|tv|映像|音源)/i.test(m) ? ' ' : m
+    ));
+    s = s.replace(/\s*[-–—~〜]\s*(live|ライブ).*$/i, ' ');
+    s = s.replace(/(ライブ|live)\s*(映像|音源|version|ver\.?|at\b).*$/i, ' ');
+    s = s.replace(/\b(live|acoustic|unplugged|remix|instrumental|off\s*vocal|karaoke|inst\.?|ver\.?|version|edit)\b/gi, ' ');
+    s = s.replace(/(ライブ|弾き語り|アコースティック|生演奏|リミックス|インスト|カラオケ)(版|ver\.?|バージョン)?/g, ' ');
+    s = s.replace(/\s+/g, ' ').replace(/^[\s\-–—~・:：]+|[\s\-–—~・:：]+$/g, '');
+    return s;
+  }
+
+  function findVersionAlternate(track) {
+    if (!track) return null;
+    const lib = state.localLibrary || [];
+    const all = lib.length ? lib.concat(state.tracks || []) : (state.tracks || []);
+    const linkedId = (state.versionLinks || {})[track.id];
+    if (linkedId) {
+      const m = all.find((t) => t && t.id === linkedId);
+      if (m && m.id !== track.id) return m;
+    }
+    const key = versionBaseTitle(track.trackName);
+    if (!key || key.length < 2) return null;
+    const curLive = isLiveSourceTrack(track);
+    let best = null;
+    for (let i = 0; i < all.length; i++) {
+      const t = all[i];
+      if (!t || t.id === track.id) continue;
+      if (versionBaseTitle(t.trackName) !== key) continue;
+      if (isLiveSourceTrack(t) !== curLive) return t; // prefer the opposite type (original ⇄ LIVE)
+      if (!best) best = t;
+    }
+    return best;
+  }
+
+  async function switchTrackVersion(track) {
+    if (!track) return false;
+    const alt = findVersionAlternate(track);
+    if (!alt) { showToast('同じ曲の別バージョン（オリジナル/LIVE）は見つかりませんでした'); return false; }
+    try {
+      const idx = state.liveQueue.findIndex((t) => t && t.id === track.id);
+      if (idx >= 0) state.liveQueue[idx] = alt;
+      const cidx = state.constellation.findIndex((t) => t && t.id === track.id);
+      if (cidx >= 0) state.constellation[cidx] = alt;
+    } catch (_) {}
+    const isLive = isLiveSourceTrack(alt);
+    showToast(`${isLive ? '🎙️ LIVE音源' : '💿 オリジナル'}「${alt.trackName}」に切替`);
+    try { state.sessionLog.lastVersionSwitch = { from: track.trackName, to: alt.trackName, at: Date.now() }; } catch (_) {}
+    const ok = await playTrack(alt, { fromQueue: state.liveQueue.some((t) => t && t.id === alt.id) });
+    try { updateLiveSourceUI(true); } catch (_) {}
+    return ok;
+  }
+
+  function saveLiveSourcePrefs() {
+    try { saveLiveMaxFinalPrefs(); } catch (_) {}
+  }
+
+  function updateLiveSourceUI(force) {
+    try {
+      const t = state.currentTrack;
+      const tid = t ? t.id : '';
+      const isLive = isLiveSourceTrack(t);
+      const why = liveSourceAutoReason(t);
+      const flag = t ? (state.liveSourceFlags || {})[t.id] : null;
+      if (dom.liveSourceModePills) {
+        dom.liveSourceModePills.querySelectorAll('[data-live-source-mode]').forEach((b) => {
+          const on = (b.dataset.liveSourceMode || 'auto') === (state.liveSourceMode || 'auto');
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      if (dom.liveSourceReadout) {
+        if (!t) {
+          dom.liveSourceReadout.textContent = '🎙️ 曲を再生すると、LIVE録音かどうかを自動判定します（曲名・ファイル名・会場名＋音の残響密度）';
+        } else {
+          const srcTxt = isLive
+            ? (flag === 'live' ? '🎙️ LIVE音源（手動ON）' : (state.liveSourceMode === 'on' ? '🎙️ LIVE音源（全体設定：常にLIVE）' : (why === 'analysis' ? '🎙️ LIVE音源と判定（解析：残響・歓声が多め）' : '🎙️ LIVE音源と判定（曲名・会場名）')))
+            : (flag === 'studio' ? '💿 通常音源（手動）' : (state.liveSourceMode === 'off' ? '💿 通常音源（全体設定）' : '💿 通常音源'));
+          dom.liveSourceReadout.textContent = isLive
+            ? `${srcTxt}「${t.trackName}」— 会場IRの残響を約1/3に抑え、スラップ・初期反射も控えめ、自動の歓声/拍手は挿入しません（録音に含まれる会場の空気感をそのまま活かす）`
+            : `${srcTxt}「${t.trackName}」— 会場IRの残響・LIVE演出を通常どおり適用します`;
+        }
+      }
+      if (dom.liveSourceTrackBtn) {
+        dom.liveSourceTrackBtn.disabled = !t;
+        let lbl = '🎙️ この曲をLIVE音源として扱う（手動ON）';
+        if (!t) lbl = '🎙️ この曲をLIVE音源にする/解除（曲を再生すると使えます）';
+        else if (flag === 'live') lbl = '↩️ この曲のLIVE音源フラグを解除（自動判定に戻す）';
+        else if (flag === 'studio') lbl = '🎙️ この曲をLIVE音源として扱う（手動ON）';
+        else if (isLive) lbl = '💿 この曲を通常音源として扱う（手動OFF）';
+        dom.liveSourceTrackBtn.textContent = lbl;
+        dom.liveSourceTrackBtn.classList.toggle('active', isLive);
+        dom.liveSourceTrackBtn.setAttribute('aria-pressed', isLive ? 'true' : 'false');
+      }
+      const alt = findVersionAlternate(t);
+      if (dom.versionPairReadout) {
+        if (!t) dom.versionPairReadout.textContent = '🔄 曲を再生すると、同じ曲の別バージョン（オリジナル/LIVE）を探します';
+        else if (alt) dom.versionPairReadout.textContent = `🔄 別バージョンあり：「${alt.trackName}」${isLiveSourceTrack(alt) ? '（🎙️ LIVE音源）' : '（💿 オリジナル）'}${state.versionLinks[t.id] ? ' ・ 手動ペア' : ' ・ 自動ペア'} — ボタン1つで再生中の曲を入れ替えます`;
+        else dom.versionPairReadout.textContent = '🔄 同じ曲の別バージョンは見つかりませんでした（下のリストから手動でペア設定できます）';
+      }
+      if (dom.versionSwitchBtn) {
+        dom.versionSwitchBtn.disabled = !alt;
+        dom.versionSwitchBtn.textContent = alt ? `🔄 ${isLiveSourceTrack(alt) ? '🎙️ LIVE音源' : '💿 オリジナル'}に切替` : '🔄 別バージョンに切替';
+      }
+      if (dom.livePairSelect && (force || tid !== state._livePairUiTid)) {
+        state._livePairUiTid = tid;
+        const opts = ['<option value="">— ペアにする曲を選択 —</option>'];
+        const seen = {};
+        const addOpt = (x, tag) => {
+          if (!x || seen[x.id]) return;
+          seen[x.id] = 1;
+          opts.push(`<option value="${escapeHtml(x.id)}">${escapeHtml(tag)}${escapeHtml(x.trackName)}${x.artistName ? ' / ' + escapeHtml(x.artistName) : ''}</option>`);
+        };
+        if (t) {
+          const key = versionBaseTitle(t.trackName);
+          (state.localLibrary || []).forEach((x) => { if (x && x.id !== t.id && versionBaseTitle(x.trackName) === key) addOpt(x, '🎵 '); });
+          (state.localLibrary || []).forEach((x) => { if (x && x.id !== t.id) addOpt(x, ''); });
+        }
+        dom.livePairSelect.innerHTML = opts.join('');
+        if (t && (state.versionLinks || {})[t.id]) dom.livePairSelect.value = state.versionLinks[t.id];
+      }
+    } catch (_) {}
+  }
+
   // ---------------------------------------------------------------------
   // Personal EQ helpers
   // ---------------------------------------------------------------------
@@ -11335,7 +11785,10 @@
         exteriorAmbience: state.exteriorAmbience === 'off' ? 'off' : state.exteriorAmbience,
         exteriorVolume: state.exteriorState.volume,
         fullAutoEnabled: !!state.fullAutoEnabled,
-        fullAutoManual: Object.assign({}, state.fullAutoManual || {})
+        fullAutoManual: Object.assign({}, state.fullAutoManual || {}),
+        liveSourceMode: state.liveSourceMode || 'auto',
+        liveSourceFlags: Object.assign({}, state.liveSourceFlags || {}),
+        versionLinks: Object.assign({}, state.versionLinks || {})
       }));
     } catch (_) {}
   }
@@ -11357,6 +11810,17 @@
       if (isFinite(p.reverbTrim)) state.reverbTrim = clamp(Number(p.reverbTrim), -40, 40);
       if (typeof p.exteriorVolume === 'number') state.exteriorState.volume = clamp(p.exteriorVolume, 0, 1);
       if (typeof p.fullAutoEnabled === 'boolean') state.fullAutoEnabled = p.fullAutoEnabled;
+      if (p.liveSourceMode === 'auto' || p.liveSourceMode === 'on' || p.liveSourceMode === 'off') state.liveSourceMode = p.liveSourceMode;
+      if (p.liveSourceFlags && typeof p.liveSourceFlags === 'object') {
+        const f = {};
+        Object.keys(p.liveSourceFlags).forEach((k) => { const v = p.liveSourceFlags[k]; if (v === 'live' || v === 'studio') f[k] = v; });
+        state.liveSourceFlags = f;
+      }
+      if (p.versionLinks && typeof p.versionLinks === 'object') {
+        const l = {};
+        Object.keys(p.versionLinks).forEach((k) => { if (typeof p.versionLinks[k] === 'string' && p.versionLinks[k]) l[k] = p.versionLinks[k]; });
+        state.versionLinks = l;
+      }
       if (p.fullAutoManual && typeof p.fullAutoManual === 'object') {
         const man = {};
         Object.keys(p.fullAutoManual).forEach((k) => { if (p.fullAutoManual[k]) man[k] = true; });
@@ -12236,13 +12700,34 @@
   function stopExteriorAmbience(silent) {
     const es = state.exteriorState;
     if (es.tickTimer) { clearTimeout(es.tickTimer); es.tickTimer = null; }
-    try { if (es.nodes) { es.nodes.src.stop(); es.nodes.lfo.stop(); } } catch (_) {}
-    try {
-      if (es.nodes) {
-        ['src', 'bp', 'lp', 'gain', 'lfo', 'lfoGain'].forEach((k) => { try { es.nodes[k] && es.nodes[k].disconnect(); } catch (_) {} });
-      }
-    } catch (_) {}
+    const nodes = es.nodes;
     es.nodes = null;
+    if (nodes) {
+      // Fade the bed out over ~180 ms before stopping the source: cutting a running noise loop with
+      // src.stop() is a hard step from a non-zero sample to silence, which is heard as a "pop".
+      try {
+        const ctx = nodes.ctx || (audioEngine.sfxCtx || audioEngine.ctx);
+        const t = ctx.currentTime;
+        try {
+          nodes.gain.gain.cancelScheduledValues(t);
+          nodes.gain.gain.setValueAtTime(Math.max(0.0001, nodes.gain.gain.value), t);
+          nodes.gain.gain.linearRampToValueAtTime(0.0001, t + 0.18);
+        } catch (_) {}
+        try {
+          nodes.lfoGain.gain.cancelScheduledValues(t);
+          nodes.lfoGain.gain.setValueAtTime(Math.max(0.0001, nodes.lfoGain.gain.value), t);
+          nodes.lfoGain.gain.linearRampToValueAtTime(0.0001, t + 0.18);
+        } catch (_) {}
+        try { nodes.src.stop(t + 0.24); } catch (_) { try { nodes.src.stop(); } catch (__) {} }
+        try { nodes.lfo.stop(t + 0.24); } catch (_) { try { nodes.lfo.stop(); } catch (__) {} }
+        setTimeout(() => {
+          ['src', 'bp', 'lp', 'gain', 'lfo', 'lfoGain'].forEach((k) => { try { nodes[k] && nodes[k].disconnect(); } catch (_) {} });
+        }, 420);
+      } catch (_) {
+        try { nodes.src.stop(); nodes.lfo.stop(); } catch (__) {}
+        ['src', 'bp', 'lp', 'gain', 'lfo', 'lfoGain'].forEach((k) => { try { nodes[k] && nodes[k].disconnect(); } catch (_) {} });
+      }
+    }
     es.active = false;
     es.phase = 'off';
     if (!silent) { state.exteriorAmbience = 'off'; updateExteriorUI(); audioEngine.publishDebugState(); }
@@ -12323,15 +12808,26 @@
       const lpHz = prof.lp * (0.85 + vh * 0.3);
       const level = prof.gain * (0.8 + vh * 0.5) * clamp(es.volume, 0, 1) * (state.isPlaying ? 0.6 : 1);
       const dur = 3;
-      const len = Math.floor(ctx.sampleRate * dur);
-      const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+      const sr = ctx.sampleRate;
+      const len = Math.floor(sr * dur);
+      const fadeLen = Math.min(Math.floor(sr * 0.4), Math.floor(len * 0.25));
+      const buf = ctx.createBuffer(2, len, sr);
+      // Seamless loop: the noise bed is generated `fadeLen` samples longer than the loop and the HEAD is
+      // crossfaded (equal-power) with that continuation. The old 3 s buffer restarted with a value jump at
+      // the wrap point, which the band-pass rang out as a periodic "pop" every 3 seconds.
       for (let ch = 0; ch < 2; ch++) {
-        const d = buf.getChannelData(ch);
+        const src = new Float32Array(len + fadeLen);
         let last = 0;
-        for (let i = 0; i < len; i++) {
+        for (let i = 0; i < len + fadeLen; i++) {
           const white = Math.random() * 2 - 1;
           last = 0.97 * last + 0.03 * white; // slight low-pass for a softer "air" noise
-          d[i] = (white * 0.6 + last * 6) * 0.5;
+          src[i] = (white * 0.6 + last * 6) * 0.5;
+        }
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < len; i++) d[i] = src[i];
+        for (let i = 0; i < fadeLen; i++) {
+          const x = i / fadeLen;
+          d[i] = src[len + i] * Math.cos(x * Math.PI * 0.5) + src[i] * Math.sin(x * Math.PI * 0.5);
         }
       }
       const src = ctx.createBufferSource();
@@ -12342,16 +12838,20 @@
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass'; lp.frequency.value = lpHz;
       const gain = ctx.createGain();
-      gain.gain.value = Math.max(0.0001, level * (1 - prof.lfoDepth));
+      const t0 = ctx.currentTime;
+      // Fade in (no click when the ambience starts)
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0002, level * (1 - prof.lfoDepth)), t0 + 0.5);
       const lfo = ctx.createOscillator();
       lfo.frequency.value = prof.lfo;
       const lfoGain = ctx.createGain();
-      lfoGain.gain.value = Math.max(0.0001, level * prof.lfoDepth);
+      lfoGain.gain.setValueAtTime(0.0001, t0);
+      lfoGain.gain.linearRampToValueAtTime(Math.max(0.0002, level * prof.lfoDepth), t0 + 0.9);
       lfo.connect(lfoGain); lfoGain.connect(gain.gain);
       src.connect(bp); bp.connect(lp); lp.connect(gain); gain.connect(ctx.destination);
-      src.start();
-      lfo.start();
-      es.nodes = { src, bp, lp, gain, lfo, lfoGain };
+      src.start(t0);
+      lfo.start(t0);
+      es.nodes = { src, bp, lp, gain, lfo, lfoGain, ctx };
       es.active = true;
       es.phase = phase;
       state.exteriorAmbience = phase;
@@ -12608,9 +13108,11 @@
     }
     if (!man.reverbTrim) {
       const r = computeAutoReverbTrim(track, prof);
-      sa.reverbTrim = r.trim;
+      // 🎙️ LIVE音源: the hall reverb is already in the recording, so never add more — pull it back a little
+      const trim = isLiveSourceTrack(track) ? Math.min(r.trim, -8) : r.trim;
+      sa.reverbTrim = trim;
       sa.reverbWhy = r.why;
-      if (state.reverbTrim !== r.trim) { state.reverbTrim = r.trim; changed = true; }
+      if (state.reverbTrim !== trim) { state.reverbTrim = trim; changed = true; }
     }
     if (!man.crossfadeSec) {
       const x = computeAutoCrossfadeSec(bpm, prof);
@@ -12621,7 +13123,13 @@
     if (!man.penlight) sa.penlightColor = computeAutoPenlightColor(prof, track);
     sa.appliedAt = Date.now();
     if (opts.reason === 'track' || opts.reason === 'profile') {
-      fullAutoLog(`🎼 「${track.trackName}」${prof ? 'の解析完了 → この曲用に自動設定' : 'を再生 → 解析と同時に自動設定'}`);
+      // De-dupe: the same track is often applied twice in quick succession (start + analysis done)
+      const logKey = `${tid}|${prof ? 'p' : 't'}`;
+      const lastLog = state._fullAutoLastLog || (state._fullAutoLastLog = { key: '', at: 0 });
+      if (lastLog.key !== logKey || Date.now() - lastLog.at > 2500) {
+        lastLog.key = logKey; lastLog.at = Date.now();
+        fullAutoLog(`🎼 「${track.trackName}」${prof ? 'の解析完了 → この曲用に自動設定' : 'を再生 → 解析と同時に自動設定'}`);
+      }
     }
     try { updateLiveMaxFinalUI(); } catch (_) {}
     if (changed) {
@@ -12636,6 +13144,10 @@
   async function detectOutputProfile(reason) {
     if (!state.fullAutoEnabled) return null;
     if ((state.fullAutoManual || {}).outputProfile) return null;
+    // Re-entrancy guard: 'devicechange' fires in bursts (route change + Bluetooth connect) and overlapping
+    // runs would apply the profile twice and log duplicate lines.
+    if (state._outputDetectBusy) return null;
+    state._outputDetectBusy = true;
     let pick = 'auto';
     let why = '出力デバイスを判別できないため会場標準のまま（下のボタンで手動切替できます）';
     try {
@@ -12660,6 +13172,7 @@
         if (lat >= 0.08) { pick = 'headphone'; why = `Bluetooth推定（出力遅延 ${Math.round(lat * 1000)}ms）`; }
       }
     } catch (_) {}
+    state._outputDetectBusy = false;
     state.outputAuto = { detected: pick, reason: why, manual: false, at: Date.now() };
     if (state.outputProfile !== pick) {
       state.outputProfile = pick;
@@ -12907,6 +13420,7 @@
     state.monitorEnabled = state.monitorEnabled !== false;
     loadLiveMaxFinalPrefs();
     loadLyricsMap();
+    try { updateLiveSourceUI(true); } catch (_) {}
     // best call-practice score
     try {
       const best = JSON.parse(localStorage.getItem('sonic_galaxy_call_practice_v1') || 'null');
@@ -13103,6 +13617,68 @@
       updateReverbTrimUI();
       saveLiveMaxFinalPrefs();
       audioEngine.applyAcousticSettings();
+    });
+    // 🎙️ LIVE音源モード / オリジナル⇄LIVE切替 (2026-12-29)
+    if (dom.liveSourceModePills) dom.liveSourceModePills.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-live-source-mode]');
+      if (!b) return;
+      const m = b.dataset.liveSourceMode;
+      if (m !== 'auto' && m !== 'on' && m !== 'off') return;
+      state.liveSourceMode = m;
+      saveLiveSourcePrefs();
+      updateLiveSourceUI(true);
+      try { audioEngine.applyAcousticSettings(); } catch (_) {}
+      try { if (state.currentTrack) applySongFullAuto(state.currentTrack, { reason: 'liveSource' }); } catch (_) {}
+      try { syncPlayerUI(); } catch (_) {}
+      showToast(m === 'auto' ? '🎙️ LIVE音源：自動判定にしました' : m === 'on' ? '🎙️ LIVE音源：すべての曲をLIVE録音として扱います（残響控えめ）' : '💿 通常音源：LIVE音源判定をオフにしました');
+    });
+    if (dom.liveSourceTrackBtn) dom.liveSourceTrackBtn.addEventListener('click', () => {
+      const t = state.currentTrack;
+      if (!t) { showToast('曲を再生してから切り替えてください'); return; }
+      const cur = isLiveSourceTrack(t);
+      const flag = (state.liveSourceFlags || {})[t.id];
+      if (cur) {
+        // Currently live → manual "studio" override, unless it is already a manual "live" flag → clear it
+        if (flag === 'live') delete state.liveSourceFlags[t.id];
+        else state.liveSourceFlags[t.id] = 'studio';
+        showToast(`💿 「${t.trackName}」を通常音源として扱います（会場の残響・演出を通常どおり）`);
+      } else {
+        state.liveSourceFlags[t.id] = 'live';
+        showToast(`🎙️ 「${t.trackName}」をLIVE音源として扱います（残響を控えめ・自動歓声なし）`);
+      }
+      saveLiveSourcePrefs();
+      updateLiveSourceUI(true);
+      try { audioEngine.applyAcousticSettings(); } catch (_) {}
+      try { applySongFullAuto(t, { reason: 'liveSource' }); } catch (_) {}
+      try { syncPlayerUI(); } catch (_) {}
+    });
+    if (dom.versionSwitchBtn) dom.versionSwitchBtn.addEventListener('click', () => {
+      const t = state.currentTrack;
+      if (!t) return;
+      switchTrackVersion(t);
+    });
+    if (dom.livePairSetBtn) dom.livePairSetBtn.addEventListener('click', () => {
+      const t = state.currentTrack;
+      if (!t) { showToast('曲を再生してからペア設定してください'); return; }
+      const otherId = dom.livePairSelect ? dom.livePairSelect.value : '';
+      if (!otherId || otherId === t.id) { showToast('ペアにする別バージョンの曲を選んでください'); return; }
+      state.versionLinks[t.id] = otherId;
+      state.versionLinks[otherId] = t.id;
+      saveLiveSourcePrefs();
+      updateLiveSourceUI(true);
+      try { audioEngine.publishDebugState(); } catch (_) {}
+      showToast('🔗 オリジナル⇄LIVEの別バージョンとしてペア設定しました');
+    });
+    if (dom.livePairClearBtn) dom.livePairClearBtn.addEventListener('click', () => {
+      const t = state.currentTrack;
+      if (!t) return;
+      const otherId = (state.versionLinks || {})[t.id];
+      if (otherId) delete state.versionLinks[otherId];
+      delete state.versionLinks[t.id];
+      saveLiveSourcePrefs();
+      updateLiveSourceUI(true);
+      try { audioEngine.publishDebugState(); } catch (_) {}
+      showToast('🔗 手動ペア設定を解除しました（自動ペア検出に戻ります）');
     });
     if (dom.lmMonitorToggleBtn) dom.lmMonitorToggleBtn.addEventListener('click', () => {
       state.monitorEnabled = !(state.monitorEnabled !== false);

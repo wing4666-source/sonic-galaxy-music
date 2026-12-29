@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261229a" />
+  <link rel="stylesheet" href="styles.css?v=20261229b" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -416,6 +416,38 @@
             <button type="button" id="lmCountdownClearBtn" class="btn-ghost lm-countdown-btn">解除</button>
             <span id="lmCountdownDisplay" class="lm-countdown-display">開演時刻をセットするとカウントダウン開始</span>
           </div>
+        </div>
+
+        <!-- 🎙️ LIVE音源モード / オリジナル⇄LIVE切替 2026-12-29 -->
+        <div class="glass-card live-max-card" id="liveSourceCard">
+          <div class="card-head-row">
+            <div>
+              <h2 class="card-title">🎙️ LIVE音源モード ＆ オリジナル⇄LIVE切替</h2>
+              <p class="card-desc">本物のLIVE録音（LIVE映像から取り込んだ音声・ライブ盤）は、会場の残響や歓声がすでに音源に入っています。そのまま会場IRを重ねると残響が二重になって濁るため、<b>LIVE音源と判定した曲は残響を約1/3に抑え、自動の歓声・拍手・過剰な残響補正を控えて、録音の空気感をそのまま活かします</b>。判定は曲名・ファイル名・会場名と、解析した残響の多さから自動。1曲ごとに手動でON/OFFもできます。</p>
+            </div>
+          </div>
+          <div class="lm-section-label">🎚️ 判定モード（全体設定）</div>
+          <div id="liveSourceModePills" class="lmf-pills">
+            <button type="button" class="lmf-pill active" data-live-source-mode="auto" title="曲名・ファイル名・会場名と、解析した残響の多さから自動でLIVE音源を判定します">🤖 自動判定</button>
+            <button type="button" class="lmf-pill" data-live-source-mode="on" title="再生する曲をすべてLIVE音源として扱います（残響を控えめに）">🎙️ 常にLIVE音源</button>
+            <button type="button" class="lmf-pill" data-live-source-mode="off" title="LIVE音源判定を使わず、すべて通常音源として扱います">💿 常に通常音源</button>
+          </div>
+          <div id="liveSourceReadout" class="lmf-note">🎙️ 曲を再生すると、LIVE録音かどうかを自動判定します（曲名・ファイル名・会場名＋音の残響密度）</div>
+          <div class="lmf-actions">
+            <button type="button" id="liveSourceTrackBtn" class="toggle-pill" aria-pressed="false" title="いま再生中の曲だけ、LIVE音源として扱う／通常音源として扱うを手動で切り替えます">🎙️ この曲をLIVE音源にする/解除（曲を再生すると使えます）</button>
+          </div>
+          <div class="lm-section-label">🔄 同じ曲の オリジナル ⇄ LIVE音源 をワンタップ切替</div>
+          <div id="versionPairReadout" class="lmf-note">🔄 曲を再生すると、同じ曲の別バージョン（オリジナル/LIVE）を探します</div>
+          <div class="lmf-actions">
+            <button type="button" id="versionSwitchBtn" class="btn-outline lmf-mini-btn" disabled title="再生中の曲を、同じ曲のもう一方のバージョン（オリジナル⇄LIVE）に入れ替えます">🔄 別バージョンに切替</button>
+          </div>
+          <div class="lmf-row">
+            <label class="lmf-label" for="livePairSelect">🔗 手動ペア設定（この曲の別バージョン）</label>
+            <select id="livePairSelect" class="lm-countdown-input" aria-label="ペアにする別バージョンの曲"></select>
+            <button type="button" id="livePairSetBtn" class="btn-outline lmf-mini-btn">🔗 ペア設定</button>
+            <button type="button" id="livePairClearBtn" class="btn-ghost lmf-mini-btn">解除</button>
+          </div>
+          <div class="lmf-note">ℹ️ YouTubeなどのLIVE映像そのものは、アプリ内で直接再生・音響処理できません（配信元の制約）。LIVE映像の音声は端末に取り込み（ローカル音源）、この「LIVE音源モード」で再生すると会場の空気感を二重にせず聴けます。</div>
         </div>
 
         <!-- LIVE MAX FINAL 2026-12-29: crossfade / BPM DJ / personal EQ / hearing / head tracking / exterior ambience / output profile / monitor -->
@@ -1063,7 +1095,7 @@
       <div id="cpResult" class="cp-result"></div>
     </div>
   </div>
-  <script src="favorites-data.js?v=20261229a"></script>
-  <script src="app.js?v=20261229a"></script>
+  <script src="favorites-data.js?v=20261229b"></script>
+  <script src="app.js?v=20261229b"></script>
 </body>
 </html>
