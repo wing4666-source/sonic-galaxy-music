@@ -436,6 +436,12 @@ a {
   box-shadow: 0 0 8px var(--emerald);
 }
 
+.toggle-pill:disabled,
+.toggle-pill.disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 /* Galaxy Stage Canvas */
 .galaxy-stage-wrap {
   position: relative;

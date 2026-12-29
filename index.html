@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261229b" />
+  <link rel="stylesheet" href="styles.css?v=20261229c" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -553,11 +553,14 @@
           <div class="card-head-row">
             <div>
               <h2 class="card-title">🎤 歌詞リアルタイム表示</h2>
-              <p class="card-desc">LRCファイルを読み込むか、ローカル曲に埋め込まれた歌詞（ID3 USLT / M4A ©lyr / FLAC LYRICS）を自動で表示。再生に合わせて現在の行がハイライトされます。</p>
+              <p class="card-desc">LRCファイルを読み込むか、ローカル曲に埋め込まれた歌詞（ID3 USLT / M4A ©lyr / FLAC LYRICS）を自動で表示。埋め込みが無い曲も、再生するとオンライン歌詞DB「LRCLIB」から自動で取得して同期表示します（日本語曲名は英語表記の別名でも検索）。取得した歌詞は端末に保存され、オフラインでも表示できます。</p>
             </div>
           </div>
           <div class="live-max-toggles">
             <button type="button" id="lmLyricsBtn" class="toggle-pill active" aria-pressed="true">🎤 歌詞リアルタイム表示 ON</button>
+            <button type="button" id="lyricsAutoBtn" class="toggle-pill active" aria-pressed="true">🌐 歌詞を自動取得 ON</button>
+            <button type="button" id="lyricsRefetchBtn" class="toggle-pill">🔄 歌詞を再取得</button>
+            <button type="button" id="lyricsWrongBtn" class="toggle-pill" disabled>🙅 この歌詞は違う</button>
           </div>
           <div class="lyrics-actions">
             <button type="button" id="lyricsLoadBtn" class="btn-outline lmf-mini-btn">📄 LRCファイルを読み込む</button>
@@ -569,8 +572,9 @@
               <button type="button" id="lyricsOffsetPlus" class="btn-ghost lmf-mini-btn" title="歌詞のタイミングを0.5秒遅らせる">+0.5s</button>
             </span>
           </div>
+          <div id="lyricsFetchStatus" class="lmf-note hidden"></div>
           <div id="lyricsNowPlaying" class="lmf-note">曲を再生すると、その曲の歌詞を表示します</div>
-          <div id="lyricsEmpty" class="lyrics-empty">歌詞はまだありません — 再生中の曲に「LRCファイルを読み込む」で歌詞を追加できます（ローカル曲は埋め込み歌詞を自動取得）</div>
+          <div id="lyricsEmpty" class="lyrics-empty">歌詞はまだありません — 再生すると埋め込み歌詞を探し、無ければオンライン歌詞DB（LRCLIB）から自動で取得します。手動で追加したいときは「LRCファイルを読み込む」。</div>
           <div id="lyricsDisplay" class="lyrics-display" aria-live="polite"></div>
         </div>
         <!-- Venue Acoustic & Lighting Presets -->
@@ -1095,7 +1099,7 @@
       <div id="cpResult" class="cp-result"></div>
     </div>
   </div>
-  <script src="favorites-data.js?v=20261229b"></script>
-  <script src="app.js?v=20261229b"></script>
+  <script src="favorites-data.js?v=20261229c"></script>
+  <script src="app.js?v=20261229c"></script>
 </body>
 </html>

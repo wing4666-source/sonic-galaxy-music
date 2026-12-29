@@ -910,12 +910,14 @@
     headState: { active: false, permission: 'unknown', yawDeg: 0, pan: 0, events: 0, baseAlpha: null },
     // 4) Lyrics (LRC / embedded)
     lyricsEnabled: true,
+    lyricsAutoFetch: true,    // auto-fetch lyrics from LRCLIB for local tracks without embedded lyrics
     lyricsMap: {},            // trackId -> { lrc, source }
     lyricsTrackId: null,
     lyricsLines: [],
     lyricsSynced: false,
     lyricsIndex: -1,
     lyricsSource: 'none',
+    lyricsFetch: { status: 'idle', query: '', trackId: null, candidates: [], candIdx: -1 },
     // 5) BPM analysis + auto DJ
     bpmAutoDjEnabled: true,
     bpmCache: new Map(),
@@ -1312,6 +1314,10 @@
     lyricsFileInput: $('lyricsFileInput'),
     lyricsClearBtn: $('lyricsClearBtn'),
     lyricsNowPlaying: $('lyricsNowPlaying'),
+    lyricsAutoBtn: $('lyricsAutoBtn'),
+    lyricsRefetchBtn: $('lyricsRefetchBtn'),
+    lyricsWrongBtn: $('lyricsWrongBtn'),
+    lyricsFetchStatus: $('lyricsFetchStatus'),
     lyricsOffsetMinus: $('lyricsOffsetMinus'),
     lyricsOffsetPlus: $('lyricsOffsetPlus'),
     lyricsOffsetVal: $('lyricsOffsetVal'),
@@ -3609,12 +3615,18 @@
           },
           lyrics: {
             enabled: !!state.lyricsEnabled,
+            autoFetch: !!state.lyricsAutoFetch,
             trackId: state.lyricsTrackId,
             lineCount: state.lyricsLines ? state.lyricsLines.length : 0,
             index: state.lyricsIndex,
             synced: !!state.lyricsSynced,
             source: state.lyricsSource,
-            savedCount: Object.keys(state.lyricsMap || {}).length
+            savedCount: Object.keys(state.lyricsMap || {}).length,
+            fetchStatus: (state.lyricsFetch && state.lyricsFetch.status) || 'idle',
+            fetchQuery: (state.lyricsFetch && state.lyricsFetch.query) || '',
+            candidateCount: (state.lyricsFetch && state.lyricsFetch.candidateCount) || 0,
+            candIdx: (state.lyricsFetch && state.lyricsFetch.candIdx) || 0,
+            candidates: (state.lyricsFetch && state.lyricsFetch.candidates) || []
           },
           bpm: {
             autoDj: !!state.bpmAutoDjEnabled,
@@ -5229,7 +5241,7 @@
   // Local Audio Library (Device Files: MP3 / M4A / Opus / WebM / FLAC)
   // -----------------------------
   const LOCAL_DB_NAME = 'sonic_galaxy_local_audio_v1';
-  const LOCAL_DB_VERSION = 1;
+  const LOCAL_DB_VERSION = 2;
   const LOCAL_AUDIO_EXT = /\.(mp3|m4a|mp4|aac|opus|ogg|oga|webm|weba|flac|wav|mka)$/i;
 
   function getSpotPlayLabel(track) {
@@ -5262,6 +5274,7 @@
         const db = req.result;
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('lyrics')) db.createObjectStore('lyrics', { keyPath: 'id' });
       };
       req.onsuccess = () => { state.localDb = req.result; resolve(req.result); };
       req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
@@ -11779,6 +11792,7 @@
         hearingEnabled: !!state.hearingEnabled,
         hearingComp: state.hearingComp,
         lyricsEnabled: !!state.lyricsEnabled,
+        lyricsAutoFetch: !!state.lyricsAutoFetch,
         bpmAutoDjEnabled: !!state.bpmAutoDjEnabled,
         outputProfile: state.outputProfile,
         reverbTrim: state.reverbTrim,
@@ -11805,6 +11819,7 @@
       if (typeof p.hearingEnabled === 'boolean') state.hearingEnabled = p.hearingEnabled;
       if (Array.isArray(p.hearingComp) && p.hearingComp.length === 5) state.hearingComp = p.hearingComp.map((v) => clamp(Number(v) || 0, 0, 9));
       if (typeof p.lyricsEnabled === 'boolean') state.lyricsEnabled = p.lyricsEnabled;
+      if (typeof p.lyricsAutoFetch === 'boolean') state.lyricsAutoFetch = p.lyricsAutoFetch;
       if (typeof p.bpmAutoDjEnabled === 'boolean') state.bpmAutoDjEnabled = p.bpmAutoDjEnabled;
       if (typeof p.outputProfile === 'string') state.outputProfile = p.outputProfile;
       if (isFinite(p.reverbTrim)) state.reverbTrim = clamp(Number(p.reverbTrim), -40, 40);
@@ -11839,7 +11854,7 @@
       const obj = {};
       Object.keys(state.lyricsMap || {}).forEach((k) => {
         const v = state.lyricsMap[k];
-        if (v && v.lrc) obj[k] = { lrc: String(v.lrc).slice(0, 20000), source: v.source || 'lrc', name: v.name || '' };
+        if (v && v.lrc) obj[k] = { lrc: String(v.lrc).slice(0, 20000), source: v.source || 'lrc', name: v.name || '', lrclibId: v.lrclibId || null, fetchedAt: v.fetchedAt || 0 };
       });
       localStorage.setItem(LYRICS_LS_KEY, JSON.stringify(obj));
     } catch (_) {}
@@ -11853,7 +11868,7 @@
         const merged = {};
         Object.keys(obj).forEach((k) => {
           const v = obj[k];
-          if (v && v.lrc) merged[k] = { lrc: String(v.lrc), source: v.source || 'lrc', name: v.name || '' };
+          if (v && v.lrc) merged[k] = { lrc: String(v.lrc), source: v.source || 'lrc', name: v.name || '', lrclibId: v.lrclibId || null, fetchedAt: v.fetchedAt || 0 };
         });
         state.lyricsMap = Object.assign(merged, state.lyricsMap || {});
       }
@@ -11905,8 +11920,17 @@
     if (!track) return;
     state.lyricsOffsetSec = state.lyricsOffsetSec || 0;
     const entry = state.lyricsMap[track.id] || state.lyricsMap['__default__'];
+    const isCurrent = !!(state.currentTrack && state.currentTrack.id === track.id);
+    const fs = state.lyricsFetch || (state.lyricsFetch = { status: 'idle', query: '', trackId: null, candidates: [], candIdx: -1 });
     if (entry && entry.lrc) {
       applyLyricsText(entry.lrc, entry.source || 'lrc', entry.name || track.trackName);
+      if (entry.source === 'lrclib' || entry.source === 'lrclib-plain') {
+        fs.trackId = track.id; fs.status = 'cached'; fs.query = entry.name || ''; fs.candidates = []; fs.candIdx = 0; fs.candidateCount = 0;
+        state._lyricsCandItems = [];
+      } else {
+        fs.trackId = track.id; fs.status = 'idle'; fs.query = ''; fs.candidates = []; fs.candIdx = -1; fs.candidateCount = 0;
+        state._lyricsCandItems = [];
+      }
     } else {
       state.lyricsTrackId = track.id;
       state.lyricsLines = [];
@@ -11915,7 +11939,27 @@
       state.lyricsSource = 'none';
       renderLyrics();
       updateLyricsNowPlaying();
+      state._lyricsCandItems = [];
+      fs.trackId = track.id; fs.candidates = []; fs.candIdx = -1; fs.candidateCount = 0;
+      const q = `${(track.artistName && track.artistName !== 'ローカル音源' ? track.artistName + ' - ' : '')}${track.trackName || ''}`;
+      fs.query = q;
+      if (!state.lyricsAutoFetch) {
+        fs.status = 'off';
+      } else if (isCurrent && shouldAutoFetchLyrics(track)) {
+        fs.status = 'searching';
+        try {
+          Promise.resolve(tryAutoFetchLyrics(track)).then((ok) => {
+            if (!ok && lyricsFetchInFlight === 0 && state.lyricsFetch && state.lyricsFetch.status === 'searching') {
+              state.lyricsFetch.status = 'idle';
+              updateLyricsFetchUI();
+            }
+          }).catch(() => {});
+        } catch (_) {}
+      } else {
+        fs.status = 'idle';
+      }
     }
+    updateLyricsFetchUI();
     audioEngine.publishDebugState();
   }
   function renderLyrics() {
@@ -11974,7 +12018,11 @@
       dom.lyricsNowPlaying.textContent = '曲を再生すると、その曲の歌詞を表示します';
       return;
     }
-    const srcTxt = state.lyricsSource === 'embedded' ? '埋め込み歌詞' : state.lyricsSource === 'lrc' ? 'LRC' : state.lyricsSource === 'default' ? '共通LRC' : '歌詞なし';
+    const srcTxt = state.lyricsSource === 'embedded' ? '埋め込み歌詞'
+      : state.lyricsSource === 'lrc' ? 'LRC'
+      : state.lyricsSource === 'lrclib' ? '🌐 LRCLIB（自動取得・同期）'
+      : state.lyricsSource === 'lrclib-plain' ? '🌐 LRCLIB（自動取得・同期なし）'
+      : state.lyricsSource === 'default' ? '共通LRC' : '歌詞なし';
     const n = state.lyricsLines ? state.lyricsLines.length : 0;
     dom.lyricsNowPlaying.textContent = `♪ ${t.trackName} — ${srcTxt}${n ? `（${n}行${state.lyricsSynced ? '・同期' : '・自動送り'}）` : ''}`;
   }
@@ -12002,15 +12050,434 @@
     const key = state.currentTrack ? state.currentTrack.id : null;
     if (key && state.lyricsMap[key]) { delete state.lyricsMap[key]; saveLyricsMap(); }
     if (state.lyricsMap['__default__']) { delete state.lyricsMap['__default__']; saveLyricsMap(); }
+    if (key) {
+      // Remember the explicit "clear" so auto-fetch does not immediately bring the same lyrics back
+      try { (state.lyricsNoAuto || (state.lyricsNoAuto = new Set())).add(key); } catch (_) {}
+      if (state.localDbAvailable) { try { idbDelete('lyrics', key).catch(() => {}); } catch (_) {} }
+    }
     state.lyricsLines = [];
     state.lyricsSynced = false;
     state.lyricsIndex = -1;
     state.lyricsSource = 'none';
+    state._lyricsCandItems = [];
+    if (state.lyricsFetch) { state.lyricsFetch.status = 'idle'; state.lyricsFetch.candidates = []; state.lyricsFetch.candIdx = -1; state.lyricsFetch.candidateCount = 0; }
     renderLyrics();
     updateLyricsNowPlaying();
+    updateLyricsFetchUI();
     audioEngine.publishDebugState();
     showToast('🎤 この曲の歌詞表示をクリアしました');
   }
+
+  // ---------------------------------------------------------------------
+  // 4b) Online lyrics auto-fetch — LRCLIB (free, keyless, CORS-enabled) + iTunes English alias
+  // ---------------------------------------------------------------------
+  const LYRICS_FETCH_TIMEOUT_MS = 9000;
+  const LYRICS_MIN_CHARS = 12;
+  const lyricsAutoTried = new Map(); // trackId -> last auto attempt timestamp (session)
+  let lyricsFetchSeq = 0;
+  let lyricsFetchInFlight = 0;
+
+  function lyricsIsGenericArtist(name) {
+    const a = String(name || '').trim();
+    if (!a) return true;
+    return /^(ローカル音源|ローカルライブラリ|不明|未知|unknown|unknown artist|various artists|va|no artist|none|null)$/i.test(a);
+  }
+  function lyricsIsGenericAlbum(name) {
+    const a = String(name || '').trim();
+    if (!a) return true;
+    return /^(ローカルライブラリ|不明|unknown|unknown album)$/i.test(a);
+  }
+  // Guess { title, artist, album, durationSec } from tags → filename "アーティスト - 曲名"
+  function lyricsTrackMeta(track) {
+    if (!track) return null;
+    let title = String(track.trackName || '').trim();
+    let artist = String(track.artistName || '').trim();
+    let album = String(track.collectionName || '').trim();
+    if (lyricsIsGenericArtist(artist)) artist = '';
+    if (lyricsIsGenericAlbum(album)) album = '';
+    if (!title) return null;
+    // "Artist - Title" style name with no usable artist tag
+    if (!artist) {
+      const m = title.match(/^(.{1,60}?)\s*[-–—]\s*(.{1,80})$/);
+      if (m && m[1] && m[2]) { artist = m[1].trim(); title = m[2].trim(); }
+    }
+    // Strip leading track numbers "01. / 01 - "
+    title = title.replace(/^\d{1,3}\s*[\.\-–—]\s*/, '').trim() || title;
+    const dms = Number(track.durationMs) || 0;
+    const durationSec = dms > 1000 ? Math.round(dms / 1000) : null;
+    return { title, artist, album, durationSec };
+  }
+  function lyricsQueryVariants(meta) {
+    const out = [];
+    const push = (t, a) => {
+      const tt = String(t || '').replace(/\s+/g, ' ').trim();
+      const aa = String(a || '').replace(/\s+/g, ' ').trim();
+      if (!tt) return;
+      const key = `${tt}|${aa}`.toLowerCase();
+      if (out.some((v) => `${v.track}|${v.artist}`.toLowerCase() === key)) return;
+      out.push({ track: tt, artist: aa });
+    };
+    const cleaned = cleanYtTitleForItunes(meta.title) || meta.title;
+    push(cleaned, meta.artist);
+    if (meta.title !== cleaned) push(meta.title, meta.artist);
+    const base = versionBaseTitle(cleaned);
+    if (base && base.length >= 2) push(base, meta.artist);
+    return out;
+  }
+  async function lrclibRequest(path, params) {
+    const qs = Object.keys(params || {})
+      .filter((k) => params[k] !== '' && params[k] != null)
+      .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`)
+      .join('&');
+    const url = `https://lrclib.net/api/${path}${qs ? '?' + qs : ''}`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), LYRICS_FETCH_TIMEOUT_MS) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (res.status === 404) return { notFound: true };
+      if (!res.ok) throw new Error(`LRCLIB HTTP ${res.status}`);
+      const data = await res.json();
+      return { data, url };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+  // Ask iTunes (US store, Latin script) for the English/romaji alias of a Japanese-titled song
+  async function lyricsEnglishAlias(meta) {
+    if (!meta || !meta.title) return null;
+    const term = `${meta.title} ${meta.artist || ''}`.trim();
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=8&country=US`;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), LYRICS_FETCH_TIMEOUT_MS) : null;
+    let data;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) return null;
+      data = await res.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    const results = Array.isArray(data && data.results) ? data.results : [];
+    const bad = /(karaoke|instrumental|off\s*vocal|cover|tribute|orgel|music box|オルゴール|カラオケ|伴奏|インスト|ヒーリング)/i;
+    let best = null;
+    let bestScore = -1e9;
+    for (const r of results) {
+      const tn = String(r.trackName || '').trim();
+      const an = String(r.artistName || '').trim();
+      if (!tn || !an) continue;
+      if (bad.test(tn) || bad.test(an) || bad.test(String(r.collectionName || ''))) continue;
+      // Only Latin-script aliases count as an alias
+      if (/[^\x00-\x7F]/.test(tn)) continue;
+      if (!/[A-Za-z]{2,}/.test(tn)) continue;
+      let score = 0;
+      if (r.trackTimeMillis && meta.durationSec) {
+        score -= Math.min(60, Math.abs(Math.round(r.trackTimeMillis / 1000) - meta.durationSec));
+      }
+      if (/J-Pop|Pop|Anime|Rock/i.test(String(r.primaryGenreName || ''))) score += 3;
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          track: tn,
+          artist: an,
+          album: String(r.collectionName || ''),
+          durationSec: r.trackTimeMillis ? Math.round(r.trackTimeMillis / 1000) : null
+        };
+      }
+    }
+    return best;
+  }
+  function scoreLyricsCandidate(item, meta) {
+    if (!item || !meta) return -1e9;
+    let score = 0;
+    const itTitle = normalizeSearchText(item.trackName || '');
+    const itArtist = normalizeSearchText(item.artistName || '');
+    const mTitle = normalizeSearchText(meta.title);
+    const mBase = normalizeSearchText(versionBaseTitle(meta.title) || meta.title);
+    const mArtist = normalizeSearchText(meta.artist || '');
+    if (itTitle) {
+      if (itTitle === mTitle || itTitle === mBase) score += 40;
+      else if (mTitle.length >= 3 && (itTitle.includes(mTitle) || mTitle.includes(itTitle))) score += 24;
+      else if (mBase.length >= 3 && (itTitle.includes(mBase) || mBase.includes(itTitle))) score += 22;
+    }
+    if (itArtist && mArtist) {
+      if (itArtist === mArtist) score += 30;
+      else if (itArtist.includes(mArtist) || mArtist.includes(itArtist)) score += 18;
+    }
+    const lrc = String(item.syncedLyrics || '').trim();
+    const plain = String(item.plainLyrics || '').trim();
+    if (lrc) score += 25; else if (plain) score += 5;
+    if (item.instrumental) score -= 100;
+    if (typeof item.duration === 'number' && meta.durationSec) {
+      const diff = Math.abs(item.duration - meta.durationSec);
+      if (diff <= 3) score += 30;
+      else if (diff <= 8) score += 12;
+      else if (diff > 25) score -= 25;
+    }
+    const liveRe = /(live|ライブ|acoustic|弾き語り|unplugged)/i;
+    const tLive = liveRe.test(meta.title);
+    const cLive = liveRe.test(item.trackName || '') || liveRe.test(item.albumName || '');
+    if (tLive !== cLive) score -= 6;
+    // Prefer the original studio album over compilations / chart playlists when everything else ties
+    if (/(hits|chart|compilation|playlist|best of|best\b|collection|anthology|top \d+|mix|karaoke|オムニバス|ベスト)/i.test(String(item.albumName || ''))) score -= 4;
+    return score;
+  }
+  function lrclibAcceptCandidate(item) {
+    if (!item || item.id == null) return false;
+    if (item.instrumental) return false;
+    const lrc = String(item.syncedLyrics || '').trim();
+    const plain = String(item.plainLyrics || '').trim();
+    if (!lrc && !plain) return false;
+    if ((lrc || plain).length < LYRICS_MIN_CHARS) return false;
+    return true;
+  }
+  async function lrclibCollectCandidates(track, meta, opts = {}) {
+    const out = [];
+    const seen = new Set();
+    const add = (item) => {
+      if (!lrclibAcceptCandidate(item)) return;
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      out.push(item);
+    };
+    const variants = lyricsQueryVariants(meta);
+    // NOTE: LRCLIB /api/get returns HTTP 404 whenever a song is not registered (which browsers log as a
+    // console error), so candidates are collected with /api/search only — it returns full records
+    // including syncedLyrics / plainLyrics / duration, and scoring picks the best exact match.
+    // 1) /api/search by track_name + artist_name
+    for (const v of variants) {
+      if (out.length >= 8) break;
+      try {
+        const r = v.artist
+          ? await lrclibRequest('search', { track_name: v.track, artist_name: v.artist })
+          : await lrclibRequest('search', { q: v.track });
+        if (r && Array.isArray(r.data)) r.data.slice(0, 15).forEach(add);
+      } catch (_) {}
+    }
+    // 2) free-text search
+    if (out.length < 3) {
+      for (const v of variants.slice(0, 2)) {
+        try {
+          const r = await lrclibRequest('search', { q: `${v.track} ${v.artist}`.trim() });
+          if (r && Array.isArray(r.data)) r.data.slice(0, 12).forEach(add);
+        } catch (_) {}
+      }
+    }
+    // 3) English alias fallback (e.g. ベテルギウス → BETELGEUSE / Yuuri)
+    if (out.length < 3 && !opts.skipAlias) {
+      let alias = null;
+      try { alias = await lyricsEnglishAlias(meta); } catch (_) { alias = null; }
+      if (alias && alias.track && alias.artist) {
+        try {
+          const r = await lrclibRequest('search', { track_name: alias.track, artist_name: alias.artist });
+          if (r && Array.isArray(r.data)) r.data.slice(0, 15).forEach(add);
+        } catch (_) {}
+        if (out.length < 2) {
+          try {
+            const r = await lrclibRequest('search', { q: `${alias.track} ${alias.artist}`.trim() });
+            if (r && Array.isArray(r.data)) r.data.slice(0, 12).forEach(add);
+          } catch (_) {}
+        }
+      }
+    }
+    return out;
+  }
+  function shouldAutoFetchLyrics(track) {
+    if (!track) return false;
+    if (track.source === 'local_file') return true;
+    const dur = Number(track.durationMs) || 0;
+    return dur >= 60000;
+  }
+  function updateLyricsFetchUI() {
+    if (dom.lyricsAutoBtn) {
+      dom.lyricsAutoBtn.classList.toggle('active', !!state.lyricsAutoFetch);
+      dom.lyricsAutoBtn.setAttribute('aria-pressed', String(!!state.lyricsAutoFetch));
+      dom.lyricsAutoBtn.textContent = `🌐 歌詞を自動取得 ${state.lyricsAutoFetch ? 'ON' : 'OFF'}`;
+    }
+    const fs = state.lyricsFetch || { status: 'idle' };
+    const st = dom.lyricsFetchStatus;
+    if (st) {
+      let txt = '';
+      if (fs.status === 'searching') {
+        txt = `🔎 オンライン歌詞DB（LRCLIB）を検索中… ${fs.query || ''}`.trim();
+      } else if (fs.status === 'found') {
+        const c = Number(fs.candidateCount) || 0;
+        txt = `🌐 LRCLIBで発見：${fs.query || ''}${c > 1 ? `（候補 ${(fs.candIdx | 0) + 1}/${c}）` : ''}`;
+      } else if (fs.status === 'cached') {
+        txt = `📦 保存済みの歌詞を使用中（オフラインOK）：${fs.query || ''}`;
+      } else if (fs.status === 'notfound') {
+        txt = `🔍 LRCLIBに一致する歌詞が見つかりませんでした${fs.query ? `：${fs.query}` : ''}`;
+      } else if (fs.status === 'error') {
+        txt = '⚠ 歌詞DB（LRCLIB）に接続できませんでした — オフラインか通信が遮断されています';
+      } else if (!state.lyricsAutoFetch || fs.status === 'off') {
+        txt = '🌐 歌詞の自動取得はOFFです — 「🔄 歌詞を再取得」で手動検索できます';
+      } else if (fs.status === 'idle' && state.lyricsAutoFetch) {
+        txt = '🌐 再生すると、埋め込み歌詞が無い曲はオンライン歌詞DB（LRCLIB）から自動で取得します';
+      }
+      if (!state.lyricsAutoFetch && txt && !/^🌐 歌詞の自動取得はOFF/.test(txt)) txt = `🌐 自動取得OFF／${txt}`;
+      st.textContent = txt;
+      st.classList.toggle('hidden', !txt);
+    }
+    if (dom.lyricsWrongBtn) {
+      const hasOnline = state.lyricsSource === 'lrclib' || state.lyricsSource === 'lrclib-plain';
+      dom.lyricsWrongBtn.disabled = !hasOnline;
+      dom.lyricsWrongBtn.classList.toggle('disabled', !hasOnline);
+    }
+  }
+  function applyOnlineLyrics(track, item, meta, list, opts = {}) {
+    const lrc = String(item.syncedLyrics || '').trim();
+    const plain = String(item.plainLyrics || '').trim();
+    const text = lrc || plain;
+    if (!text) return false;
+    const source = lrc ? 'lrclib' : 'lrclib-plain';
+    const name = `LRCLIB: ${item.artistName || meta.artist || ''} - ${item.trackName || meta.title || ''}`.replace(/\s+-\s+$/, '').trim();
+    const entry = { lrc: text, source, name, lrclibId: item.id || null, fetchedAt: Date.now() };
+    state.lyricsMap[track.id] = entry;
+    saveLyricsMap();
+    if (state.localDbAvailable !== false) {
+      try {
+        idbPut('lyrics', {
+          id: track.id, lrc: text, source, name, lrclibId: entry.lrclibId, fetchedAt: entry.fetchedAt,
+          trackName: track.trackName || '', artistName: track.artistName || ''
+        }).catch(() => {});
+      } catch (_) {}
+    }
+    const isCurrent = !!(state.currentTrack && state.currentTrack.id === track.id);
+    if (isCurrent) {
+      applyLyricsText(text, source, name);
+      state.lyricsTrackId = track.id;
+      updateLyricsFetchUI();
+    }
+    const lines = state.lyricsLines ? state.lyricsLines.length : 0;
+    const who = `${item.artistName || meta.artist || ''} - ${item.trackName || meta.title || ''}`;
+    if (opts.silent) { /* no toast (e.g. candidate switch already toasts) */ }
+    else if (opts.manual) showToast(`🌐 歌詞を取得しました（LRCLIB：${who}${lrc ? '・同期あり' : '・同期なし'}${isCurrent ? `・${lines}行` : ''}）`);
+    else showToast(`🌐 歌詞を自動取得しました（LRCLIB：${who}${isCurrent && lines ? `・${lines}行` : ''}）`);
+    return true;
+  }
+  async function fetchLyricsOnline(track, opts = {}) {
+    lyricsFetchInFlight += 1;
+    try {
+      return await fetchLyricsOnlineInner(track, opts);
+    } finally {
+      lyricsFetchInFlight = Math.max(0, lyricsFetchInFlight - 1);
+    }
+  }
+  async function fetchLyricsOnlineInner(track, opts = {}) {
+    if (!track) return false;
+    const meta = lyricsTrackMeta(track);
+    const fs = state.lyricsFetch || (state.lyricsFetch = { status: 'idle', query: '', trackId: null, candidates: [], candIdx: -1 });
+    if (!meta) return false;
+    const seq = ++lyricsFetchSeq;
+    const isCurrent = () => !!(state.currentTrack && state.currentTrack.id === track.id);
+    const label = `${meta.artist ? meta.artist + ' - ' : ''}${meta.title}`;
+    if (isCurrent()) {
+      fs.trackId = track.id; fs.status = 'searching'; fs.query = label; fs.candidates = []; fs.candIdx = -1; fs.candidateCount = 0;
+      updateLyricsFetchUI();
+    }
+    let items = [];
+    let failed = false;
+    try {
+      items = await lrclibCollectCandidates(track, meta, opts);
+    } catch (_) { failed = true; items = []; }
+    if (seq !== lyricsFetchSeq) return false; // superseded by a newer lookup
+    if (opts.excludeId) items = items.filter((it) => it.id !== opts.excludeId);
+    if (!items.length) {
+      if (isCurrent()) {
+        fs.trackId = track.id; fs.status = failed ? 'error' : 'notfound'; fs.query = label; fs.candidates = []; fs.candIdx = -1; fs.candidateCount = 0;
+        updateLyricsFetchUI();
+      }
+      if (opts.manual) showToast(failed ? '⚠ 歌詞DB（LRCLIB）に接続できませんでした' : `🔍 歌詞が見つかりませんでした${opts.excludeId ? '（他の候補もなし）' : ''}`);
+      return false;
+    }
+    const scored = items.map((it) => ({ it, s: scoreLyricsCandidate(it, meta) }));
+    scored.sort((a, b) => b.s - a.s);
+    const list = scored.map((x) => x.it);
+    const best = list[0];
+    if (isCurrent()) {
+      state._lyricsCandItems = list;
+      state._lyricsMeta = meta;
+      fs.trackId = track.id; fs.status = 'found'; fs.candIdx = 0; fs.candidateCount = list.length;
+      fs.candidates = scored.slice(0, 8).map((x) => ({
+        id: x.it.id, trackName: x.it.trackName || '', artistName: x.it.artistName || '', albumName: x.it.albumName || '',
+        duration: x.it.duration || null, synced: !!x.it.syncedLyrics, score: Math.round(x.s)
+      }));
+      fs.query = `${best.artistName || ''} - ${best.trackName || ''}`.replace(/^\s+-\s+|\s+-\s+$/g, '').trim() + (best.duration ? ` (${best.duration}s)` : '');
+    }
+    const ok = applyOnlineLyrics(track, best, meta, list, opts);
+    if (isCurrent()) updateLyricsFetchUI();
+    audioEngine.publishDebugState();
+    return ok;
+  }
+  async function tryAutoFetchLyrics(track, opts = {}) {
+    if (!track || !track.id) return false;
+    if (!state.lyricsAutoFetch && !opts.force) return false;
+    const id = track.id;
+    const cur = state.lyricsMap[id];
+    if (cur && cur.lrc) return false; // embedded / manual / cached already applied
+    if (!opts.force && state.lyricsNoAuto && state.lyricsNoAuto.has(id)) return false;
+    if (!opts.force && !opts.manual && !shouldAutoFetchLyrics(track)) return false;
+    const now = Date.now();
+    const last = lyricsAutoTried.get(id);
+    if (!opts.force && last && now - last < 15000) return false;
+    lyricsAutoTried.set(id, now);
+    // 1) IndexedDB cache (survives localStorage quota / truncation and works offline)
+    if (state.localDbAvailable !== false) {
+      let cached = null;
+      try { cached = await idbGet('lyrics', id); } catch (_) { cached = null; }
+      if (cached && cached.lrc) {
+        const entry = { lrc: cached.lrc, source: cached.source || 'lrclib', name: cached.name || '', lrclibId: cached.lrclibId || null, fetchedAt: cached.fetchedAt || 0 };
+        state.lyricsMap[id] = entry;
+        saveLyricsMap();
+        if (state.currentTrack && state.currentTrack.id === id) {
+          const fs = state.lyricsFetch;
+          fs.trackId = id; fs.status = 'cached'; fs.query = entry.name || ''; fs.candidates = []; fs.candIdx = 0; fs.candidateCount = 0;
+          state._lyricsCandItems = [];
+          applyLyricsText(entry.lrc, entry.source, entry.name || track.trackName);
+          updateLyricsFetchUI();
+        }
+        return true;
+      }
+    }
+    return fetchLyricsOnline(track, opts);
+  }
+  async function cycleLyricsCandidate() {
+    const track = state.currentTrack;
+    if (!track) return false;
+    const fs = state.lyricsFetch;
+    const list = state._lyricsCandItems || [];
+    if (list.length > 1) {
+      const next = (((fs.candIdx | 0) + 1) % list.length + list.length) % list.length;
+      fs.candIdx = next;
+      fs.status = 'found';
+      fs.candidateCount = list.length;
+      const item = list[next];
+      fs.query = `${item.artistName || ''} - ${item.trackName || ''}`.replace(/^\s+-\s+|\s+-\s+$/g, '').trim() + (item.duration ? ` (${item.duration}s)` : '');
+      const meta = state._lyricsMeta || lyricsTrackMeta(track) || {};
+      applyOnlineLyrics(track, item, meta, list, { manual: true, silent: true });
+      updateLyricsFetchUI();
+      audioEngine.publishDebugState();
+      showToast(`🙅 別の候補に切り替えました（${next + 1}/${list.length}）：${item.trackName || ''} — ${item.artistName || ''}`);
+      return true;
+    }
+    // Only one (or no) candidate: search again excluding the current LRCLIB id
+    const cur = state.lyricsMap[track.id];
+    const excludeId = cur && cur.lrclibId ? cur.lrclibId : null;
+    const ok = await fetchLyricsOnline(track, { manual: true, force: true, excludeId });
+    if (!ok) showToast('🙅 別の歌詞候補は見つかりませんでした — この歌詞のままにします');
+    return ok;
+  }
+  // Debug/test hooks (read-only helpers for verification)
+  try {
+    window.__SONIC_LYRICS__ = {
+      fetch: fetchLyricsOnline,
+      autoFetch: tryAutoFetchLyrics,
+      cycle: cycleLyricsCandidate,
+      englishAlias: lyricsEnglishAlias,
+      meta: lyricsTrackMeta,
+      candidates: () => (state._lyricsCandItems || []).length,
+      state: () => JSON.parse(JSON.stringify(state.lyricsFetch || {}))
+    };
+  } catch (_) {}
 
   // ---------------------------------------------------------------------
   // 1) Crossfade trigger (called from onTimeUpdate)
@@ -13420,6 +13887,7 @@
     state.monitorEnabled = state.monitorEnabled !== false;
     loadLiveMaxFinalPrefs();
     loadLyricsMap();
+    try { updateLyricsFetchUI(); } catch (_) {}
     try { updateLiveSourceUI(true); } catch (_) {}
     // best call-practice score
     try {
@@ -13528,6 +13996,30 @@
       });
     }
     if (dom.lyricsClearBtn) dom.lyricsClearBtn.addEventListener('click', clearLyricsForCurrent);
+    if (dom.lyricsAutoBtn) dom.lyricsAutoBtn.addEventListener('click', () => {
+      state.lyricsAutoFetch = !state.lyricsAutoFetch;
+      showToast(state.lyricsAutoFetch
+        ? '🌐 歌詞の自動取得 ON — 再生するとLRCLIBから自動で取得します'
+        : '🌐 歌詞の自動取得 OFF — 手動の「🔄 歌詞を再取得」だけ使います');
+      saveLiveMaxFinalPrefs();
+      updateLyricsFetchUI();
+      const tr = state.currentTrack;
+      if (state.lyricsAutoFetch && tr && !(state.lyricsMap[tr.id] && state.lyricsMap[tr.id].lrc)) {
+        try { (state.lyricsNoAuto || (state.lyricsNoAuto = new Set())).delete(tr.id); } catch (_) {}
+        try { Promise.resolve(tryAutoFetchLyrics(tr, { force: true })).catch(() => {}); } catch (_) {}
+      }
+      audioEngine.publishDebugState();
+    });
+    if (dom.lyricsRefetchBtn) dom.lyricsRefetchBtn.addEventListener('click', () => {
+      const tr = state.currentTrack;
+      if (!tr) { showToast('再生中の曲がありません'); return; }
+      try { (state.lyricsNoAuto || (state.lyricsNoAuto = new Set())).delete(tr.id); } catch (_) {}
+      showToast('🔄 歌詞を再検索しています…');
+      Promise.resolve(fetchLyricsOnline(tr, { manual: true, force: true })).catch(() => {});
+    });
+    if (dom.lyricsWrongBtn) dom.lyricsWrongBtn.addEventListener('click', () => {
+      Promise.resolve(cycleLyricsCandidate()).catch(() => {});
+    });
     const shiftLyrics = (delta) => {
       state.lyricsOffsetSec = clamp((Number(state.lyricsOffsetSec) || 0) + delta, -10, 10);
       if (dom.lyricsOffsetVal) dom.lyricsOffsetVal.textContent = `${state.lyricsOffsetSec > 0 ? '+' : ''}${state.lyricsOffsetSec.toFixed(1)}s`;
