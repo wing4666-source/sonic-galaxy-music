@@ -3152,7 +3152,7 @@
         impactLowGain = clamp(im.lowGain || 0, 0, 1.2);
         impactLowDrive = clamp(im.lowDrive || 0, -12, 12);
         impactLowMakeup = clamp(im.lowMakeup || 1, 1, 3);
-        impactExcGain = clamp(im.excGain || 0, 0, 0.6);
+        impactExcGain = clamp(im.excGain || 0, 0, 0.78);
       }
 
       return {
