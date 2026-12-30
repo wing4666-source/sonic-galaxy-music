@@ -977,6 +977,9 @@
     bassMonoEnabled: true,       // sound quality: bass-mono M/S coherence
     autoLevelEnabled: true,      // sound quality: slow auto level optimisation (boost-only, never turns music down)
     songAutoTuneEnabled: true,   // C: per-song automatic tonal matching (EQ / low-end / air / reverb / limiter)
+    cleanMode: false,            // 🧼 素の音（クリーン）モード（手動・保険。歪み系を全バイパス）
+    cleanModeAuto: false,        // 曲の解析が「歪みが避けられない」と判定して自動でクリーンモードを選択中
+    cleanManualOff: false,       // この曲で手動OFFにした（自動選択を抑止）
     songProfile: null,
     songProfileState: 'idle',
     songAnalysisTrackId: null,
@@ -1491,6 +1494,7 @@
   const CUSTOM_SETLISTS_KEY = 'sonic_galaxy_custom_setlists_v1';
   const HAPTIC_STRENGTH_KEY = 'sonic_galaxy_haptic_strength_v1';
   const DUAL_PENLIGHT_KEY = 'sonic_galaxy_dual_penlight_v1';
+  const CLEAN_MODE_KEY = 'sonic_galaxy_clean_mode_v1';
   const TICKET_STUBS_KEY = 'sonic_galaxy_ticket_stubs_v1';
   const pendingYtMatchPromises = new Map();
   const prefetchQueueItems = [];
@@ -1516,6 +1520,7 @@
     } catch (_) {}
     try { const cs = JSON.parse(localStorage.getItem(CUSTOM_SETLISTS_KEY) || 'null'); if (Array.isArray(cs)) state.customSetlists = cs; } catch (_) {}
     try { const hs = localStorage.getItem(HAPTIC_STRENGTH_KEY); if (hs !== null) state.hapticStrength = clamp(Math.round(Number(hs)) || 2, 1, 3); } catch (_) {}
+    try { state.cleanMode = localStorage.getItem(CLEAN_MODE_KEY) === '1'; } catch (_) {}
     try {
       const dp = JSON.parse(localStorage.getItem(DUAL_PENLIGHT_KEY) || 'null');
       if (dp && typeof dp === 'object') {
@@ -2354,16 +2359,16 @@
     }
 
     makeSubHarmCurve() {
-      // Asymmetric rectifier-style transfer for the sub band: a 30-60 Hz fundamental leaves the low-pass,
-      // and this curve folds it upward (2nd/3rd harmonics, 60-240 Hz) so small earbuds still render a
-      // felt "thump" where the original sub is physically inaudible. DC offset is removed downstream by HP 58 Hz.
+      // 🧼 2026-12-30 低域クリーン化: 30-60Hz の基音を 2次/3次倍音（60-180Hz）に折り上げ、小型イヤホンでも
+      // 重低音の「ドン」を感じられるようにするための非対称カーブ。以前は入力がフルレベルで入り ±1 の天井に
+      // 張り付いていた（＝「がさがさ」「こもり」の主因）。入力は subHarmPre(0.40) で下げ、カーブも滑らかで
+      // |出力| < 1 に収まる形へ変更。2次（オクターブ上）を主役にし、3次のうねりは控えめにしている。
+      // DC 成分は下流の HP58 で除去。
       const n = 4096;
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        const even = 0.5 * (x * x);            // 2nd harmonic (octave-up) + DC
-        const odd = x * Math.abs(x);           // 3rd harmonic growl
-        curve[i] = Math.tanh(2.2 * x) * 0.42 + even * 0.95 + odd * 0.38 - 0.12;
+        curve[i] = Math.tanh(1.6 * x) * 0.50 + 0.24 * x * x + 0.10 * x * Math.abs(x);
       }
       return curve;
     }
@@ -2372,15 +2377,15 @@
       // 💥 IMPACT BOOST exciter: asymmetric transfer for the 55-185 Hz band. The 2nd harmonic (x^2) folds a
       // 60-160 Hz bass note up into 120-320 Hz, where small earbuds (Liberty 4 Pro etc.) actually have output,
       // so the "don" of the kick / bass line is heard and felt even when 20-40 Hz is physically inaudible.
-      // 2026-12-30: the first version was wildly one-sided (x=+1 → +1.22, x=−1 → −0.38 plus a −0.16 DC step):
-      // the bass waveform was shoved far off-centre, which is what made 強い/爆音 sound "torn / mushy".
-      // The asymmetry is now gentler (the 2nd harmonic that small earbuds hear is still there) and the
-      // output stays inside ±0.86, so the exciter can no longer slam the master bus into the guard.
+      // 🧼 2026-12-30: (1) 直前の版は curve[i] の代入行がコメントの中に取り込まれてしまい、カーブが全て 0
+      // ＝エキサイターが無音になっていた（＝迫力の一部が消えていた）。ここで正しく実装し直す。
+      // (2) 入力が大きいと tanh が潰れて波形が角くなり倍音が「がさつき」に変わるため、入力は impactExcPre(0.45)
+      // で下げ、カーブは |出力| ≤ 0.81 の滑らかな非対称カーブに。x=0 → 0（DC なし）、DC は HP72 でも除去。
       const n = 4096;
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        // 2026-12-30: 無入力で -0.09 の DC が出ていた（曲中ずっと直流を流し込み、HPF とぶつかって\n        // プツッとしたノイズ源になる）。定数項を外して x=0 → 0 にし、全体を 0.92 倍して ±0.87 に収める。\n        curve[i] = (Math.tanh(1.7 * x) * 0.60 + 0.26 * x * x + 0.12 * x * Math.abs(x)) * 0.92;
+        curve[i] = Math.tanh(1.3 * x) * 0.52 + 0.30 * x * x + 0.06 * x * Math.abs(x);
       }
       return curve;
     }
@@ -2457,6 +2462,14 @@
         this.airFilter.type = 'lowpass';
         this.airFilter.frequency.value = 16000;
         this.airFilter.Q.value = 0.55;
+
+        // 🧼 2026-12-30 低域クリーン化: サチュレーション（PAの暖色）は 140Hz 以上だけに作用させる。
+        // 以前は低域もフルで tanh を通り、ベース・キックの正弦波が奇数次歪み（がさがさ・バズ）に変わっていた。
+        // 低域は clean パスを素通しし、中高域だけが暖色のサチュレーションを受ける。
+        this.satHP = this.ctx.createBiquadFilter();
+        this.satHP.type = 'highpass';
+        this.satHP.frequency.value = 140;
+        this.satHP.Q.value = 0.7071;
 
         // Parallel Analog PA Warmth Saturation
         this.cleanGain = this.ctx.createGain();
@@ -2582,7 +2595,8 @@
 
         // Parallel Warmth Blend
         this.airFilter.connect(this.cleanGain);
-        this.airFilter.connect(this.shaper);
+        this.airFilter.connect(this.satHP);
+        this.satHP.connect(this.shaper);
         this.shaper.connect(this.warmGain);
         this.cleanGain.connect(this.preBus);
         this.warmGain.connect(this.preBus);
@@ -2622,17 +2636,23 @@
         this.preBus.connect(this.earlyDelay2); this.earlyDelay2.connect(this.earlyLP2); this.earlyLP2.connect(this.earlyGain2); this.earlyGain2.connect(this.spatialIn);
 
         // ---- Sub-harmonic bass enhancer (20-40Hz fundamentals -> audible harmonics) ----
+        // 🧼 2026-12-30: LP88 → フルレベルでシェイパーに突っ込んでいたため 60-80Hz のベースも丸ごと倍音化され、
+        // 160Hz 付近の「こもり」と波形の角つき（がさつき）を生んでいた。LP を 62Hz に絞って本来の超低域
+        // （20〜50Hz）だけを倍音化し、シェイパー前後でレベルを合わせる（Pre 0.40 → Post 1.80）。
         this.subHarmLP = this.ctx.createBiquadFilter();
-        this.subHarmLP.type = 'lowpass'; this.subHarmLP.frequency.value = 88; this.subHarmLP.Q.value = 0.7071;
+        this.subHarmLP.type = 'lowpass'; this.subHarmLP.frequency.value = 62; this.subHarmLP.Q.value = 0.7071;
+        this.subHarmPre = this.ctx.createGain(); this.subHarmPre.gain.value = 0.40;
         this.subHarmShaper = this.ctx.createWaveShaper();
         this.subHarmShaper.oversample = '4x';
         this.subHarmShaper.curve = this.makeSubHarmCurve();
+        this.subHarmPost = this.ctx.createGain(); this.subHarmPost.gain.value = 1.80;
         this.subHarmHP = this.ctx.createBiquadFilter();
         this.subHarmHP.type = 'highpass'; this.subHarmHP.frequency.value = 58; this.subHarmHP.Q.value = 0.7071;
         this.subHarmLP2 = this.ctx.createBiquadFilter();
-        this.subHarmLP2.type = 'lowpass'; this.subHarmLP2.frequency.value = 250; this.subHarmLP2.Q.value = 0.7071;
+        this.subHarmLP2.type = 'lowpass'; this.subHarmLP2.frequency.value = 200; this.subHarmLP2.Q.value = 0.7071;
         this.subHarmGain = this.ctx.createGain(); this.subHarmGain.gain.value = 0;
-        this.preBus.connect(this.subHarmLP); this.subHarmLP.connect(this.subHarmShaper); this.subHarmShaper.connect(this.subHarmHP);
+        this.preBus.connect(this.subHarmLP); this.subHarmLP.connect(this.subHarmPre); this.subHarmPre.connect(this.subHarmShaper);
+        this.subHarmShaper.connect(this.subHarmPost); this.subHarmPost.connect(this.subHarmHP);
         this.subHarmHP.connect(this.subHarmLP2); this.subHarmLP2.connect(this.subHarmGain); this.subHarmGain.connect(this.masterBus);
 
         // ---- 💥 IMPACT BOOST: parallel low-end engine (weight + punch + beat "pump") ----
@@ -2643,7 +2663,10 @@
         this.impactLowLP = this.ctx.createBiquadFilter(); this.impactLowLP.type = 'lowpass'; this.impactLowLP.frequency.value = 170; this.impactLowLP.Q.value = 0.7071;
         this.impactLowEQ = this.ctx.createBiquadFilter(); this.impactLowEQ.type = 'peaking'; this.impactLowEQ.frequency.value = 78; this.impactLowEQ.Q.value = 1.1; this.impactLowEQ.gain.value = 0;
         this.impactLowComp = this.ctx.createDynamicsCompressor();
-        this.impactLowComp.threshold.value = -20; this.impactLowComp.knee.value = 6; this.impactLowComp.ratio.value = 4; this.impactLowComp.attack.value = 0.008; this.impactLowComp.release.value = 0.16;
+        // 🧼 2026-12-30: thr -20 / ratio 4 / makeup 1.34〜1.54 は低域を押し潰しすぎ、コンプのポンピングと
+        // メイクアップによる振幅変調が「がさがさ・うねり・プツプツ」を生んでいた（実測: 低域エンジンを
+        // 切ると 80Hz の THD が 16%→7%）。しきい値を上げ比率を下げて「当たりを整えるだけ」の穏やかな動作に。
+        this.impactLowComp.threshold.value = -13; this.impactLowComp.knee.value = 8; this.impactLowComp.ratio.value = 2.4; this.impactLowComp.attack.value = 0.012; this.impactLowComp.release.value = 0.22;
         this.impactLowMakeup = this.ctx.createGain(); this.impactLowMakeup.gain.value = 1;
         this.impactLowPump = this.ctx.createGain(); this.impactLowPump.gain.value = 1;
         this.impactLowGain = this.ctx.createGain(); this.impactLowGain.gain.value = 0;
@@ -2654,12 +2677,14 @@
         // ---- 💥 IMPACT BOOST: 55-185 Hz harmonic exciter (audible 2nd harmonic = "don" on small earbuds) ----
         this.impactExcHP = this.ctx.createBiquadFilter(); this.impactExcHP.type = 'highpass'; this.impactExcHP.frequency.value = 55; this.impactExcHP.Q.value = 0.7071;
         this.impactExcLP = this.ctx.createBiquadFilter(); this.impactExcLP.type = 'lowpass'; this.impactExcLP.frequency.value = 185; this.impactExcLP.Q.value = 0.7071;
+        this.impactExcPre = this.ctx.createGain(); this.impactExcPre.gain.value = 0.45;   // 🧼 シェイパーを潰さない入力レベル
         this.impactExcShaper = this.ctx.createWaveShaper(); this.impactExcShaper.oversample = '4x'; this.impactExcShaper.curve = this.makeImpactExcCurve();
+        this.impactExcPost = this.ctx.createGain(); this.impactExcPost.gain.value = 1.80;  // 入力と同じレベルに戻す
         this.impactExcHP2 = this.ctx.createBiquadFilter(); this.impactExcHP2.type = 'highpass'; this.impactExcHP2.frequency.value = 72; this.impactExcHP2.Q.value = 0.7071;
-        this.impactExcTone = this.ctx.createBiquadFilter(); this.impactExcTone.type = 'peaking'; this.impactExcTone.frequency.value = 128; this.impactExcTone.Q.value = 0.8; this.impactExcTone.gain.value = 8;
+        this.impactExcTone = this.ctx.createBiquadFilter(); this.impactExcTone.type = 'peaking'; this.impactExcTone.frequency.value = 128; this.impactExcTone.Q.value = 0.8; this.impactExcTone.gain.value = 6.5;
         this.impactExcGain = this.ctx.createGain(); this.impactExcGain.gain.value = 0;
-        this.preBus.connect(this.impactExcHP); this.impactExcHP.connect(this.impactExcLP); this.impactExcLP.connect(this.impactExcShaper);
-        this.impactExcShaper.connect(this.impactExcHP2); this.impactExcHP2.connect(this.impactExcTone); this.impactExcTone.connect(this.impactExcGain); this.impactExcGain.connect(this.masterBus);
+        this.preBus.connect(this.impactExcHP); this.impactExcHP.connect(this.impactExcLP); this.impactExcLP.connect(this.impactExcPre); this.impactExcPre.connect(this.impactExcShaper);
+        this.impactExcShaper.connect(this.impactExcPost); this.impactExcPost.connect(this.impactExcHP2); this.impactExcHP2.connect(this.impactExcTone); this.impactExcTone.connect(this.impactExcGain); this.impactExcGain.connect(this.masterBus);
 
         // ---- Binaural seat localisation (inter-aural crossfeed + ITD + seat air tone) ----
         this.spatialBypass = this.ctx.createGain(); this.spatialBypass.gain.value = 0;
@@ -2746,6 +2771,11 @@
           this.outputSafety.curve = curve;
           this.outputSafety.oversample = '4x';
         }
+        // 🧼 2026-12-30 素の音（クリーン）モード用のリニア・バイパス。ソフトクリッパーと並列に置き、通常は
+        // safetyWet=1 / safetyDry=0、クリーン時は safetyWet=0 / safetyDry=2.0 へクロスフェードする
+        // （カーブを差し替えないので切替時のポップ音が出ない）。outputSafetyIn(0.5) の分を 2.0 で戻す。
+        this.safetyWetGain = this.ctx.createGain(); this.safetyWetGain.gain.value = 1;
+        this.safetyDryGain = this.ctx.createGain(); this.safetyDryGain.gain.value = 0;
         // 💥 IMPACT BOOST guard (2026-12-29): fast "catch" limiter between the loudness trim and the
         // transparent output limiter. The 爆音 tier drives the chain hard; this stage absorbs the big
         // swings with a sub-ms attack so the final limiter + safety clipper only see small residuals —
@@ -2767,7 +2797,10 @@
         this.impactAttackEQ.connect(this.impactVocalEQ);
         this.impactVocalEQ.connect(this.outputSafetyIn);
         this.outputSafetyIn.connect(this.outputSafety);
-        this.outputSafety.connect(this.processedOutputGain);
+        this.outputSafety.connect(this.safetyWetGain);
+        this.safetyWetGain.connect(this.processedOutputGain);
+        this.outputSafetyIn.connect(this.safetyDryGain);
+        this.safetyDryGain.connect(this.processedOutputGain);
         this.processedOutputGain.connect(this.analyser);
         this.processedOutputGain.connect(this.masterAnalyser);
         this.sourceNode.connect(this.directOutputGain);
@@ -3162,7 +3195,8 @@
         sideWidthMul: fin(songOffRaw.sideWidthMul, 1),
         subHarmMul: fin(songOffRaw.subHarmMul, 1),
         limiterThresh: fin(songOffRaw.limiterThresh, 0),
-        limiterRatioMul: fin(songOffRaw.limiterRatioMul, 1)
+        limiterRatioMul: fin(songOffRaw.limiterRatioMul, 1),
+        lowGuard: fin(songOffRaw.lowGuard, 1)
       } : null;
       if (songOff) {
         subGain = clamp(subGain + (songOff.sub || 0), -4, 10);
@@ -3284,6 +3318,24 @@
         impactLowPumpMax = clamp(im.lowPumpMax || 1, 1, 1.35);
       }
 
+      // 🧼 2026-12-30 曲別・低域歪みガード: 曲の解析で「低域が重く・詰まっていて・割れやすい」と判定された曲は、
+      // 歪みを生む押し込み（低域エンジンのコンプ/メイクアップ/ポンプ・倍音サブ・エキサイター・暖色サチュレーション）を
+      // 自動で下げる。量感は歪みの出ない EQ（122Hz のドン・サブ）と会場残響の厚みで補う。ユーザー操作は不要。
+      const lowGuard = songOff ? clamp(fin(songOff.lowGuard, 1), 0.3, 1) : 1;
+      if (lowGuard < 0.999) {
+        const gk = 1 - lowGuard;                        // 0〜0.7
+        impactLowGain = clamp(impactLowGain * lowGuard, 0, 0.95);
+        impactLowDrive = clamp(impactLowDrive * (1 - gk * 0.55), -12, 12);
+        impactLowMakeup = 1 + (impactLowMakeup - 1) * lowGuard;
+        impactExcGain = clamp(impactExcGain * (1 - gk * 0.50), 0, 0.62);
+        impactLowPumpMax = 1 + (impactLowPumpMax - 1) * lowGuard;
+        subHarmGain = clamp(subHarmGain * (1 - gk * 0.45), 0, 0.42);
+        warmMix = clamp(warmMix * (1 - gk * 0.40), 0, 0.42);
+        punchGain = clamp(punchGain + gk * 1.7, 0, 16);   // 122Hz の「ドン」で量感を補填
+        subGain = clamp(subGain + gk * 0.7, 0, 16);
+        wet = clamp(wet * (1 + gk * 0.20), 0.04, 0.82);   // 会場残響の厚みで迫力を補填
+      }
+
       // 🎧 出力先別ガード (2026-12-30): Bluetooth イヤホン / ヘッドホンは小型ドライバーで許容入力が小さく、
       // A2DP のコーデック段でも 0 dBFS 付近の信号が歪みやすい（実機 Liberty 4 Pro で「割れる・ぐちゃぐちゃ」
       // と感じられた最大の要因）。ヘッドホン系の出力のときだけ（手動で「🎧 ヘッドホン/イヤホン」を選んだ、
@@ -3308,6 +3360,19 @@
         outputGuard.excTrim = 0.78;
         outputGuard.satTrim = 0.70;
         outputGuard.guardRatioMul = 0.65;
+      }
+
+      // 🧼 素の音（クリーン）モード: 歪み系（暖色サチュレーション・倍音サブ・低域エンジン・エキサイター・
+      // ソフトクリッパー）を全バイパスする「保険」。会場のEQ・残響・定位・音量バランス・リミッターは残す。
+      // 通常は手動OFF（state.cleanMode=false）で、曲の解析が「歪みが避けられない」と判定した時だけ
+      // state.cleanModeAuto が立つ（cleanManualOff の間は自動選択を抑止）。
+      const cleanAuto = !!state.cleanModeAuto && !state.cleanManualOff;
+      const cleanOn = !!(state.cleanMode || cleanAuto);
+      if (cleanOn) {
+        warmMix = 0; warmDrive = 0;
+        subHarmGain = 0;
+        impactLowGain = 0; impactLowDrive = 0; impactLowMakeup = 1; impactExcGain = 0;
+        impactLowPumpMax = 1.0;
       }
 
       return {
@@ -3357,12 +3422,17 @@
           guardThresh: impactGuardThresh,
           guardRatio: impactGuardRatio,
           lowPumpMax: impactLowPumpMax,
+          lowGuard,
+          cleanMode: cleanOn,
           outputGuard,
           crowdMul: impactOn ? (im.crowdMul || 1) : 1,
           ambMul: impactOn ? (im.ambMul || 1) : 1,
           flashMul: impactOn ? (im.flashMul || 1) : 1,
           chorusMul: impactOn ? (im.chorusMul || 1) : 1
         },
+        cleanMode: cleanOn,
+        cleanAuto: cleanAuto && !state.cleanMode,
+        lowGuard,
         songTune: songOff && state.songProfile ? {
           trackId: state.songProfile.trackId,
           source: state.songProfile.source,
@@ -3540,11 +3610,19 @@
             // the warm branch is ducked first (see ensureSatCurve) so the swap happens on silence.
             this.ensureSatCurve(p.warmDrive);
             const satDuck = this._satPendingDrive != null;
-            this.cleanGain.gain.setTargetAtTime(satDuck ? 1.0 : 1 - p.warmMix * 0.55, t, satDuck ? 0.012 : tau);
+            // 🧼 2026-12-30: サチュレーションは satHP(140Hz) より上にしか掛からないので、clean パスの
+            // 引き（duck）を 0.55 → 0.30 に緩め、低域が従来と同じレベルで素通しになるようにした。
+            this.cleanGain.gain.setTargetAtTime(satDuck ? 1.0 : 1 - p.warmMix * 0.30, t, satDuck ? 0.012 : tau);
             this.warmGain.gain.setTargetAtTime(satDuck ? 0.0 : p.warmMix * 0.58, t, satDuck ? 0.012 : tau);
           } else {
             this.cleanGain.gain.setTargetAtTime(1.0, t, tau);
             this.warmGain.gain.setTargetAtTime(0.0, t, tau);
+          }
+          // 🧼 素の音（クリーン）モード: ソフトクリッパー → リニアへクロスフェード（カーブ差し替えなし＝ポップなし）
+          if (this.safetyWetGain && this.safetyDryGain) {
+            const cleanNow = !!p.cleanMode;
+            this.safetyWetGain.gain.setTargetAtTime(cleanNow ? 0 : 1, t, 0.03);
+            this.safetyDryGain.gain.setTargetAtTime(cleanNow ? 2.0 : 0, t, 0.03);
           }
 
           this.dryGain.gain.setTargetAtTime(p.dry, t, tau);
@@ -3599,10 +3677,14 @@
 
           // ---- 💥 IMPACT BOOST: parallel low-end engine + 55-185Hz harmonic exciter ----
           if (p.impact && this.impactLowGain) {
-            this.impactLowGain.gain.setTargetAtTime(p.impact.lowGain || 0, t, tau);
+            // 曲中の低域オートガード（runLiveMaxAnalysis）が下げた分を掛けて復元する
+            const ltrim = clamp(this._lowAutoTrim == null ? 1 : this._lowAutoTrim, 0.5, 1);
+            this._lowBaseGain = p.impact.lowGain || 0;
+            this._excBaseGain = p.impact.excGain || 0;
+            this.impactLowGain.gain.setTargetAtTime((p.impact.lowGain || 0) * ltrim, t, tau);
             this.impactLowEQ.gain.setTargetAtTime(p.impact.lowDrive || 0, t, tau);
             this.impactLowMakeup.gain.setTargetAtTime(p.impact.lowMakeup || 1, t, tau);
-            this.impactExcGain.gain.setTargetAtTime(p.impact.excGain || 0, t, tau);
+            this.impactExcGain.gain.setTargetAtTime((p.impact.excGain || 0) * ltrim, t, tau);
             if (this.impactPunchEQ) this.impactPunchEQ.gain.setTargetAtTime(p.impact.punchBand || 0, t, tau);
             if (this.impactAttackEQ) this.impactAttackEQ.gain.setTargetAtTime(p.impact.attackBand || 0, t, tau);
             this._vocalBandBase = p.impact.vocalBand || 0;
@@ -3866,6 +3948,11 @@
           early: eff.early || null,
           sideWidth: eff.sideWidth || 1.0,
           impact: eff.impact || null,
+          cleanMode: !!state.cleanMode,
+          cleanModeAuto: !!state.cleanModeAuto,
+          cleanEffective: !!(eff.cleanMode),
+          lowGuard: eff.lowGuard != null ? eff.lowGuard : 1,
+          lowAutoTrim: this._lowAutoTrim != null ? Number(this._lowAutoTrim.toFixed(3)) : 1,
           impactPump: this.lastImpactPump != null ? this.lastImpactPump : null,
           impactSwellCount: this.impactSwellCount || 0,
           ambienceEnabled: !!state.ambienceEnabled,
@@ -3886,6 +3973,11 @@
             impactLowMakeup: this.impactLowMakeup ? Number(this.impactLowMakeup.gain.value.toFixed(3)) : null,
             impactLowPump: this.impactLowPump ? Number(this.impactLowPump.gain.value.toFixed(3)) : null,
             impactExcGain: this.impactExcGain ? Number(this.impactExcGain.gain.value.toFixed(3)) : null,
+            safetyWetGain: this.safetyWetGain ? Number(this.safetyWetGain.gain.value.toFixed(3)) : null,
+            safetyDryGain: this.safetyDryGain ? Number(this.safetyDryGain.gain.value.toFixed(3)) : null,
+            satHPHz: this.satHP ? Math.round(this.satHP.frequency.value) : null,
+            warmGain: this.warmGain ? Number(this.warmGain.gain.value.toFixed(3)) : null,
+            cleanGain: this.cleanGain ? Number(this.cleanGain.gain.value.toFixed(3)) : null,
             impactPunchEQ: this.impactPunchEQ ? Number(this.impactPunchEQ.gain.value.toFixed(2)) : null,
             impactAttackEQ: this.impactAttackEQ ? Number(this.impactAttackEQ.gain.value.toFixed(2)) : null,
             impactVocalEQ: this.impactVocalEQ ? Number(this.impactVocalEQ.gain.value.toFixed(2)) : null,
@@ -4577,9 +4669,11 @@
             const lvl = clamp((lb + 46) / 34, 0, 1);
             const prevP = this._impactPumpEma || 0;
             this._impactPumpEma = lvl > prevP ? prevP + (lvl - prevP) * 0.55 : prevP + (lvl - prevP) * 0.16;
+            // 🧼 2026-12-30: 揺らし幅を 0.72〜1.35 → 0.86〜1.16 前後に抑え、ベースラインの振幅変調
+            // （＝うねり・がさつき・ポンピング歪み）を大幅に減らす。拍に合わせた「呼吸」は残す。
             const depth = clamp(0.40 + (imP.lowGain || 0) * 0.55, 0, 1.0);
-            const pMax = clamp((imP.lowPumpMax || 1.25), 1.0, 1.35);
-            pumpGain = clamp(0.78 + this._impactPumpEma * 0.50 * depth, 0.72, pMax);
+            const pMax = clamp((imP.lowPumpMax || 1.15), 1.0, 1.25);
+            pumpGain = clamp(0.86 + this._impactPumpEma * 0.30 * depth, 0.84, pMax);
           } else {
             this._impactPumpEma = 0;
           }
@@ -4587,14 +4681,50 @@
           // 膨らみ、Android 実機でプツプツ（オートメーションのグリッチ）の原因になる。
           // 90ms 間隔 + 変化幅 0.012 超のときだけ更新する（知覚上は同じ滑らかさ）。
           const nowP = performance.now();
-          if (this._lastPumpAt == null || nowP - this._lastPumpAt > 90) {
-            if (this._lastPumpGain == null || Math.abs(pumpGain - this._lastPumpGain) > 0.012) {
-              this.impactLowPump.gain.setTargetAtTime(pumpGain, this.ctx.currentTime, 0.08);
+          if (this._lastPumpAt == null || nowP - this._lastPumpAt > 140) {
+            if (this._lastPumpGain == null || Math.abs(pumpGain - this._lastPumpGain) > 0.02) {
+              this.impactLowPump.gain.setTargetAtTime(pumpGain, this.ctx.currentTime, 0.14);
               this._lastPumpGain = pumpGain;
             }
             this._lastPumpAt = nowP;
           }
           this.lastImpactPump = Number(pumpGain.toFixed(3));
+        } catch (_) {}
+      }
+      // ---- 🧼 2026-12-30 曲中の低域オートガード ----
+      // 低域（55/110Hz）が詰まって鳴り続け、かつリミッター群（マスターコンプ・ガード・出力リミッター）が深く
+      // 抑え込んでいる区間では、低域エンジンとエキサイターの押し込みをゆっくり自動で下げる（歪み・ポンピングの
+      // 発生源を止める）。収まればゆっくり戻す。220ms間隔・変化幅0.02超のみ・setTargetAtTime(tau 0.16) なので
+      // ジッパーノイズやプツプツは出ない。クリーンモード中は何もしない。
+      if (this.ctx && this.dspReady && !state.dspBypass && !state.cleanMode && !state.cleanModeAuto && this.impactLowGain) {
+        try {
+          const imL = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+          const boostL = !!state.impactBoostEnabled && imL && imL.key !== 'natural';
+          let trimTarget = 1.0;
+          if (boostL) {
+            const lbNow = this.lastMasterBands ? Math.max(this.lastMasterBands.f55 || -140, this.lastMasterBands.f110 || -140) : -140;
+            let grNow = 0;
+            for (const nd of [this.compressor, this.impactGuard, this.outputLimiter]) {
+              if (nd && typeof nd.reduction === 'number' && isFinite(nd.reduction) && nd.reduction < 0) grNow += nd.reduction;
+            }
+            const lowLoad = clamp((lbNow + 30) / 22, 0, 1);       // -30dB→0, -8dB→1
+            const grLoad = clamp((-grNow - 2.5) / 7, 0, 1);       // 2.5dB→0, 9.5dB→1
+            // 2026-12-30: 「低域が大きいだけ」で削らないよう、実際にリミッター群が苦しんでいる度合い
+            // （grLoad）を主軸にする（通常曲の迫力を残し、歪みそうな瞬間だけ抑える）。
+            const riskNow = clamp(lowLoad * 0.35 + grLoad * 0.85, 0, 1);
+            trimTarget = clamp(1 - riskNow * 0.28, 0.80, 1);
+          }
+          const prevT = this._lowAutoTrim == null ? 1 : this._lowAutoTrim;
+          this._lowAutoTrim = trimTarget < prevT ? prevT + (trimTarget - prevT) * 0.22 : prevT + (trimTarget - prevT) * 0.035;
+          const nowL = performance.now();
+          if ((this._lastLowTrimAt == null || nowL - this._lastLowTrimAt > 220) &&
+              (this._lastLowTrimGain == null || Math.abs(this._lowAutoTrim - this._lastLowTrimGain) > 0.02)) {
+            const tt = this.ctx.currentTime;
+            this.impactLowGain.gain.setTargetAtTime((this._lowBaseGain || 0) * this._lowAutoTrim, tt, 0.16);
+            if (this.impactExcGain) this.impactExcGain.gain.setTargetAtTime((this._excBaseGain || 0) * this._lowAutoTrim, tt, 0.16);
+            this._lastLowTrimGain = this._lowAutoTrim;
+            this._lastLowTrimAt = nowL;
+          }
         } catch (_) {}
       }
       // ---- 🎤 VOCAL-FIRST (2026-12-30): drum-reactive dynamic vocal lift ----
@@ -4711,6 +4841,7 @@
             state.songProfileCache.set(curId, prof);
             state.songProfile = prof;
             state.songProfileState = 'applied';
+            applySongLowGuardAuto(prof);
             updateSongProfileUI();
             this.applyAcousticSettings();
             try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
@@ -5171,6 +5302,7 @@
       const binHz = sr / FFT_N;
       const bandPower = new Float64Array(BANDS.length);
       let frames = 0, sumSq = 0, peak = 0, sideSq = 0, specSum = 0, centSum = 0;
+      let clipCount = 0, dcSum = 0;
       const step = Math.max(1, Math.floor(total / 300000));
       let nS = 0;
       for (let i = 0; i < total; i += step) {
@@ -5180,6 +5312,8 @@
         const a = Math.abs(l), b = Math.abs(r);
         if (a > peak) peak = a;
         if (b > peak) peak = b;
+        if (a > 0.98 || b > 0.98) clipCount++;
+        dcSum += m;
       }
       const rms = Math.sqrt(sumSq / Math.max(1, nS));
       const sideRatio = Math.sqrt(sideSq / Math.max(1e-12, sumSq));
@@ -5187,6 +5321,7 @@
       const frameLevels = []; // per-frame mean-square, used for the "reverb / crowd density" estimate
       const frameFlat = [];   // per-frame spectral flatness (200 Hz–8 kHz): broadband crowd/room noise ≈ high, tonal tails ≈ 0
       const frameCount = Math.max(1, Math.floor((total - FFT_N) / hop) + 1);
+      let lowBandP = 0, bassDenseFrames = 0;
       for (let f = 0; f < frameCount && pos + FFT_N <= total; f++, pos += hop) {
         let frSq = 0;
         for (let i = 0; i < FFT_N; i++) {
@@ -5199,10 +5334,13 @@
         if (frSq / FFT_N < 1e-7) { frameFlat.push(0); continue; }
         fft();
         frames++;
-        let flLog = 0, flSum = 0, flCnt = 0;
+        let flLog = 0, flSum = 0, flCnt = 0, frLow = 0, frAll = 0;
         for (let k = 1; k < FFT_N / 2; k++) {
           const p = fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k];
           const hz = k * binHz;
+          // 🧼 2026-12-30 低域歪みリスク用: 40-150Hz のエネルギーと「低域が支配的なフレーム」の割合
+          frAll += p;
+          if (hz >= 40 && hz < 150) { lowBandP += p; frLow += p; }
           for (let b = 0; b < BANDS.length; b++) {
             if (hz >= BANDS[b][1] && hz < BANDS[b][2]) { bandPower[b] += p; break; }
           }
@@ -5210,6 +5348,7 @@
           if (hz >= 200 && hz <= 8000) { flLog += Math.log(p + 1e-20); flSum += p; flCnt++; }
         }
         frameFlat.push(flCnt > 4 && flSum > 0 ? Math.exp(flLog / flCnt) / (flSum / flCnt) : 0);
+        if (frAll > 0 && frLow / frAll > 0.40) bassDenseFrames++;
       }
       if (!frames) return null;
       let sumBands = 0;
@@ -5241,7 +5380,19 @@
         for (let i = 0; i < qn; i++) fs += frameFlat[idx[i]] || 0;
         quietFlatness = Math.round((fs / qn) * 1000) / 1000;
       }
+      // 🧼 低域の「歪みやすさ」リスク（0〜1）: 低域が重い・低域が常に詰まっている・潰れている（クレスト小）・
+      // 波形が天井に当たっている、の4つを合成。この値から曲別の低域ガード量を決める。
+      const lowShareDb = Math.round(db(lowBandP / sumBands) * 10) / 10;
+      const bassDense = Math.round((bassDenseFrames / Math.max(1, frames)) * 100) / 100;
+      const clipFrac = Math.round((clipCount / Math.max(1, nS)) * 10000) / 10000;
+      const crestNow = peakDb - rmsDb;
+      const lowRisk = Math.round(clamp(
+        0.42 * clamp((lowShareDb + 6) / 9, 0, 1) +
+        0.28 * clamp((bassDense - 0.30) / 0.45, 0, 1) +
+        0.18 * clamp((9.5 - crestNow) / 4.0, 0, 1) +
+        0.12 * clamp(clipFrac * 25, 0, 1), 0, 1) * 1000) / 1000;
       return {
+        lowShareDb, bassDense, clipFrac, lowRisk, dcAbs: Math.round(Math.abs(dcSum / Math.max(1, nS)) * 10000) / 10000,
         durationSec: Math.round(buffer.duration * 10) / 10,
         analyzedSec: Math.round((total / sr) * 10) / 10,
         rmsDb: Math.round(rmsDb * 100) / 100,
@@ -5267,6 +5418,12 @@
     function buildProfile(m, track, source) {
       const lowVsMid = m.lowVsMid, lowMidVsMid = m.lowMidVsMid, presVsMid = m.presVsMid, airVsMid = m.airVsMid;
       const crest = m.crestDb, side = m.sideRatio;
+      // 🧼 2026-12-30 曲別・低域歪みガード: 低域が重く詰まっていて割れやすい曲は、歪みを生む押し込みを自動で下げる
+      // （lowGuard 1.0 = そのまま / 0.38 = 最大62%減）。極端な曲だけクリーンモードを提案する。
+      const lowRisk = clamp(m.lowRisk != null ? m.lowRisk : 0, 0, 1);
+      // 2026-12-30: 通常曲には効かせない（lowRisk 0.40 未満はガードなし）。極端に低域が濃く潰れた曲だけ最大 -35%。
+      const lowGuard = Math.round(clamp(1 - Math.max(0, lowRisk - 0.40) * 0.50, 0.65, 1) * 100) / 100;
+      const cleanSuggested = lowRisk >= 0.92 && (m.clipFrac || 0) > 0.002 && crest < 6.5;
 
       // 1) low-end balance: target ≈ +4.5 dB (25–250 Hz vs 600–4500 Hz)
       const lowDelta = clamp((4.5 - lowVsMid) * 0.32, -2.5, 2.6);
@@ -5309,7 +5466,8 @@
         limiterThresh: Math.round(limiterThresh * 10) / 10,
         limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
         sideWidthMul: Math.round(sideWidthMul * 100) / 100,
-        subHarmMul
+        subHarmMul,
+        lowGuard
       };
 
       const changes = [];
@@ -5324,6 +5482,7 @@
       if (Math.abs(limiterThresh) >= 0.2) changes.push(`リミッター ${fmt(limiterThresh)}dB`);
       if (Math.abs(sideWidthMul - 1) >= 0.02) changes.push(`広がり ${sideWidthMul > 1 ? '+' : ''}${Math.round((sideWidthMul - 1) * 100)}%`);
       if (Math.abs(subHarmMul - 1) >= 0.05) changes.push(`倍音サブ ${subHarmMul > 1 ? '+' : ''}${Math.round((subHarmMul - 1) * 100)}%`);
+      if (lowGuard <= 0.97) changes.push(`低域ガード −${Math.round((1 - lowGuard) * 100)}%（歪み系を自動で抑制・EQと残響で補填）`);
 
       const tags = [];
       if (lowVsMid < 1.5) tags.push('低域やや薄め');
@@ -5339,6 +5498,7 @@
       else if (crest <= 9.5) tags.push('ラウド');
       if (side < 0.14) tags.push('モノ寄り');
       else if (side > 0.5) tags.push('ステレオ広め');
+      if (lowRisk > 0.6) tags.push('低域が濃く歪みやすい');
 
       const summary = tags.join('・') + (changes.length ? ' → ' + changes.join(' ・ ') : ' → 補正なし（会場標準）');
       // 🎙️ LIVE音源の自動判定（解析ベース）: 残響・歓声の多い録音は「静かな区間」が持ち上がり、かつ
@@ -5355,6 +5515,8 @@
         changes,
         offsets,
         summary,
+        lowGuard,
+        cleanSuggested,
         liveHint: !!liveHint,
         liveHintWhy: liveHint ? `残響・歓声の密度が高い（静かな区間 ${m.floorRelDb}dB・平坦度 ${m.quietFlatness}）` : ''
       };
@@ -5367,6 +5529,8 @@
       const lowRel = low - mid;
       const airRel = airAvg - mid;
       const crest = acc.peak > 0 && acc.rms > 0 ? 20 * Math.log10(acc.peak / acc.rms) : 10;
+      // 🧼 リアルタイム解析でも低域が強く出ている曲は低域ガードを自動で下げる
+      const lowGuardRt = Math.round(clamp(1 - Math.max(0, clamp((lowRel + 2) / 10, 0, 1) * 0.55 - 0.30) * 0.70, 0.65, 1) * 100) / 100;
       const lowDelta = clamp((-lowRel - 4) * 0.12, -1.4, 1.8);
       const sub = r1(lowDelta * 0.62);
       const punch = r1(lowDelta * 0.38);
@@ -5382,13 +5546,15 @@
         limiterThresh: Math.round(limiterThresh * 10) / 10,
         limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
         sideWidthMul: 1.0,
-        subHarmMul: Math.round(clamp(1 + lowDelta * 0.09, 0.8, 1.25) * 100) / 100
+        subHarmMul: Math.round(clamp(1 + lowDelta * 0.09, 0.8, 1.25) * 100) / 100,
+        lowGuard: lowGuardRt
       };
       const changes = [];
       if (Math.abs(sub) >= 0.15) changes.push(`サブ ${fmt(sub)}dB`);
       if (Math.abs(punch) >= 0.15) changes.push(`キック ${fmt(punch)}dB`);
       if (Math.abs(high) >= 0.15) changes.push(`空気感 ${fmt(high)}dB`);
       if (Math.abs(limiterThresh) >= 0.2) changes.push(`リミッター ${fmt(limiterThresh)}dB`);
+      if (lowGuardRt <= 0.97) changes.push(`低域ガード −${Math.round((1 - lowGuardRt) * 100)}%`);
       const tags = [];
       if (lowRel < -8) tags.push('低域やや薄め');
       else if (lowRel > 2) tags.push('低域強め');
@@ -5406,7 +5572,9 @@
         tags,
         changes,
         offsets,
-        summary
+        summary,
+        lowGuard: lowGuardRt,
+        cleanSuggested: false
       };
     }
 
@@ -5464,7 +5632,8 @@
       mline = `リアルタイム解析 ・ ダイナミクス ${mm.crestDb != null ? mm.crestDb : '-'}dB`;
     } else {
       const m = p.metrics || {};
-      mline = `低域 ${fmtDb(m.lowVsMid)}dB ・ 空気感 ${fmtDb(m.airVsMid)}dB ・ ダイナミクス ${m.crestDb}dB ・ 広がり ${Math.round((m.sideRatio || 0) * 100)}% ・ 解析 ${m.analyzedSec || 0}秒`;
+      mline = `低域 ${fmtDb(m.lowVsMid)}dB ・ 空気感 ${fmtDb(m.airVsMid)}dB ・ ダイナミクス ${m.crestDb}dB ・ 広がり ${Math.round((m.sideRatio || 0) * 100)}% ・ 解析 ${m.analyzedSec || 0}秒`
+        + (m.lowRisk != null ? ` ・ 低域リスク ${Math.round(m.lowRisk * 100)}%${(p.lowGuard != null && p.lowGuard <= 0.97) ? `（低域ガード −${Math.round((1 - p.lowGuard) * 100)}%）` : ''}` : '');
     }
     el.innerHTML = `<div class="lm-song-head">🎼 曲別オートチューン適用中 — ${escapeHtml(cur.trackName)}</div>`
       + `<div class="lm-song-tags">${(p.tags || []).map((t) => `<span class="lm-song-tag">${escapeHtml(t)}</span>`).join('')}</div>`
@@ -5472,11 +5641,68 @@
       + `<div class="lm-song-metrics">${escapeHtml(mline)}</div>`;
   }
 
+  // 🧼 2026-12-30 素の音（クリーン）モード（保険）＋ 曲別低域ガードの自動選択
+  function isCleanModeEffective() { return !!(state.cleanMode || (state.cleanModeAuto && !state.cleanManualOff)); }
+  function syncCleanModeUI() {
+    const btn = document.getElementById('cleanModeToggleBtn');
+    const note = document.getElementById('cleanModeNote');
+    const block = document.getElementById('cleanModeBlock');
+    const on = isCleanModeEffective();
+    const auto = on && !state.cleanMode;
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.textContent = on ? (auto ? '🧼 クリーンモード ON（自動）' : '🧼 クリーンモード ON') : '🧼 クリーンモード OFF';
+    }
+    if (block) block.classList.toggle('cm-on', on);
+    if (note) {
+      note.textContent = on
+        ? '素の音（クリーン）モード中：歪み系（暖色サチュレーション・倍音サブ・低域エンジン・エキサイター・ソフトクリッパー）をすべてバイパス。会場の残響・EQ・定位・音量バランス・リミッターはそのまま効きます。'
+        : '通常モード：低域は歪ませずに EQ と会場残響で厚みを出し、迫力を保ったまま歪みだけを外しています。クリーンモードは「どうしても歪む曲」の保険で、ワンタップで切替できます。';
+    }
+  }
+  function setCleanMode(on, opts) {
+    const o = opts || {};
+    state.cleanMode = !!on;
+    if (on) { state.cleanModeAuto = false; state.cleanManualOff = false; }
+    else { state.cleanModeAuto = false; state.cleanManualOff = true; }
+    try { localStorage.setItem(CLEAN_MODE_KEY, state.cleanMode ? '1' : '0'); } catch (_) {}
+    syncCleanModeUI();
+    if (!o.silent) {
+      showToast(state.cleanMode
+        ? '🧼 素の音（クリーン）モード ON — 歪み系をすべてバイパス。会場の残響とEQだけ残します'
+        : '🔥 通常モードに戻しました — 低域は歪ませずに EQ・残響・アタックで迫力を出します');
+    }
+    try { audioEngine.applyAcousticSettings(); audioEngine.publishDebugState(); } catch (_) {}
+  }
+  function applySongLowGuardAuto(prof) {
+    try {
+      if (!prof) return;
+      if (prof.cleanSuggested && !state.cleanManualOff && !state.cleanMode) {
+        if (!state.cleanModeAuto) {
+          state.cleanModeAuto = true;
+          showToast('🧼 この曲は低域が非常に濃く割れやすいため、自動で「素の音（クリーン）モード」にしました（ボタンで通常モードに戻せます）');
+        }
+      } else if (state.cleanModeAuto && (state.cleanMode || !prof.cleanSuggested)) {
+        state.cleanModeAuto = false;
+      }
+      syncCleanModeUI();
+    } catch (_) {}
+  }
+  function initCleanModeUI() {
+    const btn = document.getElementById('cleanModeToggleBtn');
+    if (btn) btn.addEventListener('click', () => setCleanMode(!isCleanModeEffective()));
+    syncCleanModeUI();
+  }
+
   function scheduleSongAnalysis(track) {
     if (!track) return;
     const tid = track.id;
     if (state.songAnalysisTrackId === tid && state.songProfileState !== 'none' && state.songProfileState !== 'disabled') return;
     state.songAnalysisTrackId = tid;
+    // 曲が変わったら「この曲で手動OFFにした」フラグと自動クリーン選択をリセット（手動ONは維持）
+    state.cleanManualOff = false;
+    if (state.cleanModeAuto) { state.cleanModeAuto = false; try { syncCleanModeUI(); } catch (_) {} }
     const token = ++state.songAnalysisToken;
     state.realtimeSongTune = null;
     if (!state.songAutoTuneEnabled) {
@@ -5490,6 +5716,7 @@
     if (cached) {
       state.songProfile = Object.assign({}, cached, { trackId: tid, trackName: track.trackName });
       state.songProfileState = 'applied';
+      applySongLowGuardAuto(state.songProfile);
       updateSongProfileUI();
       audioEngine.applyAcousticSettings();
       try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
@@ -5532,6 +5759,7 @@
       if (!state.currentTrack || state.currentTrack.id !== track.id) return;
       state.songProfile = profile;
       state.songProfileState = 'applied';
+      applySongLowGuardAuto(profile);
       updateSongProfileUI();
       audioEngine.applyAcousticSettings();
       try { applySongFullAuto(state.currentTrack, { reason: 'profile' }); } catch (_) {}
@@ -12052,26 +12280,26 @@
     },
     strong: {
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
-      subAdd: 3.8, punchAdd: 5.8, punchBandAdd: 6.4, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.34,
+      subAdd: 3.8, punchAdd: 5.8, punchBandAdd: 6.4, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.22,
       warmMixAdd: 0.0, warmDriveMul: 0.8, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32,
       makeupMul: 1.06, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -2.0,
-      wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.26,
+      wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.16,
       ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
     insane: {
       key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
-      subAdd: 6.2, punchAdd: 9.4, punchBandAdd: 10.4, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.54,
+      subAdd: 6.2, punchAdd: 9.4, punchBandAdd: 10.4, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.32,
       warmMixAdd: 0.0, warmDriveMul: 0.7, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62,
       makeupMul: 1.12, trimMul: 1.75, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
-      wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.32,
+      wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.20,
       ambMul: 3.0, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
     },
     car: {
       key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
-      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.22,
+      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.14,
       warmMixAdd: 0.02, warmDriveMul: 0.95, wetMul: 0.9, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
       makeupMul: 1.08, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -2.0,
-      wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.2,
+      wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.12,
       ambMul: 2.2, crowdMul: 2.0, flashMul: 1.15, chorusMul: 1.1
     }
   };
@@ -15622,6 +15850,7 @@
     initVenueAB();
     initSetlistBuilder();
     initHapticExtras();
+    initCleanModeUI();
   }
 
   bindSeekBar(dom.stageProgressBar);

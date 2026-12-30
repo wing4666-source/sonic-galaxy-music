@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261230c" />
+  <link rel="stylesheet" href="styles.css?v=20261230d" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -430,6 +430,14 @@
               <input type="range" id="vocalPriorityRange" class="vp-range" min="0" max="3" step="1" value="1" aria-label="ボーカル優先度（控えめ〜最強）">
               <div class="vp-scale"><span>控えめ</span><span>標準</span><span>強め</span><span>最強</span></div>
               <div class="vp-note">声のEQ（2.0kHz）・濁り取り（220Hz）・ドラム連動の声の持ち上げが一緒に強まります。原音A/B・全強度（自然/強い/爆音/車載）で効きます。</div>
+            </div>
+            <!-- 🧼 素の音（クリーン）モード (2026-12-30): 歪み系をすべてバイパスする保険。通常は迫力を保つ通常モードのまま -->
+            <div class="clean-mode" id="cleanModeBlock">
+              <div class="cm-head">
+                <span class="cm-title">🧼 素の音（クリーン）モード <span class="cm-badge">保険</span></span>
+                <button type="button" id="cleanModeToggleBtn" class="toggle-pill cm-toggle" aria-pressed="false" title="暖色サチュレーション・倍音サブ・低域エンジン・エキサイター・ソフトクリッパーをすべてバイパスします（会場の残響・EQ・音量バランス・リミッターはそのまま）">🧼 クリーンモード OFF</button>
+              </div>
+              <div id="cleanModeNote" class="cm-note">通常モード：低域は歪ませずに EQ と会場残響で厚みを出し、迫力を保ったまま歪みだけを外しています。クリーンモードは「どうしても歪む曲」の保険で、ワンタップで切替できます。</div>
             </div>
           </div>
           <div class="lm-section-label">🎚️ 音質・定位・迫力（DSP）</div>
@@ -1205,7 +1213,7 @@
     <div id="driveViz" class="drive-viz paused" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div id="driveNote" class="drive-note">大きなボタンで運転中でもワンタップ。迫力は 🚗車載 → 強い → 爆音 → 自然 と切替できます。</div>
   </div>
-  <script src="favorites-data.js?v=20261230c"></script>
-  <script src="app.js?v=20261230c"></script>
+  <script src="favorites-data.js?v=20261230d"></script>
+  <script src="app.js?v=20261230d"></script>
 </body>
 </html>

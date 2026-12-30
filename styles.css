@@ -4503,3 +4503,57 @@ body.drive-open { overflow: hidden; }
 .vp-head { flex-wrap: wrap; row-gap: 4px; }
 .vp-title { white-space: nowrap; }
 .vp-value { font-size: 0.78rem; padding: 3px 10px; white-space: nowrap; line-height: 1.35; }
+
+/* 🧼 素の音（クリーン）モード (2026-12-30): 歪み系バイパスの保険トグル */
+.clean-mode {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(140, 220, 255, 0.28);
+  background: linear-gradient(135deg, rgba(20, 40, 60, 0.55), rgba(10, 20, 34, 0.55));
+}
+.clean-mode.cm-on {
+  border-color: rgba(120, 255, 220, 0.65);
+  box-shadow: 0 0 18px rgba(80, 230, 200, 0.25) inset;
+}
+.clean-mode .cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.clean-mode .cm-title {
+  font-weight: 800;
+  font-size: 0.92rem;
+  letter-spacing: 0.01em;
+  color: #eaf6ff;
+}
+.clean-mode .cm-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(140, 220, 255, 0.16);
+  border: 1px solid rgba(140, 220, 255, 0.35);
+  color: #bfe9ff;
+  vertical-align: middle;
+}
+.clean-mode .cm-toggle {
+  white-space: nowrap;
+}
+.clean-mode .cm-note {
+  margin-top: 6px;
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: #a9c6d8;
+}
+.clean-mode.cm-on .cm-note {
+  color: #c9fff0;
+}
+@media (max-width: 520px) {
+  .clean-mode .cm-head { gap: 6px; }
+  .clean-mode .cm-toggle { width: 100%; justify-content: center; }
+}
