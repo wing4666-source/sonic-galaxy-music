@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261230b" />
+  <link rel="stylesheet" href="styles.css?v=20261230c" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -359,9 +359,18 @@
             <button type="button" id="liveStagingToggleBtn" class="toggle-pill active" aria-pressed="true" title="開演暗転・曲間拍手・アンコール演出のON/OFF">
               <span class="dot"></span><span id="liveStagingToggleLabel">✨ LIVE演出 ON</span>
             </button>
-            <button type="button" id="bassHapticsToggleBtn" class="toggle-pill" aria-pressed="false" title="Android低音ピーク連動バイブレーション">
-              <span class="dot"></span><span id="bassHapticsToggleLabel">📳 低音バイブ OFF</span>
+            <button type="button" id="bassHapticsToggleBtn" class="toggle-pill" aria-pressed="false" title="低音キックに同期してスマホが震える体感バイブ（Android等 Vibration API 対応端末のみ）">
+              <span class="dot"></span><span id="bassHapticsToggleLabel">📳 体感バイブ OFF</span>
             </button>
+          </div>
+          <div class="haptic-strength-row">
+            <span class="hs-label">📳 体感バイブの強さ</span>
+            <div id="hapticStrengthPills" class="hs-pills" role="group" aria-label="体感バイブの強さ">
+              <button type="button" class="hs-pill" data-haptic-strength="1" aria-pressed="false">弱め</button>
+              <button type="button" class="hs-pill active" data-haptic-strength="2" aria-pressed="true">標準</button>
+              <button type="button" class="hs-pill" data-haptic-strength="3" aria-pressed="false">強め</button>
+            </div>
+            <span class="hs-note">低音（キック）に同期して振動。対応端末では初回タップで自動ON、ポケットや車内でも迫力を体感できます。</span>
           </div>
         </div>
 
@@ -411,6 +420,16 @@
             <div class="impact-ab-row">
               <button type="button" id="impactABBtn" class="impact-ab-btn" aria-pressed="false" title="迫力ブーストと原音（無補正）をワンタップで聞き比べ">🎧 原音と聞き比べ（A/B）</button>
               <span class="impact-ab-note">原音は無補正のまま。もう一度タップで迫力ブーストに戻ります</span>
+            </div>
+            <!-- 🎤 ボーカル優先度スライダー (2026-12-30 後半): 声の前に出方を弱め〜最強で調整 -->
+            <div class="vocal-priority" id="vocalPriorityBlock" data-level="1">
+              <div class="vp-head">
+                <span class="vp-title">🎤 ボーカル優先度</span>
+                <span id="vocalPriorityValue" class="vp-value">標準</span>
+              </div>
+              <input type="range" id="vocalPriorityRange" class="vp-range" min="0" max="3" step="1" value="1" aria-label="ボーカル優先度（控えめ〜最強）">
+              <div class="vp-scale"><span>控えめ</span><span>標準</span><span>強め</span><span>最強</span></div>
+              <div class="vp-note">声のEQ（2.0kHz）・濁り取り（220Hz）・ドラム連動の声の持ち上げが一緒に強まります。原音A/B・全強度（自然/強い/爆音/車載）で効きます。</div>
             </div>
           </div>
           <div class="lm-section-label">🎚️ 音質・定位・迫力（DSP）</div>
@@ -600,6 +619,27 @@
           <div id="lyricsEmpty" class="lyrics-empty">歌詞はまだありません — 再生すると埋め込み歌詞を探し、無ければオンライン歌詞DB（LRCLIB）から自動で取得します。手動で追加したいときは「LRCファイルを読み込む」。</div>
           <div id="lyricsDisplay" class="lyrics-display" aria-live="polite"></div>
         </div>
+        <!-- 🎤 セットリスト作成モード（自分だけのLIVE）2026-12-30 後半 -->
+        <div class="glass-card setlist-builder-card" id="setlistBuilderCard">
+          <h2 class="card-title">🎤 セットリスト作成モード（自分だけのLIVE）</h2>
+          <p class="card-desc">好きな曲を並べて自分だけのセトリを組んで保存できます。開演すると曲間に拍手・MC・照明転換の演出が入り、最後のアンコール曲ではアンコール演出（歓声・コール・拍手）が自動で発動します。</p>
+          <div class="sb-row">
+            <input type="text" id="sbNameInput" class="sb-name" placeholder="セトリ名（例: 2026 初ライブ）" maxlength="40" aria-label="セトリ名">
+            <select id="sbAddSelect" class="sb-select" aria-label="追加する曲"></select>
+            <button type="button" id="sbAddBtn" class="btn-mini-glow">＋ 追加</button>
+          </div>
+          <div id="sbItems" class="sb-items"></div>
+          <div class="sb-row sb-actions">
+            <label class="sb-enc"><span>アンコール曲数</span>
+              <select id="sbEncoreCount" class="sb-select-small"><option value="0">0</option><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select>
+            </label>
+            <span id="sbMeta" class="sb-meta">0曲</span>
+            <button type="button" id="sbSaveBtn" class="btn-mini-outline">💾 保存</button>
+            <button type="button" id="sbStartBtn" class="btn-primary-glow">🎬 このセトリで開演</button>
+          </div>
+          <div class="sb-saved-title">📚 保存したセトリ</div>
+          <div id="sbSaved" class="sb-saved"></div>
+        </div>
         <!-- Venue Acoustic & Lighting Presets -->
         <div class="glass-card venue-presets-card">
           <div class="card-head-row">
@@ -686,6 +726,23 @@
             </button>
           </div>
 
+          <!-- 🔁 会場聴き比べ（A/B即切替）: 再生を止めず、同じ位置のまま会場の音響だけを切り替える -->
+          <div class="venue-ab-bar" id="venueABBar">
+            <div class="vab-head">
+              <span class="vab-title">🔁 会場聴き比べ（A/B即切替）</span>
+              <span id="venueABNow" class="vab-now">再生位置はそのまま</span>
+            </div>
+            <div class="vab-slots">
+              <button type="button" class="vab-slot" id="venueASlot" data-ab="a">A：Kアリーナ横浜</button>
+              <button type="button" class="vab-slot" id="venueBSlot" data-ab="b">B：エルプフィルハーモニー</button>
+            </div>
+            <button type="button" id="venueABFlipBtn" class="vab-flip">🔁 切替</button>
+            <div class="vab-selects">
+              <label class="vab-sel-label">A に割り当てる会場 <select id="venueASelect" class="vab-select" aria-label="Aの会場"></select></label>
+              <label class="vab-sel-label">B に割り当てる会場 <select id="venueBSelect" class="vab-select" aria-label="Bの会場"></select></label>
+            </div>
+            <div class="vab-note">曲を再生したまま A/B を交互に押すと、同じ位置・同じ音量で残響・低域・空気感の違いだけを聴き比べられます（上の10会場ボタンでも即切替できます）。</div>
+          </div>
           <!-- Venue Architectural & Acoustic Evidence / Model Assumption Panel -->
           <div id="venueAcousticSpecBox" class="venue-spec-box" aria-live="polite"></div>
           <div id="dspQualityReadout" class="dsp-quality-readout" aria-live="polite">🎚️ 音質エンジン：待機中...</div>
@@ -1148,7 +1205,7 @@
     <div id="driveViz" class="drive-viz paused" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div id="driveNote" class="drive-note">大きなボタンで運転中でもワンタップ。迫力は 🚗車載 → 強い → 爆音 → 自然 と切替できます。</div>
   </div>
-  <script src="favorites-data.js?v=20261230b"></script>
-  <script src="app.js?v=20261230b"></script>
+  <script src="favorites-data.js?v=20261230c"></script>
+  <script src="app.js?v=20261230c"></script>
 </body>
 </html>

@@ -948,6 +948,15 @@
     liveStagingEnabled: true,
     bassHapticsEnabled: false,
     bassHapticsState: { avg: 0.36, lastVibeAt: 0, count: 0 },
+    // 🆕 2026-12-30 後半: ボーカル優先度(0=控えめ 1=標準 2=強め 3=最強) / 会場A/B聴き比べ / 自作セットリスト / 体感バイブの強さ
+    vocalPriority: 1,
+    venueAB: { a: 'k_arena_yokohama', b: 'elbphilharmonie', active: 'a' },
+    customSetlists: [],
+    sbDraft: [],
+    sbEncoreCount: 2,
+    hapticStrength: 2,
+    setlistModeActive: false,
+    setlistModeName: '',
     blackoutActive: false,
     blackoutOpId: 0,
     lastStagingEvent: null,
@@ -1477,6 +1486,10 @@
   const BG_SAFE_MODE_KEY = 'sonic_galaxy_bg_safe_v1';
   const LIVE_STAGING_KEY = 'sonic_galaxy_live_staging_v1';
   const BASS_HAPTICS_KEY = 'sonic_galaxy_bass_haptics_v1';
+  const VOCAL_PRIORITY_KEY = 'sonic_galaxy_vocal_priority_v1';
+  const VENUE_AB_KEY = 'sonic_galaxy_venue_ab_v1';
+  const CUSTOM_SETLISTS_KEY = 'sonic_galaxy_custom_setlists_v1';
+  const HAPTIC_STRENGTH_KEY = 'sonic_galaxy_haptic_strength_v1';
   const DUAL_PENLIGHT_KEY = 'sonic_galaxy_dual_penlight_v1';
   const TICKET_STUBS_KEY = 'sonic_galaxy_ticket_stubs_v1';
   const pendingYtMatchPromises = new Map();
@@ -1496,6 +1509,13 @@
     try {
       state.bassHapticsEnabled = localStorage.getItem(BASS_HAPTICS_KEY) === '1';
     } catch (_) {}
+    try { const vp = localStorage.getItem(VOCAL_PRIORITY_KEY); if (vp !== null) state.vocalPriority = clamp(Math.round(Number(vp)) || 0, 0, 3); } catch (_) {}
+    try {
+      const ab = JSON.parse(localStorage.getItem(VENUE_AB_KEY) || 'null');
+      if (ab && ab.a && ab.b) state.venueAB = { a: resolveVenueKey(ab.a), b: resolveVenueKey(ab.b), active: ab.active === 'b' ? 'b' : 'a' };
+    } catch (_) {}
+    try { const cs = JSON.parse(localStorage.getItem(CUSTOM_SETLISTS_KEY) || 'null'); if (Array.isArray(cs)) state.customSetlists = cs; } catch (_) {}
+    try { const hs = localStorage.getItem(HAPTIC_STRENGTH_KEY); if (hs !== null) state.hapticStrength = clamp(Math.round(Number(hs)) || 2, 1, 3); } catch (_) {}
     try {
       const dp = JSON.parse(localStorage.getItem(DUAL_PENLIGHT_KEY) || 'null');
       if (dp && typeof dp === 'object') {
@@ -3252,8 +3272,12 @@
         impactPunchBand = clamp(im.punchBandAdd || 0, 0, 9);
         impactAttackBand = clamp(im.attackAdd || 0, 0, 6);
         impactHapticMul = clamp(im.hapticMul || 1, 1, 1.35);
-        impactVocalBand = clamp(im.vocalAdd || 0, 0, 6);
-        impactMudCut = clamp(im.mudCut || 0, 0, 5);
+        // 🎤 ボーカル優先度 (2026-12-30 後半): 0=控えめ / 1=標準 / 2=強め / 3=最強。声のEQと濁り取りを段階的に増減
+        const vpLvl = clamp(Math.round(Number(state.vocalPriority) || 0), 0, 3);
+        const vpVocalMul = [0.55, 1.0, 1.28, 1.55][vpLvl];
+        const vpMudMul = [0.6, 1.0, 1.2, 1.4][vpLvl];
+        impactVocalBand = clamp((im.vocalAdd || 0) * vpVocalMul, 0, 8.5);
+        impactMudCut = clamp((im.mudCut || 0) * vpMudMul, 0, 6);
         if (impactMudCut) carMud = clamp(carMud - impactMudCut, -5, 0);   // 220 Hz の濁りを削って声の抜けを作る
         impactGuardThresh = clamp(im.guardThresh != null ? im.guardThresh : 0, -12, 0);
         impactGuardRatio = clamp(im.guardRatio || 1, 1, 20);
@@ -4592,7 +4616,8 @@
           }
           const duck = Math.max(0, -grSum);                       // 0〜30 dB（ドラムが強いほど大きい）
           const isNat = !imV || imV.key === 'natural';
-          const kLift = isNat ? 0.55 : 0.85;
+          const vpLiftMul = [0.5, 1.0, 1.25, 1.5][clamp(Math.round(Number(state.vocalPriority) || 0), 0, 3)];
+          const kLift = (isNat ? 0.55 : 0.85) * vpLiftMul;
           const maxLift = isNat ? 2.5 : (imV && imV.key === 'insane' ? 5.5 : 3.5);   // 爆音は圧縮が深く相殺しきれないので上限を高めに
           const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) : 0;
           const prevL = this._vocalLiftEma || 0;
@@ -9863,7 +9888,7 @@
     const bass = sum / (7 * 255);
     const hs = state.bassHapticsState;
     const vp = VENUES[resolveVenueKey(state.venue)] || VENUES[DEFAULT_VENUE_KEY];
-    const boost = clamp(vp.hapticBoost || 1.0, 0.8, 1.6);
+    const boost = clamp(vp.hapticBoost || 1.0, 0.8, 1.6) * (typeof hapticStrengthMul === 'function' ? hapticStrengthMul() : 1);
     hs.avg = hs.avg * 0.90 + bass * 0.10;
     // 会場別 boost: 大型アリーナ/ライブハウスはより深く長いパルス、間隔も短く（熱狂の体感を強化）
     const threshold = Math.max(0.36, hs.avg * 1.24) / boost;
@@ -9871,7 +9896,7 @@
       hs.lastVibeAt = now;
       hs.count += 1;
       hs.lastBoost = boost;
-      const pulseMs = clamp(Math.round((14 + (bass - 0.30) * 28) * boost), 16, 46);
+      const pulseMs = clamp(Math.round((14 + (bass - 0.30) * 28) * boost), 16, 70);
       vibrate(pulseMs);
       audioEngine.publishDebugState();
     }
@@ -15285,8 +15310,323 @@
       showToast('メタデータのみ保存しました。本体は「要再選択」から再リンクできます');
     });
   }
+  // ============================================================================
+  // 🆕 2026-12-30 後半: ボーカル優先度 / 会場A/B聴き比べ / 自作セットリスト / 体感バイブ
+  // ============================================================================
+  const VOCAL_PRIORITY_LABELS = ['控えめ', '標準', '強め', '最強'];
+  function vocalPriorityLevel() { return clamp(Math.round(Number(state.vocalPriority) || 0), 0, 3); }
+  function vocalPriorityLabelText(lvl) {
+    const L = clamp(Math.round(Number(lvl) || 0), 0, 3);
+    return `${VOCAL_PRIORITY_LABELS[L]}（声 ${['−45%','標準','+28%','+55%'][L]}・濁り ${['−40%','標準','+20%','+40%'][L]}）`;
+  }
+  function syncVocalPriorityUI(previewLvl) {
+    const lvl = vocalPriorityLevel();
+    const r = document.getElementById('vocalPriorityRange');
+    const v = document.getElementById('vocalPriorityValue');
+    const shown = (previewLvl === undefined || previewLvl === null) ? lvl : clamp(Math.round(Number(previewLvl) || 0), 0, 3);
+    if (r && previewLvl === undefined && Number(r.value) !== lvl) r.value = String(lvl);
+    if (v) v.textContent = vocalPriorityLabelText(shown);
+    const box = document.getElementById('vocalPriorityBlock');
+    if (box) box.dataset.level = String(shown);
+  }
+  function setVocalPriority(lvl, silent = false) {
+    state.vocalPriority = clamp(Math.round(Number(lvl) || 0), 0, 3);
+    try { localStorage.setItem(VOCAL_PRIORITY_KEY, String(state.vocalPriority)); } catch (_) {}
+    syncVocalPriorityUI();
+    try { audioEngine.applyAcousticSettings(); } catch (_) {}
+    try { audioEngine.publishDebugState(); } catch (_) {}
+    if (!silent) { vibrate(10); showToast(`🎤 ボーカル優先度：${VOCAL_PRIORITY_LABELS[vocalPriorityLevel()]}`); }
+  }
+
+  // ---- 🔁 会場聴き比べ（A/B即切替）: 再生を止めずに同じ位置のまま会場だけを切り替える ----
+  function venueShortName(key) {
+    const v = VENUES[resolveVenueKey(key)];
+    return v ? (v.shortName || v.name || key) : key;
+  }
+  function saveVenueAB() { try { localStorage.setItem(VENUE_AB_KEY, JSON.stringify(state.venueAB)); } catch (_) {} }
+  function syncVenueABUI() {
+    const ab = state.venueAB || (state.venueAB = { a: DEFAULT_VENUE_KEY, b: 'elbphilharmonie', active: 'a' });
+    const sa = document.getElementById('venueASlot'), sb = document.getElementById('venueBSlot');
+    if (sa) { sa.textContent = `A：${venueShortName(ab.a)}`; sa.classList.toggle('active', state.venue === resolveVenueKey(ab.a)); }
+    if (sb) { sb.textContent = `B：${venueShortName(ab.b)}`; sb.classList.toggle('active', state.venue === resolveVenueKey(ab.b)); }
+    const sela = document.getElementById('venueASelect'), selb = document.getElementById('venueBSelect');
+    if (sela && sela.value !== resolveVenueKey(ab.a)) sela.value = resolveVenueKey(ab.a);
+    if (selb && selb.value !== resolveVenueKey(ab.b)) selb.value = resolveVenueKey(ab.b);
+    const flip = document.getElementById('venueABFlipBtn');
+    if (flip) {
+      const cur = state.venue;
+      const other = cur === resolveVenueKey(ab.a) ? resolveVenueKey(ab.b) : resolveVenueKey(ab.a);
+      flip.textContent = `🔁 ${venueShortName(other)} へ即切替`;
+      flip.dataset.next = other;
+    }
+    const note = document.getElementById('venueABNow');
+    if (note) note.textContent = `いま鳴っているのは ${venueShortName(state.venue)}（再生位置はそのまま）`;
+  }
+  function abSwitchTo(key, which) {
+    const k = resolveVenueKey(key);
+    if (!VENUES[k]) return;
+    state.venueAB.active = which || (k === resolveVenueKey(state.venueAB.a) ? 'a' : 'b');
+    saveVenueAB();
+    setVenueMode(k, false);
+    syncVenueABUI();
+  }
+  function initVenueAB() {
+    const sela = document.getElementById('venueASelect'), selb = document.getElementById('venueBSelect');
+    const opts = Object.keys(VENUES).map((k) => `<option value="${k}">${escapeHtml(venueShortName(k))}</option>`).join('');
+    if (sela) { sela.innerHTML = opts; sela.value = resolveVenueKey(state.venueAB.a); }
+    if (selb) { selb.innerHTML = opts; selb.value = resolveVenueKey(state.venueAB.b); }
+    if (sela) sela.addEventListener('change', () => { state.venueAB.a = resolveVenueKey(sela.value); saveVenueAB(); syncVenueABUI(); showToast(`A ＝ ${venueShortName(state.venueAB.a)}`); });
+    if (selb) selb.addEventListener('change', () => { state.venueAB.b = resolveVenueKey(selb.value); saveVenueAB(); syncVenueABUI(); showToast(`B ＝ ${venueShortName(state.venueAB.b)}`); });
+    const sa = document.getElementById('venueASlot'), sb = document.getElementById('venueBSlot'), flip = document.getElementById('venueABFlipBtn');
+    if (sa) sa.addEventListener('click', () => abSwitchTo(state.venueAB.a, 'a'));
+    if (sb) sb.addEventListener('click', () => abSwitchTo(state.venueAB.b, 'b'));
+    if (flip) flip.addEventListener('click', () => {
+      const cur = state.venue;
+      const target = cur === resolveVenueKey(state.venueAB.a) ? state.venueAB.b : state.venueAB.a;
+      abSwitchTo(target, target === state.venueAB.a ? 'a' : 'b');
+    });
+    const grid = document.getElementById('venuePresetGrid');
+    if (grid) grid.addEventListener('click', () => setTimeout(syncVenueABUI, 30));
+    syncVenueABUI();
+  }
+
+  // ---- 🎤 セットリスト作成モード（自分だけのLIVE） ----
+  function sbToItem(t) {
+    return {
+      id: t.id, source: t.source || 'local_file',
+      trackName: t.trackName || t.title || '曲', artistName: t.artistName || t.artist || '',
+      collectionName: t.collectionName || t.album || '', durationMs: t.durationMs || 0,
+      previewUrl: (t.source && t.source !== 'local_file') ? (t.previewUrl || '') : '',
+      section: t.section || 'MAIN'
+    };
+  }
+  function sbHydrate(it) {
+    const lib = (state.localLibrary || []).find((t) => t && t.id === it.id);
+    if (lib) return Object.assign({}, lib, { section: it.section || 'MAIN' });
+    const q = (state.liveQueue || []).find((t) => t && t.id === it.id);
+    if (q) return Object.assign({}, q, { section: it.section || 'MAIN' });
+    return Object.assign({}, it, { previewUrl: it.previewUrl || '', section: it.section || 'MAIN' });
+  }
+  function sbEncoreCountNow() { return clamp(Math.round(Number(state.sbEncoreCount) || 0), 0, 3); }
+  function renderSbDraft() {
+    const box = document.getElementById('sbItems');
+    if (!box) return;
+    const draft = state.sbDraft || [];
+    if (!draft.length) {
+      box.innerHTML = '<div class="sb-empty">まだ曲がありません。上の「追加する曲」から選んで「＋ 追加」を押してください（ローカル音源ライブラリと、いまのLIVEセトリの曲から選べます）。</div>';
+    } else {
+      const enc = Math.min(sbEncoreCountNow(), draft.length);
+      box.innerHTML = draft.map((it, i) => {
+        const isEnc = enc > 0 && i >= draft.length - enc;
+        return `<div class="sb-item${isEnc ? ' is-encore' : ''}" data-i="${i}">` +
+          `<span class="sb-num">${isEnc ? 'ENC' : (i + 1)}</span>` +
+          `<span class="sb-t">${escapeHtml(it.trackName || '曲')}<small>${escapeHtml(it.artistName || '')}</small></span>` +
+          `<span class="sb-btns">` +
+          `<button type="button" class="sb-mini" data-sb="up" data-i="${i}" title="上へ">↑</button>` +
+          `<button type="button" class="sb-mini" data-sb="down" data-i="${i}" title="下へ">↓</button>` +
+          `<button type="button" class="sb-mini sb-del" data-sb="del" data-i="${i}" title="削除">✕</button>` +
+          `</span></div>`;
+      }).join('');
+    }
+    const meta = document.getElementById('sbMeta');
+    if (meta) meta.textContent = draft.length ? `${draft.length}曲 ／ うちアンコール ${Math.min(sbEncoreCountNow(), draft.length)}曲` : '0曲';
+  }
+  function sbFillAddSelect() {
+    const sel = document.getElementById('sbAddSelect');
+    if (!sel) return;
+    const lib = (state.localLibrary || []);
+    const q = (state.liveQueue || []);
+    const inDraft = new Set((state.sbDraft || []).map((t) => t.id));
+    let html = '';
+    if (lib.length) {
+      html += '<optgroup label="🎵 ローカル音源ライブラリ">' + lib.filter((t) => !inDraft.has(t.id))
+        .map((t) => `<option value="L:${escapeHtml(String(t.id))}">${escapeHtml(t.trackName || '曲')}${t.artistName ? ' — ' + escapeHtml(t.artistName) : ''}</option>`).join('') + '</optgroup>';
+    }
+    if (q.length) {
+      html += '<optgroup label="🎤 いまのLIVEセトリ">' + q.filter((t) => !inDraft.has(t.id))
+        .map((t) => `<option value="Q:${escapeHtml(String(t.id))}">${escapeHtml(t.trackName || t.title || '曲')}${(t.artistName || t.artist) ? ' — ' + escapeHtml(t.artistName || t.artist) : ''}</option>`).join('') + '</optgroup>';
+    }
+    if (!html) html = '<option value="">（追加できる曲がありません）</option>';
+    const prev = sel.value;
+    sel.innerHTML = html;
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+  }
+  function sbAddSelected() {
+    const sel = document.getElementById('sbAddSelect');
+    if (!sel || !sel.value) { showToast('追加する曲を選んでください'); return; }
+    const [kind, ...rest] = sel.value.split(':');
+    const id = rest.join(':');
+    const src = kind === 'L' ? (state.localLibrary || []) : (state.liveQueue || []);
+    const t = src.find((x) => x && String(x.id) === id);
+    if (!t) return;
+    if ((state.sbDraft || []).some((x) => String(x.id) === id)) { showToast('その曲はもうセトリに入っています'); return; }
+    state.sbDraft.push(sbToItem(t));
+    renderSbDraft(); sbFillAddSelect();
+    vibrate(8);
+  }
+  function sbRenderSaved() {
+    const box = document.getElementById('sbSaved');
+    if (!box) return;
+    const list = state.customSetlists || [];
+    if (!list.length) { box.innerHTML = '<div class="sb-empty">保存したセトリはまだありません。</div>'; return; }
+    box.innerHTML = list.map((s) => `<div class="sb-saved-row" data-id="${escapeHtml(String(s.id))}">` +
+      `<span class="sb-saved-t">${escapeHtml(s.name || '無題のセトリ')}<small>${(s.items || []).length}曲・${escapeHtml(s.createdLabel || '')}</small></span>` +
+      `<span class="sb-btns">` +
+      `<button type="button" class="sb-mini sb-open" data-sb2="open" data-id="${escapeHtml(String(s.id))}" title="読み込む">読込</button>` +
+      `<button type="button" class="sb-mini sb-go" data-sb2="play" data-id="${escapeHtml(String(s.id))}" title="開演">▶開演</button>` +
+      `<button type="button" class="sb-mini sb-del" data-sb2="del" data-id="${escapeHtml(String(s.id))}" title="削除">✕</button>` +
+      `</span></div>`).join('');
+  }
+  function sbSave() {
+    const nameEl = document.getElementById('sbNameInput');
+    const name = (nameEl && nameEl.value.trim()) || `マイセトリ ${new Date().toLocaleDateString('ja-JP')}`;
+    if (!(state.sbDraft || []).length) { showToast('曲を追加してから保存してください'); return; }
+    const item = {
+      id: `sb_${Date.now().toString(36)}`, name,
+      items: state.sbDraft.map((t) => Object.assign({}, t)),
+      encoreCount: sbEncoreCountNow(),
+      createdLabel: new Date().toLocaleDateString('ja-JP')
+    };
+    state.customSetlists = [item, ...(state.customSetlists || [])].slice(0, 30);
+    try { localStorage.setItem(CUSTOM_SETLISTS_KEY, JSON.stringify(state.customSetlists)); } catch (_) {}
+    sbRenderSaved();
+    vibrate(12);
+    showToast(`💾 「${name}」を保存しました（${item.items.length}曲）`);
+  }
+  function sbPlayDraft(draft, name, encoreCount) {
+    if (!draft || !draft.length) { showToast('曲を追加してください'); return; }
+    const enc = clamp(Math.round(Number(encoreCount) || 0), 0, Math.min(3, draft.length));
+    const q = draft.map((it, i) => {
+      const t = sbHydrate(it);
+      t.section = (enc > 0 && i >= draft.length - enc) ? 'ENCORE' : 'MAIN';
+      return t;
+    });
+    try { if (state.shuffleEnabled && typeof disableShuffle === 'function') disableShuffle({ silent: true }); } catch (_) {}
+    state.liveQueue = q;
+    state.liveQueueTitle = name || 'マイセットリスト';
+    state.liveQueueIndex = -1;
+    state.liveStagingEnabled = true;
+    state.setlistModeActive = true;
+    state.setlistModeName = state.liveQueueTitle;
+    try { localStorage.setItem(LIVE_STAGING_KEY, '1'); } catch (_) {}
+    try { if (typeof renderLiveQueue === 'function') renderLiveQueue(); } catch (_) {}
+    try { if (typeof syncLiveExperienceUI === 'function') syncLiveExperienceUI(); } catch (_) {}
+    vibrate([20, 60, 20]);
+    showToast(`🎬 「${state.liveQueueTitle}」開演！（全${q.length}曲・アンコール${enc}曲）`);
+    const first = q[0];
+    if (typeof playTrack === 'function') playTrack(first, { fromQueue: true });
+  }
+  function initSetlistBuilder() {
+    const addBtn = document.getElementById('sbAddBtn');
+    const box = document.getElementById('sbItems');
+    const saved = document.getElementById('sbSaved');
+    const startBtn = document.getElementById('sbStartBtn');
+    const saveBtn = document.getElementById('sbSaveBtn');
+    const encSel = document.getElementById('sbEncoreCount');
+    if (encSel) { encSel.value = String(sbEncoreCountNow()); encSel.addEventListener('change', () => { state.sbEncoreCount = clamp(Number(encSel.value) || 0, 0, 3); renderSbDraft(); }); }
+    if (addBtn) addBtn.addEventListener('click', sbAddSelected);
+    if (box) box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sb]');
+      if (!b) return;
+      const i = Number(b.dataset.i); const act = b.dataset.sb;
+      const d = state.sbDraft;
+      if (!d || !d[i]) return;
+      if (act === 'del') d.splice(i, 1);
+      else if (act === 'up' && i > 0) { const t = d[i]; d[i] = d[i - 1]; d[i - 1] = t; }
+      else if (act === 'down' && i < d.length - 1) { const t = d[i]; d[i] = d[i + 1]; d[i + 1] = t; }
+      renderSbDraft(); sbFillAddSelect(); vibrate(8);
+    });
+    if (saved) saved.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sb2]');
+      if (!b) return;
+      const s = (state.customSetlists || []).find((x) => String(x.id) === b.dataset.id);
+      if (!s) return;
+      const act = b.dataset.sb2;
+      if (act === 'del') {
+        state.customSetlists = state.customSetlists.filter((x) => String(x.id) !== b.dataset.id);
+        try { localStorage.setItem(CUSTOM_SETLISTS_KEY, JSON.stringify(state.customSetlists)); } catch (_) {}
+        sbRenderSaved(); showToast('セトリを削除しました');
+      } else if (act === 'open') {
+        state.sbDraft = (s.items || []).map((t) => Object.assign({}, t));
+        state.sbEncoreCount = clamp(Number(s.encoreCount) || 0, 0, 3);
+        if (encSel) encSel.value = String(state.sbEncoreCount);
+        const nameEl = document.getElementById('sbNameInput'); if (nameEl) nameEl.value = s.name || '';
+        renderSbDraft(); sbFillAddSelect(); showToast(`📖 「${s.name}」を読み込みました`);
+      } else if (act === 'play') {
+        sbPlayDraft(s.items || [], s.name, s.encoreCount);
+      }
+    });
+    if (startBtn) startBtn.addEventListener('click', () => {
+      const nameEl = document.getElementById('sbNameInput');
+      sbPlayDraft(state.sbDraft, (nameEl && nameEl.value.trim()) || 'マイセットリスト', sbEncoreCountNow());
+    });
+    if (saveBtn) saveBtn.addEventListener('click', sbSave);
+    renderSbDraft(); sbFillAddSelect(); sbRenderSaved();
+    // ライブラリやLIVEセトリが変わったら追加候補を作り直す
+    setInterval(() => { try { if (!document.hidden) sbFillAddSelect(); } catch (_) {} }, 4000);
+  }
+
+  // ---- 📳 体感バイブ（強さ3段階・対応端末で自動ON） ----
+  function hapticStrengthMul() { return [0.7, 1.0, 1.35][clamp(Math.round(Number(state.hapticStrength) || 2), 1, 3) - 1]; }
+  function syncHapticStrengthUI() {
+    const box = document.getElementById('hapticStrengthPills');
+    if (!box) return;
+    box.querySelectorAll('[data-haptic-strength]').forEach((b) => {
+      const on = Number(b.dataset.hapticStrength) === clamp(Math.round(Number(state.hapticStrength) || 2), 1, 3);
+      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function setHapticStrength(v) {
+    state.hapticStrength = clamp(Math.round(Number(v) || 2), 1, 3);
+    try { localStorage.setItem(HAPTIC_STRENGTH_KEY, String(state.hapticStrength)); } catch (_) {}
+    syncHapticStrengthUI();
+    vibrate([16, 40, 16]);
+    showToast(`📳 体感バイブの強さ：${['弱め', '標準', '強め'][state.hapticStrength - 1]}`);
+  }
+  function initHapticExtras() {
+    const box = document.getElementById('hapticStrengthPills');
+    if (box) box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-haptic-strength]');
+      if (b) setHapticStrength(b.dataset.hapticStrength);
+    });
+    syncHapticStrengthUI();
+    // 対応端末（Vibration API あり）で、まだ一度も設定していない場合は自動でONにする
+    const supported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+    let saved = null;
+    try { saved = localStorage.getItem(BASS_HAPTICS_KEY); } catch (_) {}
+    const autoOn = () => {
+      if (!supported) return;
+      if (saved !== null) return;
+      if (state.bassHapticsEnabled) return;
+      state.bassHapticsEnabled = true;
+      try { localStorage.setItem(BASS_HAPTICS_KEY, '1'); } catch (_) {}
+      try { if (typeof syncLiveExperienceUI === 'function') syncLiveExperienceUI(); } catch (_) {}
+      vibrate([18, 50, 18]);
+      showToast('📳 体感バイブを自動ON（低音キックに合わせて振動／ボタンでOFF可）');
+    };
+    if (supported && saved === null) {
+      window.addEventListener('pointerdown', autoOn, { once: true });
+      window.addEventListener('keydown', autoOn, { once: true });
+    }
+  }
+
+  function initExtraFeatures2026_12_30() {
+    const vpRange = document.getElementById('vocalPriorityRange');
+    if (vpRange) {
+      vpRange.value = String(vocalPriorityLevel());
+      // ドラッグ中はラベルだけ先に追従（値はchangeで確定。inputでr.valueを書き戻さない）
+      vpRange.addEventListener('input', () => syncVocalPriorityUI(vpRange.value));
+      vpRange.addEventListener('change', () => setVocalPriority(vpRange.value));
+    }
+    syncVocalPriorityUI();
+    initVenueAB();
+    initSetlistBuilder();
+    initHapticExtras();
+  }
+
   bindSeekBar(dom.stageProgressBar);
   bindSeekBar(dom.miniProgressBar);
+  try { initExtraFeatures2026_12_30(); } catch (err) { console.warn('extra features init', err); }
   initLocalLibrary();
   loadUniverse('allstar');
 })();
