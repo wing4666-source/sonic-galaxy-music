@@ -2694,7 +2694,7 @@
         // ピークに反応して全体を押し下げ、声の帯域（1〜4kHz）まで 5〜10dB 下がる曲があった。
         // このシェルフは通常 0dB。原音と比べて低域が出すぎた分だけをリミッター前で自動的に削り、
         // 「原音より低域が前に出る量」を一定（+3dB 程度）に保つ。迫力は許容内で最大限残る。
-        this.bassGovEQ = this.ctx.createBiquadFilter(); this.bassGovEQ.type = 'lowshelf'; this.bassGovEQ.frequency.value = 165; this.bassGovEQ.gain.value = 0;
+        this.bassGovEQ = this.ctx.createBiquadFilter(); this.bassGovEQ.type = 'peaking'; this.bassGovEQ.frequency.value = 45; this.bassGovEQ.Q.value = 1.4; this.bassGovEQ.gain.value = 0;
         this.carPresEQ.connect(this.bassGovEQ);
         this.bassGovEQ.connect(this.highEQ);
         this.highEQ.connect(this.airFilter);
@@ -2867,7 +2867,7 @@
         this.outputSafetyIn.gain.value = 0.5; // maps ±2.0 FS into the waveshaper's ±1 domain
         this.outputSafety = this.ctx.createWaveShaper();
         {
-          const N = 4097, curve = new Float32Array(N), T0 = 0.70, L = 0.89;
+          const N = 4097, curve = new Float32Array(N), T0 = 0.78, L = 0.89;
           for (let i = 0; i < N; i++) {
             const x = ((i / (N - 1)) * 2 - 1) * 2; // actual sample value in [-2, 2]
             const a = Math.abs(x), sgn = x < 0 ? -1 : 1;
@@ -3373,6 +3373,7 @@
       const rvTrim = clamp(Number(state.reverbTrim) || 0, -40, 40) / 100;
       if (rvTrim !== 0) wet = clamp(wet * (1 + rvTrim), 0.04, 0.82);
       let loudnessTrim = 1.30;
+      let wetLpFreq = preset.wetLpFreq;   // 残響リターンのローパス（空気感・透明感）
       let outLimiterThreshold = -2.0;
       let slapGain = preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0);
       // 🎙️ LIVE音源モード: a real live recording already contains the hall's reverb, applause and crowd air.
@@ -3426,6 +3427,9 @@
         warmMix = clamp(warmMix + (im.warmMixAdd || 0) * (1 - clamp(warmMix / 0.24, 0, 1) * 0.90), 0, 0.42);
         warmDrive = clamp(warmDrive * (im.warmDriveMul || 1), 0, 1.5);
         makeup = clamp(makeup * (im.makeupMul || 1), 0.9, 2.2);
+        // ✨ 綺麗さ: 高域の繊細なエア感と、残響テールの明るさ（こもり感のない透明な余韻）
+        highGain = clamp(highGain + (im.highAdd || 0), -8, 10);
+        wetLpFreq = clamp(wetLpFreq * (im.wetLpMul || 1), 4000, 16000);
         loudnessTrim = clamp(loudnessTrim * (im.trimMul || 1), 1.0, 3.0);
         limThresh = clamp(limThresh + (im.limThreshAdd || 0), -16, -1.5);
         limRatio = clamp(limRatio * (im.limRatioMul || 1), 2.2, 14);
@@ -3439,7 +3443,7 @@
         impactLowDrive = clamp(im.lowDrive || 0, -12, 12);
         impactLowMakeup = clamp(im.lowMakeup || 1, 1, 2.0);
         impactExcGain = clamp(im.excGain || 0, 0, 0.62);
-        impactPunchBand = clamp(im.punchBandAdd || 0, 0, 9);
+        impactPunchBand = clamp(im.punchBandAdd || 0, 0, 10.5);
         impactAttackBand = clamp(im.attackAdd || 0, 0, 6);
         impactHapticMul = clamp(im.hapticMul || 1, 1, 1.35);
         // 🎤 ボーカル優先度 (2026-12-30 後半): 0=控えめ / 1=標準 / 2=強め / 3=最強。声のEQと濁り取りを段階的に増減
@@ -3525,7 +3529,7 @@
         vocalGain,
         highGain,
         airFreq,
-        wetLpFreq: preset.wetLpFreq,
+        wetLpFreq,
         slapSec: preset.slapSec,
         slapGain,
         warmDrive,
@@ -3935,7 +3939,7 @@
       const prof = ambProfiles[preset.ambience] || ambProfiles[DEFAULT_VENUE_KEY];
       // 💥 IMPACT BOOST: the crowd bed under the music is pushed up so the venue is felt all the way through
       const imAmb = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { ambMul: 1 };
-      const ambLevel = clamp(prof.gain * (imAmb.ambMul || 1), 0, 0.22);
+      const ambLevel = clamp(prof.gain * (imAmb.ambMul || 1), 0, 0.34);
       try {
         this.ambFilter1.frequency.setTargetAtTime(prof.bp, t, 0.12);
         this.ambFilter1.Q.setTargetAtTime(prof.q, t, 0.12);
@@ -4805,8 +4809,8 @@
               for (let i = a; i <= b; i++) { const v = arr[i]; if (isFinite(v) && v > -125) { s += Math.pow(10, v / 10); n++; } }
               return n ? 10 * Math.log10(Math.max(1e-12, s / n)) : -120;
             };
-            const inTilt = avgPowDb(this.inFreqData, 40, 150) - avgPowDb(this.inFreqData, 1200, 4000);
-            const outTilt = avgPowDb(this.preLimFreqData, 40, 150) - avgPowDb(this.preLimFreqData, 1200, 4000);
+            const inTilt = avgPowDb(this.inFreqData, 35, 75) - avgPowDb(this.inFreqData, 1200, 4000);
+            const outTilt = avgPowDb(this.preLimFreqData, 35, 75) - avgPowDb(this.preLimFreqData, 1200, 4000);
             // 無音・極小音量のときは測らない（比が暴れる）
             const inLowP = avgPowDb(this.inFreqData, 40, 4000);
             if (isFinite(inTilt) && isFinite(outTilt) && inLowP > -75) {
@@ -4820,7 +4824,7 @@
               // （リミッター前）には含まれない。その分だけ「低域が前に出てよい幅」を広げておかないと、
               // ガバナーが声の持ち上げと二重に低域を削りすぎる（実測: 最&強の低域シェアが原音より 3dB 下がった）。
               const postVocalDb = ((this._vocalBandBase || 0) + (imG && imG.attackAdd ? imG.attackAdd : 0));
-              const allow = (boostG ? 3.0 : 1.5) + clamp(paBass * 0.45, -1.5, 1.5) + clamp(postVocalDb * 0.55, 0, 5.5);   // 原音より低域が前に出てよい許容幅（dB）
+              const allow = (boostG ? 4.8 : 1.5) + clamp(paBass * 0.45, -1.5, 1.5) + clamp(postVocalDb * 0.55, 0, 5.5);   // 原音より低域が前に出てよい許容幅（dB）
               const tilt = outTilt - inTilt;
               const excess = clamp(tilt - allow, -6, 18);
               const prevCut = this._bassGovCut || 0;
@@ -4938,7 +4942,7 @@
             // 2026-12-30: 「低域が大きいだけ」で削らないよう、実際にリミッター群が苦しんでいる度合い
             // （grLoad）を主軸にする（通常曲の迫力を残し、歪みそうな瞬間だけ抑える）。
             const riskNow = clamp(lowLoad * 0.35 + grLoad * 0.85, 0, 1);
-            trimTarget = clamp(1 - riskNow * 0.28, 0.80, 1);
+            trimTarget = clamp(1 - riskNow * 0.23, 0.84, 1);
           }
           const prevT = this._lowAutoTrim == null ? 1 : this._lowAutoTrim;
           this._lowAutoTrim = trimTarget < prevT ? prevT + (trimTarget - prevT) * 0.22 : prevT + (trimTarget - prevT) * 0.035;
@@ -4982,7 +4986,7 @@
           const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) : 0;
           const prevL = this._vocalLiftEma || 0;
           this._vocalLiftEma = targetLift > prevL ? prevL + (targetLift - prevL) * 0.6 : prevL + (targetLift - prevL) * 0.10;
-          const gV = Math.min(10.5, baseV + this._vocalLiftEma);
+          const gV = Math.min(11.0, baseV + this._vocalLiftEma);
           // 90ms 間隔・0.10dB 以上の変化のときだけ更新（自動化イベントの氾濫＝実機のプツプツ対策）
           const nowV = performance.now();
           if ((this._lastVocalAt == null || nowV - this._lastVocalAt > 90) &&
@@ -5123,14 +5127,14 @@
         const seatMul = state.seatPosition === 'front' ? 1.15 : state.seatPosition === 'back' ? 0.72 : 1.0;
         // 💥 IMPACT BOOST: cheers / claps / encore calls are pushed up so the crowd is unmistakable
         const imCrowd = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : { crowdMul: 1 };
-        const crowdMul = clamp(imCrowd.crowdMul || 1, 1, 2.8);
+        const crowdMul = clamp(imCrowd.crowdMul || 1, 1, 5.0);
         const lpHz = clamp((preset.crowdLp || (preset.wetLpFreq || 9000) * 0.6) * seatMul, 900, 14000);
         const lp = ctx.createBiquadFilter();
         lp.type = 'lowpass';
         lp.frequency.value = lpHz;
         lp.Q.value = 0.5;
         const dry = ctx.createGain();
-        dry.gain.value = clamp(0.9 * crowdMul, 0, 2.4);
+        dry.gain.value = clamp(0.9 * crowdMul, 0, 3.2);
         node.connect(lp);
         lp.connect(dry);
         dry.connect(ctx.destination);
@@ -5160,7 +5164,7 @@
             this.crowdWetOut.connect(ctx.destination);
           }
           if (this.crowdConv.buffer !== this.convolver.buffer) this.crowdConv.buffer = this.convolver.buffer;
-          this.crowdWetOut.gain.value = clamp((preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08) * crowdMul, 0.05, 1.5);
+          this.crowdWetOut.gain.value = clamp((preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08) * crowdMul, 0.05, 2.9);
           node.connect(this.crowdConv);
         }
       } catch (_) {
@@ -12513,25 +12517,25 @@
     },
     strong: {
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
-      subAdd: 2.9, punchAdd: 4.4, punchBandAdd: 4.8, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.22,
-      warmMixAdd: 0.0, warmDriveMul: 0.8, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32,
-      makeupMul: 1.06, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -2.0,
+      subAdd: 2.9, punchAdd: 4.4, punchBandAdd: 7.0, attackAdd: 2.5, vocalAdd: 4.2, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.18, lowGain: 0.68, lowDrive: 2.2, lowMakeup: 1.22,
+      warmMixAdd: 0.0, warmDriveMul: 0.55, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32, highAdd: 0.5, wetLpMul: 1.12,
+      makeupMul: 1.15, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -1.15,
       wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.16,
       ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
     insane: {
       key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
-      subAdd: 4.0, punchAdd: 6.6, punchBandAdd: 6.8, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.32,
-      warmMixAdd: 0.0, warmDriveMul: 0.7, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62,
-      makeupMul: 1.12, trimMul: 1.75, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
+      subAdd: 3.6, punchAdd: 7.2, punchBandAdd: 8.3, attackAdd: 3.3, vocalAdd: 4.8, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.22, lowGain: 0.80, lowDrive: 3.0, lowMakeup: 1.32,
+      warmMixAdd: 0.0, warmDriveMul: 0.45, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62, highAdd: 0.8, wetLpMul: 1.2,
+      makeupMul: 1.36, trimMul: 1.75, limThreshAdd: -0.9, limRatioMul: 0.65, outLim: -0.3,
       wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.20,
-      ambMul: 3.0, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
+      ambMul: 4.4, crowdMul: 4.8, flashMul: 1.55, chorusMul: 1.45
     },
     car: {
       key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
-      subAdd: 1.2, punchAdd: 3.8, punchBandAdd: 4.2, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.14,
-      warmMixAdd: 0.02, warmDriveMul: 0.95, wetMul: 0.9, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
-      makeupMul: 1.08, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -2.0,
+      subAdd: 1.2, punchAdd: 3.8, punchBandAdd: 6.6, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.14,
+      warmMixAdd: 0.02, warmDriveMul: 0.95, wetMul: 0.9, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92, highAdd: 0.3, wetLpMul: 1.08,
+      makeupMul: 1.20, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -1.6,
       wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.12,
       ambMul: 2.2, crowdMul: 2.0, flashMul: 1.15, chorusMul: 1.1
     }
