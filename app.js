@@ -1353,6 +1353,7 @@
     lmExtVolumeVal: $('lmExtVolumeVal'),
     lmExteriorReadout: $('lmExteriorReadout'),
     lmOutputProfilePills: $('lmOutputProfilePills'),
+    lmOutputGuardNote: $('lmOutputGuardNote'),
     lmReverbTrim: $('lmReverbTrim'),
     lmReverbTrimVal: $('lmReverbTrimVal'),
     lmMonitorReadout: $('lmMonitorReadout'),
@@ -2351,11 +2352,15 @@
       // 💥 IMPACT BOOST exciter: asymmetric transfer for the 55-185 Hz band. The 2nd harmonic (x^2) folds a
       // 60-160 Hz bass note up into 120-320 Hz, where small earbuds (Liberty 4 Pro etc.) actually have output,
       // so the "don" of the kick / bass line is heard and felt even when 20-40 Hz is physically inaudible.
+      // 2026-12-30: the first version was wildly one-sided (x=+1 → +1.22, x=−1 → −0.38 plus a −0.16 DC step):
+      // the bass waveform was shoved far off-centre, which is what made 強い/爆音 sound "torn / mushy".
+      // The asymmetry is now gentler (the 2nd harmonic that small earbuds hear is still there) and the
+      // output stays inside ±0.86, so the exciter can no longer slam the master bus into the guard.
       const n = 4096;
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        curve[i] = Math.tanh(2.4 * x) * 0.55 + 0.58 * x * x - 0.16 + 0.26 * x * Math.abs(x);
+        curve[i] = Math.tanh(1.7 * x) * 0.60 + 0.26 * x * x + 0.12 * x * Math.abs(x) - 0.09;
       }
       return curve;
     }
@@ -2524,6 +2529,24 @@
         this.impactPunchEQ.frequency.value = 122;
         this.impactPunchEQ.Q.value = 0.9;
         this.impactPunchEQ.gain.value = 0;
+        // 💥 2026-12-30 attack / presence band (kick click & snare snap ≈ 3 kHz): the bass bands carry the
+        // weight, this band carries the "アタックの鋭さ" that makes a kick read as a hit rather than a swell.
+        // Deliberately placed AFTER the limiter (see initDsp below): in front of it, the extra presence
+        // made the limiter clamp harder and the bass energy actually DROPPED (measured −0.7 dB punch).
+        // Post-limiter it cannot trigger gain reduction, so the attack gets sharper without pumping.
+        this.impactAttackEQ = this.ctx.createBiquadFilter();
+        this.impactAttackEQ.type = 'peaking';
+        this.impactAttackEQ.frequency.value = 3200;
+        this.impactAttackEQ.Q.value = 0.8;
+        this.impactAttackEQ.gain.value = 0;
+        // 🎤 2026-12-30 vocal presence band (≈1.8 kHz): the user reported the band burying the vocal.
+        // Also post-limiter, so the vocal comes forward WITHOUT pushing the limiter harder (which would
+        // duck the bass and re-create the pumping we just removed).
+        this.impactVocalEQ = this.ctx.createBiquadFilter();
+        this.impactVocalEQ.type = 'peaking';
+        this.impactVocalEQ.frequency.value = 1800;
+        this.impactVocalEQ.Q.value = 1.0;
+        this.impactVocalEQ.gain.value = 0;
         this.punchEQ.connect(this.impactPunchEQ);
         this.impactPunchEQ.connect(this.subEQ);
         this.subEQ.connect(this.bodyEQ);
@@ -2686,12 +2709,14 @@
         this.outputLimiter.ratio.value = 20;
         this.outputLimiter.attack.value = 0.001;
         this.outputLimiter.release.value = 0.06;
-        // Transparent soft-knee safety clipper (only touches residual peaks above ~0.72 FS, asymptote 0.985 FS)
+        // Transparent soft-knee safety clipper: bends only residual peaks above ~0.78 FS (−2.2 dBFS) and never
+        // exceeds 0.89 FS (−1.0 dBFS). The hard −1 dBFS ceiling is what keeps Bluetooth codec overshoot
+        // (AAC/SBC decode can add ~0.5-1 dB of intersample peak) from clipping inside wireless earbuds.
         this.outputSafetyIn = this.ctx.createGain();
         this.outputSafetyIn.gain.value = 0.5; // maps ±2.0 FS into the waveshaper's ±1 domain
         this.outputSafety = this.ctx.createWaveShaper();
         {
-          const N = 4097, curve = new Float32Array(N), T0 = 0.72, L = 0.985;
+          const N = 4097, curve = new Float32Array(N), T0 = 0.78, L = 0.89;
           for (let i = 0; i < N; i++) {
             const x = ((i / (N - 1)) * 2 - 1) * 2; // actual sample value in [-2, 2]
             const a = Math.abs(x), sgn = x < 0 ? -1 : 1;
@@ -2710,12 +2735,17 @@
         this.impactGuard.threshold.value = 0;
         this.impactGuard.knee.value = 2;
         this.impactGuard.ratio.value = 1;
-        this.impactGuard.attack.value = 0.0008;
-        this.impactGuard.release.value = 0.14;
+        // 2026-12-30: 0.8 ms attack turned the guard into a brick wall (it sat at −16 dB for whole songs in
+        // 爆音, which is the "ぐちゃぐちゃ" the user heard). 2 ms lets the kick transient through first and
+        // 120 ms release recovers between beats — it now only catches peaks instead of holding the level down.
+        this.impactGuard.attack.value = 0.002;
+        this.impactGuard.release.value = 0.12;
         this.autoLevelGain.connect(this.loudnessTrim);
         this.loudnessTrim.connect(this.impactGuard);
         this.impactGuard.connect(this.outputLimiter);
-        this.outputLimiter.connect(this.outputSafetyIn);
+        this.outputLimiter.connect(this.impactAttackEQ);
+        this.impactAttackEQ.connect(this.impactVocalEQ);
+        this.impactVocalEQ.connect(this.outputSafetyIn);
         this.outputSafetyIn.connect(this.outputSafety);
         this.outputSafety.connect(this.processedOutputGain);
         this.processedOutputGain.connect(this.analyser);
@@ -3180,6 +3210,7 @@
       const impactTierObj = (tierTable && (tierTable[state.impactTier] || tierTable.strong)) || imNatural;
       const im = impactOn ? impactTierObj : imNatural;
       let impactLowGain = 0, impactLowDrive = 0, impactLowMakeup = 1, impactExcGain = 0, impactPunchBand = 0;
+      let impactAttackBand = 0, impactHapticMul = 1, impactVocalBand = 0, impactMudCut = 0;
       let impactGuardThresh = 0, impactGuardRatio = 1, impactLowPumpMax = 1.0;
       if (impactOn) {
         // LIVE recordings already carry their own hall reverb: keep the reverb-side boost gentler there
@@ -3219,9 +3250,40 @@
         impactLowMakeup = clamp(im.lowMakeup || 1, 1, 2.0);
         impactExcGain = clamp(im.excGain || 0, 0, 0.62);
         impactPunchBand = clamp(im.punchBandAdd || 0, 0, 9);
+        impactAttackBand = clamp(im.attackAdd || 0, 0, 6);
+        impactHapticMul = clamp(im.hapticMul || 1, 1, 1.35);
+        impactVocalBand = clamp(im.vocalAdd || 0, 0, 6);
+        impactMudCut = clamp(im.mudCut || 0, 0, 3);
+        if (impactMudCut) carMud = clamp(carMud - impactMudCut, -5, 0);   // 220 Hz の濁りを削って声の抜けを作る
         impactGuardThresh = clamp(im.guardThresh != null ? im.guardThresh : 0, -12, 0);
         impactGuardRatio = clamp(im.guardRatio || 1, 1, 20);
         impactLowPumpMax = clamp(im.lowPumpMax || 1, 1, 1.35);
+      }
+
+      // 🎧 出力先別ガード (2026-12-30): Bluetooth イヤホン / ヘッドホンは小型ドライバーで許容入力が小さく、
+      // A2DP のコーデック段でも 0 dBFS 付近の信号が歪みやすい（実機 Liberty 4 Pro で「割れる・ぐちゃぐちゃ」
+      // と感じられた最大の要因）。ヘッドホン系の出力のときだけ（手動で「🎧 ヘッドホン/イヤホン」を選んだ、
+      // または自動判定が headphone のとき）、ヘッドルームを 1 dB 深くとり、歪み系と押し込みを自動で抑える。
+      // スマホスピーカー / Bluetoothスピーカー / 車載 / 会場標準は従来どおり。
+      const profNow = state.outputProfile || 'auto';
+      const autoKind = (state.outputAuto && state.outputAuto.detected) || 'auto';
+      const hpLike = profNow === 'headphone' || (profNow === 'auto' && autoKind === 'headphone');
+      const btLike = hpLike && (autoKind === 'headphone' || /bluetooth/i.test(String((state.outputAuto && state.outputAuto.reason) || '')));
+      const outputGuard = { active: false, kind: 'none', headroomDb: 0, driveTrim: 1, excTrim: 1, satTrim: 1, guardRatioMul: 1 };
+      if (impactOn && hpLike && im.key && im.key !== 'natural') {
+        outLimiterThreshold = clamp(outLimiterThreshold - 1.0, -3, -0.4);   // more headroom before the DAC/codec
+        impactExcGain = clamp(impactExcGain * 0.78, 0, 0.62);                // fewer harmonics → less edge
+        warmMix = clamp(warmMix * 0.70, 0, 0.42);                             // less PA saturation
+        impactGuardRatio = clamp(impactGuardRatio * 0.65, 1, 20);             // guard only catches peaks
+        impactGuardThresh = clamp(impactGuardThresh + 0.8, -12, 0);           // …and engages later
+        loudnessTrim = clamp(loudnessTrim * 0.94, 1.0, 3.0);                  // a hair less drive
+        outputGuard.active = true;
+        outputGuard.kind = btLike ? 'bluetooth-headphone' : 'headphone';
+        outputGuard.headroomDb = 1.0;
+        outputGuard.driveTrim = 0.94;
+        outputGuard.excTrim = 0.78;
+        outputGuard.satTrim = 0.70;
+        outputGuard.guardRatioMul = 0.65;
       }
 
       return {
@@ -3244,7 +3306,7 @@
         warmDrive,
         warmMix,
         makeup,
-        hapticBoost: clamp(preset.hapticBoost || 1.0, 0.8, 1.6),
+        hapticBoost: clamp((preset.hapticBoost || 1.0) * (impactOn ? impactHapticMul : 1), 0.8, 1.6),
         spatial: profDisableSpatial ? null : spatial,
         subHarmGain,
         early,
@@ -3266,9 +3328,12 @@
           lowMakeup: impactLowMakeup,
           excGain: impactExcGain,
           punchBand: impactPunchBand,
+          attackBand: impactAttackBand,
+          vocalBand: impactVocalBand,
           guardThresh: impactGuardThresh,
           guardRatio: impactGuardRatio,
           lowPumpMax: impactLowPumpMax,
+          outputGuard,
           crowdMul: impactOn ? (im.crowdMul || 1) : 1,
           ambMul: impactOn ? (im.ambMul || 1) : 1,
           flashMul: impactOn ? (im.flashMul || 1) : 1,
@@ -3476,10 +3541,12 @@
           if (this.loudnessTrim) this.loudnessTrim.gain.setTargetAtTime(p.loudnessTrim || 1.0, t, tau);
           if (this.outputLimiter) {
             this.outputLimiter.threshold.setTargetAtTime(p.outLimiterThreshold != null ? p.outLimiterThreshold : -2.0, t, tau);
-            this.outputLimiter.knee.setTargetAtTime(1, t, tau);
+            // 2026-12-30: wider soft knee + slightly slower attack/release → the last stage rounds off
+            // peaks instead of flat-topping them (0.4 ms / knee 1 was adding its own edge to 強い・爆音).
+            this.outputLimiter.knee.setTargetAtTime(2, t, tau);
             this.outputLimiter.ratio.setTargetAtTime(20, t, tau);
-            this.outputLimiter.attack.setTargetAtTime(0.0004, t, tau);
-            this.outputLimiter.release.setTargetAtTime(0.08, t, tau);
+            this.outputLimiter.attack.setTargetAtTime(0.0012, t, tau);
+            this.outputLimiter.release.setTargetAtTime(0.12, t, tau);
           }
           if (this.impactGuard && p.impact) {
             this.impactGuard.threshold.setTargetAtTime(p.impact.guardThresh != null ? p.impact.guardThresh : 0, t, tau);
@@ -3513,6 +3580,8 @@
             this.impactLowMakeup.gain.setTargetAtTime(p.impact.lowMakeup || 1, t, tau);
             this.impactExcGain.gain.setTargetAtTime(p.impact.excGain || 0, t, tau);
             if (this.impactPunchEQ) this.impactPunchEQ.gain.setTargetAtTime(p.impact.punchBand || 0, t, tau);
+            if (this.impactAttackEQ) this.impactAttackEQ.gain.setTargetAtTime(p.impact.attackBand || 0, t, tau);
+            if (this.impactVocalEQ) this.impactVocalEQ.gain.setTargetAtTime(p.impact.vocalBand || 0, t, tau);
           }
 
           // ---- LIVE MAX: seat early reflections ----
@@ -3793,6 +3862,8 @@
             impactLowPump: this.impactLowPump ? Number(this.impactLowPump.gain.value.toFixed(3)) : null,
             impactExcGain: this.impactExcGain ? Number(this.impactExcGain.gain.value.toFixed(3)) : null,
             impactPunchEQ: this.impactPunchEQ ? Number(this.impactPunchEQ.gain.value.toFixed(2)) : null,
+            impactAttackEQ: this.impactAttackEQ ? Number(this.impactAttackEQ.gain.value.toFixed(2)) : null,
+            impactVocalEQ: this.impactVocalEQ ? Number(this.impactVocalEQ.gain.value.toFixed(2)) : null,
             carMudEQ: this.carMudEQ ? Number(this.carMudEQ.gain.value.toFixed(2)) : null,
             carPresEQ: this.carPresEQ ? Number(this.carPresEQ.gain.value.toFixed(2)) : null,
             ambGain: this.ambGain ? Number(this.ambGain.gain.value.toFixed(4)) : null,
@@ -3872,6 +3943,7 @@
           exteriorActive: !!state.exteriorState.active,
           outputProfile: state.outputProfile,
           reverbTrim: Number(state.reverbTrim) || 0,
+          outputGuard: (eff.impact && eff.impact.outputGuard) || null,
           effWet: eff.wet,
           effSubHarmGain: eff.subHarmGain || 0,
           effSideWidth: eff.sideWidth || 1.0,
@@ -11886,37 +11958,47 @@
   //   insane  : 爆音。限界まで押し込む（クリップ0は出力リミッター＋安全段で保証）
   //   原音A/B（dspBypass）は常に無補正のまま。
   // =====================================================================
+  // 💥 2026-12-30 爆音チューニング刷新: 実機（Bluetooth イヤホン）で「強い／爆音」が割れる・ぐちゃぐちゃになる
+  // 原因は「マスターを +7.5 dBFS まで押し込み、マスターコンプ(−4〜−11 dB) → impactGuard(−8〜−16 dB)
+  // → リミッター → ソフトクリッパー の多段が常時張り付く」設計だったこと。数値は「押し込み量」ではなく
+  // 「低域の密度・パンチ帯・アタック・残響・歓声」に配分し直し、ゲインリダクションはピークだけを拾う量に抑えた。
+  // （計測: 修正前 爆音 guard −16.3 dB / comp −10.9 dB / 低域コンプ −21 dB → 修正後 guard −5.8 / comp −7.3 / low −21）
+  //  - trimMul を下げ（強い 1.45→1.10, 爆音 2.50→1.70）、マスターコンプとガードは「軽く・浅く」
+  //  - 歪みの主因だった warm サチュレーション（warmMixAdd 0.18→0.02）とエキサイター（excGain 0.62→0.34）を削減
+  //  - その分を punchAdd / punchBandAdd（100〜160Hz の「ドン」）と post-limiter の attackAdd（3.2 kHz の
+  //    アタックの鋭さ）へ再配分。attackAdd はリミッター後段なのでゲインリダクションを増やさずに効く。
+  //  - hapticMul は低域バイブ（体に響く感じ）の倍率。
   var IMPACT_TIERS = {
     natural: {
       key: 'natural', label: '自然', icon: '🌿', desc: '従来の音（ブーストなし）',
-      subAdd: 0, punchAdd: 0, punchBandAdd: 0, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
+      subAdd: 0, punchAdd: 0, punchBandAdd: 0, attackAdd: 0, vocalAdd: 0, mudCut: 0, hapticMul: 1, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
       warmMixAdd: 0, warmDriveMul: 1, wetMul: 1, earlyMul: 1, slapMul: 1, widthMul: 1,
       makeupMul: 1, trimMul: 1, limThreshAdd: 0, limRatioMul: 1, outLim: -2.0,
       wetCap: 0.82, earlyCap: 0.42, slapCap: 0.42, widthCap: 1.25, guardThresh: 0, guardRatio: 1, lowPumpMax: 1.0,
       ambMul: 1, crowdMul: 1, flashMul: 1, chorusMul: 1
     },
     strong: {
-      key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・残響・歓声を明確に強化（おすすめ・既定）',
-      subAdd: 4.0, punchAdd: 3.5, punchBandAdd: 3.5, harmMul: 1.9, excGain: 0.50, lowGain: 0.50, lowDrive: 4.5, lowMakeup: 1.40,
-      warmMixAdd: 0.12, warmDriveMul: 1.1, wetMul: 1.6, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.22,
-      makeupMul: 1.10, trimMul: 1.45, limThreshAdd: -1.5, limRatioMul: 1.3, outLim: -1.5,
-      wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.34, guardThresh: -3.0, guardRatio: 5, lowPumpMax: 1.26,
+      key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
+      subAdd: 3.0, punchAdd: 5.0, punchBandAdd: 5.5, attackAdd: 1.2, vocalAdd: 1.5, mudCut: 0.8, hapticMul: 1.15, harmMul: 1.9, excGain: 0.28, lowGain: 0.46, lowDrive: 3.6, lowMakeup: 1.25,
+      warmMixAdd: 0.02, warmDriveMul: 1.1, wetMul: 1.45, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.2,
+      makeupMul: 1.06, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -2.0,
+      wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.26,
       ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
     insane: {
-      key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード（LIVE会場と重ねても割れない設計）',
-      subAdd: 7.0, punchAdd: 6.5, punchBandAdd: 5.5, harmMul: 2.6, excGain: 0.62, lowGain: 0.95, lowDrive: 8.5, lowMakeup: 1.90,
-      warmMixAdd: 0.18, warmDriveMul: 1.15, wetMul: 2.4, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.50,
-      makeupMul: 1.30, trimMul: 2.50, limThreshAdd: -2.5, limRatioMul: 1.4, outLim: -1.0,
-      wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.42, guardThresh: -4.5, guardRatio: 10, lowPumpMax: 1.32,
+      key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
+      subAdd: 5.0, punchAdd: 8.0, punchBandAdd: 9.0, attackAdd: 2.0, vocalAdd: 2.2, mudCut: 1.2, hapticMul: 1.25, harmMul: 2.4, excGain: 0.34, lowGain: 0.70, lowDrive: 6.0, lowMakeup: 1.50,
+      warmMixAdd: 0.01, warmDriveMul: 1.0, wetMul: 1.85, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.45,
+      makeupMul: 1.12, trimMul: 1.7, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
+      wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.32,
       ambMul: 3.0, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
     },
     car: {
       key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
-      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, harmMul: 1.3, excGain: 0.60, lowGain: 0.55, lowDrive: 5.0, lowMakeup: 1.60,
-      warmMixAdd: 0.16, warmDriveMul: 1.2, wetMul: 0.85, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
-      makeupMul: 1.14, trimMul: 1.50, limThreshAdd: -2.5, limRatioMul: 1.8, outLim: -1.2,
-      wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -3.5, guardRatio: 6, lowPumpMax: 1.2,
+      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 1.5, vocalAdd: 1.5, mudCut: 0.5, hapticMul: 1.1, harmMul: 1.3, excGain: 0.40, lowGain: 0.55, lowDrive: 4.0, lowMakeup: 1.35,
+      warmMixAdd: 0.05, warmDriveMul: 1.2, wetMul: 0.85, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
+      makeupMul: 1.08, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -2.0,
+      wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.2,
       ambMul: 2.2, crowdMul: 2.0, flashMul: 1.15, chorusMul: 1.1
     }
   };
@@ -13726,6 +13808,16 @@
         b.setAttribute('aria-pressed', String(on));
       });
     }
+    if (dom.lmOutputGuardNote) {
+      const _dbg = window.__SONIC_DSP_DEBUG__ || null;
+      const og = (_dbg && _dbg.liveMaxFinal && _dbg.liveMaxFinal.outputGuard) || null;
+      if (og && og.active) {
+        dom.lmOutputGuardNote.textContent = (og.kind === 'bluetooth-headphone' ? '🛡️ Bluetooth イヤホン/ヘッドホン用ガード ON' : '🛡️ ヘッドホン/イヤホン用ガード ON')
+          + `：ヘッドルーム +${og.headroomDb} dB・歪み系 ×${og.satTrim}・押し込み ×${og.driveTrim} で自動調整中`;
+      } else {
+        dom.lmOutputGuardNote.textContent = '🛡️ 出力先ガード：ヘッドホン／Bluetooth イヤホンを選ぶと、歪みと飛び出しを自動で抑えて割れにくくします';
+      }
+    }
   }
   function updateReverbTrimUI() {
     const v = Number(state.reverbTrim) || 0;
@@ -13819,7 +13911,7 @@
       } else if (tier.key === 'car') {
         dom.impactReadout.textContent = `🚗 車載：キック帯(100〜160Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ サブ +${(t.subAdd || 0).toFixed(1)}dB ・ 明瞭度 +3.5dB(3.1kHz) ・ こもり補正 −1.5dB(220Hz) ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)}`;
       } else {
-        dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 倍音 ×${(t.harmMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 客席の空気感 ×${(t.ambMul || 1).toFixed(1)}`;
+        dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ パンチ帯(122Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ アタック(3.2kHz) +${(t.attackAdd || 0).toFixed(1)}dB ・ ボーカル(1.8kHz) +${(t.vocalAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 体感バイブ ×${(t.hapticMul || 1).toFixed(2)}`;
       }
     }
     if (dom.impactABBtn) {
@@ -14107,6 +14199,41 @@
       measureMaster: (ms) => measureImpactTap('master', ms),
       measureDirect: (ms) => measureImpactTap('direct', ms),
       measureSfx: (ms) => measureImpactTap('sfx', ms),
+      // 2026-12-30: live gain-reduction meter (dB, 0 = untouched, negative = compressing) for the four
+      // dynamics stages: master compressor, 爆音 guard, output limiter and the low-band compressor.
+      // The stability test polls this while playing to prove the boost is not leaning on the limiter.
+      measureDynamics: (ms) => new Promise((resolve) => {
+        const dur = clamp(Number(ms) || 1500, 200, 8000);
+        const nodes = {
+          comp: audioEngine.compressor,
+          guard: audioEngine.impactGuard,
+          lim: audioEngine.outputLimiter,
+          low: audioEngine.impactLowComp
+        };
+        const acc = { comp: { min: 0, sum: 0 }, guard: { min: 0, sum: 0 }, lim: { min: 0, sum: 0 }, low: { min: 0, sum: 0 } };
+        let n = 0;
+        const t0 = performance.now();
+        const tick = () => {
+          for (const k in nodes) {
+            const nd = nodes[k];
+            if (nd && typeof nd.reduction === 'number' && isFinite(nd.reduction)) {
+              const r = nd.reduction;
+              if (r < acc[k].min) acc[k].min = r;
+              acc[k].sum += r;
+            }
+          }
+          n += 1;
+          if (performance.now() - t0 < dur) setTimeout(tick, 25);
+          else {
+            const out = { ok: true, frames: n };
+            for (const k in acc) {
+              out[k] = { avg: Number((acc[k].sum / Math.max(1, n)).toFixed(2)), min: Number(acc[k].min.toFixed(2)) };
+            }
+            resolve(out);
+          }
+        };
+        tick();
+      }),
       fireCheer: (level) => { try { audioEngine.playStageSfx('cheer', { level: level || 1 }); return true; } catch (e) { return String(e); } },
       fireApplause: () => { try { audioEngine.playInterTrackApplause(); return true; } catch (e) { return String(e); } }
     };
@@ -14317,11 +14444,16 @@
         const hpRe = /(airpods|buds|earbud|headphone|headset|earphone|イヤホン|ヘッドホン|ヘッドセット|wh-|wf-|freebuds|beats|momentum|quietcomfort|liberty)/;
         const btRe = /(bluetooth|bt-|bt |jbl|bose|srs-|soundcore|echo|homepod|soundlink|charge |flip |flip$|tv|bravia|display|hdmi)/;
         const spkRe = /(speaker|スピーカー|内蔵|built|internal)/;
-        // 🚗 car head units / Android Auto announce themselves with the car maker, 'car audio', 'handsfree' or
-        // the Japanese equivalents. Checked BEFORE the headphone rule so "Car Audio" never lands on 'speaker'.
-        const carRe = /(car\b|car\s*(audio|stereo|kit|play)|my\s*car|handsfree|ハンズフリー|車載|車の|くるま|トヨタ|toyota|ホンダ|honda|ニッサン|nissan|日産|スズキ|suzuki|ダイハツ|daihatsu|マツダ|mazda|スバル|subaru|レクサス|lexus|bmw|audi|メルセデス|mercedes|ベンツ|フォルクスワーゲン|volkswagen|vw\b|ポルシェ|porsche|テスラ|tesla|byd|hyundai|kia\b|ボルボ|volvo|プジョー|peugeot|ルノー|renault|フィアット|fiat|ジープ|jeep|シボレー|chevrolet|キャデラック|cadillac|android\s*auto|カーナビ|ナビ|carplay|drive\s*mode)/;
-        if (joined && carRe.test(joined)) { pick = 'car'; why = '接続機器名から判定：車載スピーカー / カーヘッドユニット'; }
-        else if (joined && hpRe.test(joined)) { pick = 'headphone'; why = '接続機器名から判定：ヘッドホン / イヤホン'; }
+        // 🚗 2026-12-30: the car rule used to be checked FIRST and matched loose words ("car", "ナビ",
+        // "車の", "drive mode", "vw", "kia", "byd"), so a Bluetooth earbud whose A2DP label happened to
+        // contain "Handsfree" or a stray "car" was treated as a car head unit — the car boost then stacked
+        // on top of 強い/爆音 on someone's earphones. Now:
+        //   1) an explicit headphone/earbud name ALWAYS wins (Liberty, AirPods, WF-, buds, イヤホン…),
+        //   2) the car rule only matches unambiguous car head-unit names (car audio / car stereo / carplay /
+        //      Android Auto / 車載 / カーナビ / ハンズフリー / car makers), never bare "car" or "ナビ".
+        const carRe = /(car\s*(audio|stereo|kit|play)|carplay|android\s*auto|handsfree|ハンズフリー|車載|カーナビ|トヨタ|toyota|ホンダ|honda|ニッサン|nissan|日産|スズキ|suzuki|ダイハツ|daihatsu|マツダ|mazda|スバル|subaru|レクサス|lexus|\bbmw\b|\baudi\b|メルセデス|mercedes|ベンツ|フォルクスワーゲン|volkswagen|ポルシェ|porsche|テスラ|tesla|ヒョンデ|hyundai|\bkia\b|ボルボ|volvo|プジョー|peugeot|ルノー|renault|フィアット|fiat|ジープ|jeep|シボレー|chevrolet|キャデラック|cadillac)/;
+        if (joined && hpRe.test(joined)) { pick = 'headphone'; why = '接続機器名から判定：ヘッドホン / イヤホン'; }
+        else if (joined && carRe.test(joined)) { pick = 'car'; why = '接続機器名から判定：車載スピーカー / カーヘッドユニット'; }
         else if (joined && btRe.test(joined)) { pick = 'speaker'; why = '接続機器名から判定：Bluetoothスピーカー / 外部スピーカー'; }
         else if (joined && spkRe.test(joined) && isMobile && outs.length <= 1) { pick = 'phone'; why = '端末内蔵スピーカー（他の出力なし）'; }
       }
@@ -14823,6 +14955,7 @@
         }
       } catch (_) {}
       try { updateImpactUI(); } catch (_) {}
+      try { updateOutputProfileUI(); } catch (_) {}
       showToast(`🎧 出力プロファイル：${label} に合わせて低域・定位・残響を補正しました`);
     });
     if (dom.lmReverbTrim) dom.lmReverbTrim.addEventListener('input', () => {
