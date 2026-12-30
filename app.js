@@ -2360,7 +2360,7 @@
       const curve = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const x = (i * 2) / n - 1;
-        curve[i] = Math.tanh(1.7 * x) * 0.60 + 0.26 * x * x + 0.12 * x * Math.abs(x) - 0.09;
+        // 2026-12-30: 無入力で -0.09 の DC が出ていた（曲中ずっと直流を流し込み、HPF とぶつかって\n        // プツッとしたノイズ源になる）。定数項を外して x=0 → 0 にし、全体を 0.92 倍して ±0.87 に収める。\n        curve[i] = (Math.tanh(1.7 * x) * 0.60 + 0.26 * x * x + 0.12 * x * Math.abs(x)) * 0.92;
       }
       return curve;
     }
@@ -2544,8 +2544,8 @@
         // duck the bass and re-create the pumping we just removed).
         this.impactVocalEQ = this.ctx.createBiquadFilter();
         this.impactVocalEQ.type = 'peaking';
-        this.impactVocalEQ.frequency.value = 1800;
-        this.impactVocalEQ.Q.value = 1.0;
+        this.impactVocalEQ.frequency.value = 2000;
+        this.impactVocalEQ.Q.value = 0.9;
         this.impactVocalEQ.gain.value = 0;
         this.punchEQ.connect(this.impactPunchEQ);
         this.impactPunchEQ.connect(this.subEQ);
@@ -2716,7 +2716,7 @@
         this.outputSafetyIn.gain.value = 0.5; // maps ±2.0 FS into the waveshaper's ±1 domain
         this.outputSafety = this.ctx.createWaveShaper();
         {
-          const N = 4097, curve = new Float32Array(N), T0 = 0.78, L = 0.89;
+          const N = 4097, curve = new Float32Array(N), T0 = 0.70, L = 0.89;
           for (let i = 0; i < N; i++) {
             const x = ((i / (N - 1)) * 2 - 1) * 2; // actual sample value in [-2, 2]
             const a = Math.abs(x), sgn = x < 0 ? -1 : 1;
@@ -2738,8 +2738,8 @@
         // 2026-12-30: 0.8 ms attack turned the guard into a brick wall (it sat at −16 dB for whole songs in
         // 爆音, which is the "ぐちゃぐちゃ" the user heard). 2 ms lets the kick transient through first and
         // 120 ms release recovers between beats — it now only catches peaks instead of holding the level down.
-        this.impactGuard.attack.value = 0.002;
-        this.impactGuard.release.value = 0.12;
+        this.impactGuard.attack.value = 0.004;
+        this.impactGuard.release.value = 0.18;
         this.autoLevelGain.connect(this.loudnessTrim);
         this.loudnessTrim.connect(this.impactGuard);
         this.impactGuard.connect(this.outputLimiter);
@@ -3253,7 +3253,7 @@
         impactAttackBand = clamp(im.attackAdd || 0, 0, 6);
         impactHapticMul = clamp(im.hapticMul || 1, 1, 1.35);
         impactVocalBand = clamp(im.vocalAdd || 0, 0, 6);
-        impactMudCut = clamp(im.mudCut || 0, 0, 3);
+        impactMudCut = clamp(im.mudCut || 0, 0, 5);
         if (impactMudCut) carMud = clamp(carMud - impactMudCut, -5, 0);   // 220 Hz の濁りを削って声の抜けを作る
         impactGuardThresh = clamp(im.guardThresh != null ? im.guardThresh : 0, -12, 0);
         impactGuardRatio = clamp(im.guardRatio || 1, 1, 20);
@@ -3581,6 +3581,7 @@
             this.impactExcGain.gain.setTargetAtTime(p.impact.excGain || 0, t, tau);
             if (this.impactPunchEQ) this.impactPunchEQ.gain.setTargetAtTime(p.impact.punchBand || 0, t, tau);
             if (this.impactAttackEQ) this.impactAttackEQ.gain.setTargetAtTime(p.impact.attackBand || 0, t, tau);
+            this._vocalBandBase = p.impact.vocalBand || 0;
             if (this.impactVocalEQ) this.impactVocalEQ.gain.setTargetAtTime(p.impact.vocalBand || 0, t, tau);
           }
 
@@ -4558,8 +4559,55 @@
           } else {
             this._impactPumpEma = 0;
           }
-          this.impactLowPump.gain.setTargetAtTime(pumpGain, this.ctx.currentTime, 0.06);
+          // 2026-12-30 クリック対策: 60fps ごとに setTargetAtTime を積むと自動化タイムラインが
+          // 膨らみ、Android 実機でプツプツ（オートメーションのグリッチ）の原因になる。
+          // 90ms 間隔 + 変化幅 0.012 超のときだけ更新する（知覚上は同じ滑らかさ）。
+          const nowP = performance.now();
+          if (this._lastPumpAt == null || nowP - this._lastPumpAt > 90) {
+            if (this._lastPumpGain == null || Math.abs(pumpGain - this._lastPumpGain) > 0.012) {
+              this.impactLowPump.gain.setTargetAtTime(pumpGain, this.ctx.currentTime, 0.08);
+              this._lastPumpGain = pumpGain;
+            }
+            this._lastPumpAt = nowP;
+          }
           this.lastImpactPump = Number(pumpGain.toFixed(3));
+        } catch (_) {}
+      }
+      // ---- 🎤 VOCAL-FIRST (2026-12-30): drum-reactive dynamic vocal lift ----
+      // ドラム（キック/スネア）が強く鳴った瞬間、広帯域のコンプ・ガード・リミッターが声の帯域まで
+      // 一緒に抑え込む → 「ドラムが強いと声が埋もれる」。そこで“実際にどれだけ抑え込まれたか”
+      // (reduction の合計) を毎フレーム読み、その分をリミッター後段のボーカルEQ(2 kHz)で即座に
+      // 持ち上げて相殺する。音量は下げず、声の帯域だけを前に出す（原音は削らない）。
+      if (this.impactVocalEQ && this.ctx && this.dspReady && !state.dspBypass) {
+        try {
+          const imV = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+          // base は applyAcousticSettings が実際に入れた値（曲別オートチューン/出力ガード込み）を使う。
+          // 以前は vocalAdd だけを基準にしていたため、曲別オートチューンが声を足した直後に
+          // このループが巻き戻してしまい、段差（プツッ）と声の後退を起こしていた。
+          const boostOnV = !!state.impactBoostEnabled && !state.dspBypass;
+          const baseV = boostOnV ? clamp(this._vocalBandBase != null ? this._vocalBandBase : ((imV && imV.vocalAdd) || 0), 0, 9.5) : 0;
+          let grSum = 0;
+          for (const nd of [this.compressor, this.impactGuard, this.outputLimiter]) {
+            if (nd && typeof nd.reduction === 'number' && isFinite(nd.reduction) && nd.reduction < 0) grSum += nd.reduction;
+          }
+          const duck = Math.max(0, -grSum);                       // 0〜30 dB（ドラムが強いほど大きい）
+          const isNat = !imV || imV.key === 'natural';
+          const kLift = isNat ? 0.55 : 0.85;
+          const maxLift = isNat ? 2.5 : (imV && imV.key === 'insane' ? 5.5 : 3.5);   // 爆音は圧縮が深く相殺しきれないので上限を高めに
+          const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) : 0;
+          const prevL = this._vocalLiftEma || 0;
+          this._vocalLiftEma = targetLift > prevL ? prevL + (targetLift - prevL) * 0.6 : prevL + (targetLift - prevL) * 0.10;
+          const gV = Math.min(10.5, baseV + this._vocalLiftEma);
+          // 90ms 間隔・0.10dB 以上の変化のときだけ更新（自動化イベントの氾濫＝実機のプツプツ対策）
+          const nowV = performance.now();
+          if ((this._lastVocalAt == null || nowV - this._lastVocalAt > 90) &&
+              (this._lastVocalGain == null || Math.abs(gV - this._lastVocalGain) > 0.10)) {
+            this.impactVocalEQ.gain.setTargetAtTime(gV, this.ctx.currentTime, 0.08);
+            this._lastVocalGain = gV;
+            this._lastVocalAt = nowV;
+          }
+          this.lastVocalLift = Number(this._vocalLiftEma.toFixed(2));
+          this.lastVocalGain = Number(gV.toFixed(2));
         } catch (_) {}
       }
       // ---- Chorus / peak detection: energy surge over the recent baseline triggers live staging ----
@@ -11971,7 +12019,7 @@
   var IMPACT_TIERS = {
     natural: {
       key: 'natural', label: '自然', icon: '🌿', desc: '従来の音（ブーストなし）',
-      subAdd: 0, punchAdd: 0, punchBandAdd: 0, attackAdd: 0, vocalAdd: 0, mudCut: 0, hapticMul: 1, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
+      subAdd: 0, punchAdd: 0, punchBandAdd: 0, attackAdd: 0.8, vocalAdd: 2.0, mudCut: 1.4, hapticMul: 1, harmMul: 1, excGain: 0, lowGain: 0, lowDrive: 0, lowMakeup: 1,
       warmMixAdd: 0, warmDriveMul: 1, wetMul: 1, earlyMul: 1, slapMul: 1, widthMul: 1,
       makeupMul: 1, trimMul: 1, limThreshAdd: 0, limRatioMul: 1, outLim: -2.0,
       wetCap: 0.82, earlyCap: 0.42, slapCap: 0.42, widthCap: 1.25, guardThresh: 0, guardRatio: 1, lowPumpMax: 1.0,
@@ -11979,24 +12027,24 @@
     },
     strong: {
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
-      subAdd: 3.0, punchAdd: 5.0, punchBandAdd: 5.5, attackAdd: 1.2, vocalAdd: 1.5, mudCut: 0.8, hapticMul: 1.15, harmMul: 1.9, excGain: 0.28, lowGain: 0.46, lowDrive: 3.6, lowMakeup: 1.25,
-      warmMixAdd: 0.02, warmDriveMul: 1.1, wetMul: 1.45, earlyMul: 1.5, slapMul: 1.5, widthMul: 1.2,
+      subAdd: 3.8, punchAdd: 5.8, punchBandAdd: 6.4, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.34,
+      warmMixAdd: 0.0, warmDriveMul: 0.8, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32,
       makeupMul: 1.06, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -2.0,
       wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.26,
       ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
     insane: {
       key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
-      subAdd: 5.0, punchAdd: 8.0, punchBandAdd: 9.0, attackAdd: 2.0, vocalAdd: 2.2, mudCut: 1.2, hapticMul: 1.25, harmMul: 2.4, excGain: 0.34, lowGain: 0.70, lowDrive: 6.0, lowMakeup: 1.50,
-      warmMixAdd: 0.01, warmDriveMul: 1.0, wetMul: 1.85, earlyMul: 2.2, slapMul: 2.2, widthMul: 1.45,
-      makeupMul: 1.12, trimMul: 1.7, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
+      subAdd: 6.2, punchAdd: 9.4, punchBandAdd: 10.4, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.54,
+      warmMixAdd: 0.0, warmDriveMul: 0.7, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62,
+      makeupMul: 1.12, trimMul: 1.75, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
       wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.32,
       ambMul: 3.0, crowdMul: 2.8, flashMul: 1.55, chorusMul: 1.45
     },
     car: {
       key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
-      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 1.5, vocalAdd: 1.5, mudCut: 0.5, hapticMul: 1.1, harmMul: 1.3, excGain: 0.40, lowGain: 0.55, lowDrive: 4.0, lowMakeup: 1.35,
-      warmMixAdd: 0.05, warmDriveMul: 1.2, wetMul: 0.85, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
+      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.22,
+      warmMixAdd: 0.02, warmDriveMul: 0.95, wetMul: 0.9, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
       makeupMul: 1.08, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -2.0,
       wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.2,
       ambMul: 2.2, crowdMul: 2.0, flashMul: 1.15, chorusMul: 1.1
@@ -13911,7 +13959,7 @@
       } else if (tier.key === 'car') {
         dom.impactReadout.textContent = `🚗 車載：キック帯(100〜160Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ サブ +${(t.subAdd || 0).toFixed(1)}dB ・ 明瞭度 +3.5dB(3.1kHz) ・ こもり補正 −1.5dB(220Hz) ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)}`;
       } else {
-        dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ パンチ帯(122Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ アタック(3.2kHz) +${(t.attackAdd || 0).toFixed(1)}dB ・ ボーカル(1.8kHz) +${(t.vocalAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 体感バイブ ×${(t.hapticMul || 1).toFixed(2)}`;
+        dom.impactReadout.textContent = `${t.icon} ${t.label}：サブ +${(t.subAdd || 0).toFixed(1)}dB ・ キック +${(t.punchAdd || 0).toFixed(1)}dB ・ パンチ帯(122Hz) +${(t.punchBandAdd || 0).toFixed(1)}dB ・ アタック(3.2kHz) +${(t.attackAdd || 0).toFixed(1)}dB ・ ボーカル(2.0kHz) +${(t.vocalAdd || 0).toFixed(1)}dB ・ 低域エンジン ×${(1 + (t.lowGain || 0)).toFixed(2)} ・ 音圧 ×${(t.trimMul || 1).toFixed(2)} ・ 残響 ×${(t.wetMul || 1).toFixed(2)} ・ ステレオ幅 ×${(t.widthMul || 1).toFixed(2)} ・ 歓声 ×${(t.crowdMul || 1).toFixed(1)} ・ 体感バイブ ×${(t.hapticMul || 1).toFixed(2)}`;
       }
     }
     if (dom.impactABBtn) {
@@ -13988,7 +14036,7 @@
         for (let i = a; i <= b; i++) if (fd[i] > m) m = fd[i];
         return Number(m.toFixed(1));
       };
-      const bands = { f55: -160, f110: -160, f165: -160, f220: -160, f330: -160, f660: -160, f1320: -160, low: -160, mid: -160, high: -160 };
+      const bands = { f55: -160, f110: -160, f165: -160, f220: -160, f330: -160, f660: -160, f1320: -160, f2000: -160, f3200: -160, low: -160, mid: -160, high: -160 };
       // energy-averaged bands (mean power per bin, dB): a stabler loudness-per-band readout than the max-bin bands
       const eDef = { sub: [40, 80], punch: [80, 160], low: [40, 250], mid: [250, 4000], high: [4000, 16000] };
       const eSum = { sub: 0, punch: 0, low: 0, mid: 0, high: 0 };
@@ -14022,7 +14070,7 @@
           an.getFloatFrequencyData(fd);
           const upd = (k, f0, f1) => { const v = bandMaxDb(f0, f1); if (v > bands[k]) bands[k] = v; };
           upd('f55', 50, 60); upd('f110', 104, 116); upd('f165', 159, 171); upd('f220', 214, 226);
-          upd('f330', 324, 336); upd('f660', 650, 670); upd('f1320', 1290, 1350);
+          upd('f330', 324, 336); upd('f660', 650, 670); upd('f1320', 1290, 1350); upd('f2000', 1900, 2100); upd('f3200', 3100, 3300);
           upd('low', 40, 250); upd('mid', 250, 4000); upd('high', 4000, 16000);
           eSum.sub += bandMeanDb(eDef.sub[0], eDef.sub[1]); eSum.punch += bandMeanDb(eDef.punch[0], eDef.punch[1]);
           eSum.low += bandMeanDb(eDef.low[0], eDef.low[1]); eSum.mid += bandMeanDb(eDef.mid[0], eDef.mid[1]); eSum.high += bandMeanDb(eDef.high[0], eDef.high[1]);
