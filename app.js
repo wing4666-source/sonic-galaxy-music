@@ -2669,7 +2669,10 @@
         this.impactAttackEQ = this.ctx.createBiquadFilter();
         this.impactAttackEQ.type = 'peaking';
         this.impactAttackEQ.frequency.value = 3200;
-        this.impactAttackEQ.Q.value = 0.8;
+        // 2026-12-31: Q 0.8 → 1.2。ブロードすぎるピークは 1 kHz 付近まで +2.4 dB 持ち上げてしまい、
+        // ポストリミッターのソフトクリッパーを余計に叩いて倍音（サイン波THD）を増やしていた。
+        // 1.2 に絞ると 3.2 kHz のアタック感はそのまま、1 kHz の持ち上がりは約 +0.2 dB まで減る。
+        this.impactAttackEQ.Q.value = 1.2;
         this.impactAttackEQ.gain.value = 0;
         // 🎤 2026-12-30 vocal presence band (≈1.8 kHz): the user reported the band burying the vocal.
         // Also post-limiter, so the vocal comes forward WITHOUT pushing the limiter harder (which would
@@ -4811,6 +4814,15 @@
             };
             const inTilt = avgPowDb(this.inFreqData, 35, 75) - avgPowDb(this.inFreqData, 1200, 4000);
             const outTilt = avgPowDb(this.preLimFreqData, 35, 75) - avgPowDb(this.preLimFreqData, 1200, 4000);
+            // 🎤 2026-12-31: 「原音に実際の声（1.2〜4kHz）がどれだけ入っているか」の比率。
+            // リミッター後段のボーカルEQは“抑え込まれた声を持ち上げる”ためのものなので、
+            // 声帯域に成分が無い音（1kHzサイン波・ベース単体など）では倍音歪みを増やすだけになる。
+            // この比率でリフト量をゲートし、実曲の声はそのまま、歪み源だけ抑える。
+            try {
+              const inVocalP = avgPowDb(this.inFreqData, 1200, 4000);
+              const inAllP = avgPowDb(this.inFreqData, 40, 8000);
+              if (isFinite(inVocalP) && isFinite(inAllP) && inAllP > -80) this._inVocalRatio = inVocalP - inAllP;
+            } catch (_) {}
             // 無音・極小音量のときは測らない（比が暴れる）
             const inLowP = avgPowDb(this.inFreqData, 40, 4000);
             if (isFinite(inTilt) && isFinite(outTilt) && inLowP > -75) {
@@ -4983,7 +4995,12 @@
           const vpLiftMul = [0.5, 1.0, 1.25, 1.5][clamp(Math.round(Number(state.vocalPriority) || 0), 0, 3)];
           const kLift = (isNat ? 0.55 : 0.85) * vpLiftMul;
           const maxLift = isNat ? 2.5 : (imV && imV.key === 'insane' ? 5.5 : 3.5);   // 爆音は圧縮が深く相殺しきれないので上限を高めに
-          const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) : 0;
+          // 2026-12-31: 原音に声の帯域(1.2〜4kHz)がほとんど無い音（1kHzサイン波・ベース単体）では、
+          // リフトは“存在しない声”を持ち上げて倍音歪みを増やすだけなので止める。
+          // 実曲（声あり）は比率 -5dB 前後、サイン波は -40dB 前後と明確に分かれる。
+          const vRatioG = (typeof this._inVocalRatio === 'number' && isFinite(this._inVocalRatio)) ? this._inVocalRatio : 0;
+          const contentGate = clamp((vRatioG + 36) / 12, 0, 1);   // -36dB以下→0、-24dB以上→1
+          const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) * contentGate : 0;
           const prevL = this._vocalLiftEma || 0;
           this._vocalLiftEma = targetLift > prevL ? prevL + (targetLift - prevL) * 0.6 : prevL + (targetLift - prevL) * 0.10;
           const gV = Math.min(11.0, baseV + this._vocalLiftEma);
@@ -12525,9 +12542,9 @@
     },
     insane: {
       key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
-      subAdd: 3.6, punchAdd: 7.2, punchBandAdd: 8.3, attackAdd: 3.3, vocalAdd: 4.8, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.22, lowGain: 0.80, lowDrive: 3.0, lowMakeup: 1.32,
+      subAdd: 3.6, punchAdd: 7.2, punchBandAdd: 9.2, attackAdd: 3.3, vocalAdd: 4.8, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.22, lowGain: 0.80, lowDrive: 3.0, lowMakeup: 1.32,
       warmMixAdd: 0.0, warmDriveMul: 0.45, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62, highAdd: 0.8, wetLpMul: 1.2,
-      makeupMul: 1.36, trimMul: 1.75, limThreshAdd: -0.9, limRatioMul: 0.65, outLim: -0.3,
+      makeupMul: 1.50, trimMul: 1.75, limThreshAdd: -0.9, limRatioMul: 0.65, outLim: -0.3,
       wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.20,
       ambMul: 4.4, crowdMul: 4.8, flashMul: 1.55, chorusMul: 1.45
     },
