@@ -674,6 +674,89 @@
     }
   };
 
+  // =====================================================================
+  // 🔊 PAシステム（スピーカー）レイヤー (2026-12-30)
+  //  会場（残響・反射・客席）とは別に、ステージ左右に吊られる PA（スピーカーシステム）の性格を選ぶ。
+  //  値は各社の公開仕様（周波数レンジ・指向性・カーディオイド・自己給電など）と、ライブ音響の一般的な
+  //  設計知見（ハウスカーブ＝低域が持ち上がり高域はゆるやかに落ちる／低域の持ち上げは 100〜125Hz より
+  //  上に及ぶと低中域の明瞭度を損なう、等）から設計した「モデル」で、実機の測定データではない。
+  //  dsp の値は会場パラメータへの加算（Mul は掛け算）。原音A/B（dspBypass）では適用されない。
+  // =====================================================================
+  const PA_SYSTEMS = {
+    venue: {
+      key: 'venue', name: '会場標準PA', icon: '🏟️', brand: '会場プリセット内蔵',
+      sub: '会場ごとの実PAモデル',
+      desc: '会場プリセットに内蔵された PA モデルのまま（Kアリーナ横浜は L-Acoustics K1/K2＋カーディオイド KS28 など、実在会場の公開導入事例に合わせています）。PA を選ばない場合はこれ。',
+      facts: '各会場カードの evidenceFacts を参照。Kアリーナ横浜＝L-Acoustics K1/K2＋KS28、Zepp Haneda＝JBL ラインアレイ＋DiGiCo Quantum 338 など、会場ごとに公表された導入事例に基づきます。',
+      modelNote: '追加の色付けなし（会場プリセットの EQ・低域・残響のみ）。',
+      sources: [],
+      dsp: {}
+    },
+    la_k2: {
+      key: 'la_k2', name: 'L-Acoustics K2 / K1', icon: '✨', brand: 'L-Acoustics (フランス)',
+      sub: 'ハイファイ・開放的・シルキーな高域',
+      desc: 'ハイファイで開放的な音。抜けの良いシルキーな高域と、PANFLEX（70°/90°/110° 可変）で整えられた水平指向性が持ち味。低中域の濁りを薄く削り、高域の空気感と声の抜けを足す。',
+      facts: 'K2 公式仕様：3ウェイ・アクティブ、使用帯域 35Hz〜20kHz、最大音圧 147dB、水平指向性は PANFLEX で 70°/110° 対称または 90° 非対称、垂直 10°、2×12インチ LF＋4×6.5インチ MF＋2×2インチ HF。K1 は大型アリーナ用の上位モデル。',
+      modelNote: '帯域・指向性・最大音圧は公開仕様。周波数バランス（高域 +1.2dB、低中域 −0.5dB、声 +0.5dB など）は「ハイファイで開放的に聴こえる」という定評を、この DSP チェーン上で再現するためのモデル値です。',
+      sources: [
+        { label: 'L-Acoustics K2 公式製品ページ', url: 'https://www.l-acoustics.com/products/k2/' },
+        { label: 'L-Acoustics K シリーズ', url: 'https://www.l-acoustics.com/loudspeakers/k-series/' }
+      ],
+      dsp: { sub: 0.2, punch: 0.3, body: -0.5, vocal: 0.5, high: 1.2, airMul: 1.03, width: 0.03, warmMul: 0.9, wetMul: 0.97 }
+    },
+    dbsl: {
+      key: 'dbsl', name: 'd&b audiotechnik KSL / SL', icon: '🎯', brand: 'd&b audiotechnik (ドイツ)',
+      sub: 'カーディオイド低域・低中域クリーン・制御された力強さ',
+      desc: 'カーディオイド（ハート型指向性）のサブとローで、ステージへの回り込みを抑え、低中域がクリーン。低域は量ではなく「締まりとコントロール」で押すタイプ。低中域（200〜300Hz の濁り）を削り、キックの芯と声の明瞭度を立てる。',
+      facts: 'KSL-SUB：3×15インチ（前方2＋後方1）でカーディオイド指向、36Hz〜105Hz（INFRA モード 33〜75Hz）。KSL8：LF 2×10＋2×8インチ、MF 8インチ、HF 2×1.4インチ、80° 分散、最大 145dB SPL。KSL-GSUB もカーディオイド。',
+      modelNote: 'カーディオイド低域・帯域・最大音圧は公開仕様。DSP では低域の量感をやや抑えつつ 64/78Hz の締まりと 122Hz の芯を足し、200〜300Hz の低中域を −1.4dB 削るモデルにしています（会場への回り込みが少ない＝残響の低域成分も控えめ）。',
+      sources: [
+        { label: 'd&b audiotechnik SL-Series 公式', url: 'https://www.dbaudio.com/global/en/products/all/series/sl-series/' },
+        { label: 'd&b KSL-SUB データシート (PDF)', url: 'https://www.dbaudio.com/assets/products/downloads/manuals-documentation/sl-series/dbaudio-datasheet-ksl-sub-1.1-en.pdf' },
+        { label: 'd&b SL-Series ブローシュア (PDF)', url: 'https://www.dbaudio.com/assets/products/downloads/brochures/dbaudio-system-brochure-sl-series-ksl-en.pdf' }
+      ],
+      dsp: { sub: 0.7, punch: 0.9, body: -1.4, vocal: 0.6, high: 0.3, limThresh: -0.3, wetMul: 0.94 }
+    },
+    meyer: {
+      key: 'meyer', name: 'Meyer Sound LEOPARD / UPJ', icon: '🔬', brand: 'Meyer Sound (アメリカ)',
+      sub: '自己給電・リニア・位相整合が良い自然な音',
+      desc: 'アンプ内蔵（自己給電）で、位相整合が良く自然。色付けが少なく、定位と透明感で聴かせるタイプ。低域の持ち上げは最小限、サチュレーション（暖色の歪み）も控えめにして、原音のままの繊細さを残す。',
+      facts: 'LEOPARD：コンパクトなリニア・ラインアレイ、110° カバレッジ、優れた位相整合（phase coherence）と均一なカバレッジ、内蔵 3,900W Class D アンプ、2×9インチ ウーファー＋3インチ ツイーター、55Hz〜18kHz。UPJ は同社の自己給電ポイントソース。',
+      modelNote: '自己給電・位相整合・帯域は公開仕様。DSP では低域・低中域の追加を最小限にし、サチュレーションを 0.85 倍、高域と声をわずかに足すだけの「素直な」モデルです。',
+      sources: [
+        { label: 'Meyer Sound LEOPARD データシート (PDF)', url: 'https://docs.meyersound.com/pdf/leopard_ds_e2.pdf' },
+        { label: 'Meyer Sound LEOPARD 製品情報', url: 'https://www.sweetwater.com/store/detail/LEOPARD--meyer-sound-leopard-powered-line-array-speaker' }
+      ],
+      dsp: { sub: 0.1, punch: 0.2, vocal: 0.4, high: 0.4, airMul: 1.02, width: 0.02, warmMul: 0.85, driveMul: 0.9 }
+    },
+    clair: {
+      key: 'clair', name: 'Clair Global Cohesion', icon: '🌍', brand: 'Clair Global / Cohesion (アメリカ)',
+      sub: 'ツアー定番・パワフルでまとまり感',
+      desc: '世界の巨大ツアーを支える Clair Global の Cohesion シリーズ。低域の押し出しと音圧があり、全帯域がひとつにまとまる「塊感」が持ち味。低域・パンチをしっかり足し、暖色の密度も少し上げて、ライブの圧を出す。',
+      facts: 'Cohesion は Clair Global の Product 部門が設計・製造するツアー用システム。CO12：3ウェイ、42Hz〜16kHz（±3dB）、35Hz〜19kHz（−10dB）、最大 150dB SPL、LF 2×12インチ、MF 2×3.5インチ、HF 2×1.75インチ、80°×10°。CO10 は最大 147dB SPL。COHESION 118 サブは 8,500W。',
+      modelNote: '帯域・最大音圧・構成は公開仕様。「パワフルでまとまり感」という評価を、低域 +0.8dB／パンチ +0.8dB／サブ倍音わずかに追加／メイクアップ 1.02 倍のモデルで表しています。',
+      sources: [
+        { label: 'Cohesion Audio 公式（全製品）', url: 'https://www.cohesionaudio.com/all-products' },
+        { label: 'Cohesion CO12 仕様', url: 'https://www.cohesionaudio.com/products/co12' },
+        { label: 'Clair Global Product（Cohesion）', url: 'https://www.clairglobal.com/product' }
+      ],
+      dsp: { sub: 0.8, punch: 0.8, body: -0.6, vocal: 0.5, high: 0.2, width: 0.02, warmMul: 1.15, makeupMul: 1.02, limThresh: -0.2, subHarm: 0.012 }
+    },
+    hall: {
+      key: 'hall', name: 'ホール系（クラシック向け）', icon: '🎻', brand: 'コンサートホール用 PA',
+      sub: 'サブ控えめ・中高域の解像感重視',
+      desc: 'コンサートホールで使う控えめな PA。サブウーファーは最小限に抑え、中高域の解像感と弦・声の繊細なニュアンスを優先。低域の持ち上げを引き、残響の豊かさをそのまま聴かせる。',
+      facts: 'コンサートホールの音楽再生では、客席の自然な残響（例：エルプフィルハーモニー実測 RT60 2.1〜2.6秒、ムジークフェライン約2.0秒）を活かすため、PA の低域は控えめにして中高域の解像感を優先するのが一般的です。',
+      modelNote: 'DSP モデル値：サブ −1.8dB、パンチ −1.2dB、低中域 −0.4dB、声 +0.7dB、高域 +0.9dB、サブ倍音 −0.03、サチュレーション 0.65 倍、空気感の帯域を 1.05 倍に広げます。',
+      sources: [
+        { label: 'House curves for live sound（低域の持ち上げと高域のロールオフ）', url: 'https://bskapps.com/articles/live-sound-house-curves/' },
+        { label: 'Tuning & Optimizing Large-Scale Concert Sound Systems (ProSoundWeb)', url: 'https://www.prosoundweb.com/tuning-optimizing-large-scale-concert-sound-systems/3/' }
+      ],
+      dsp: { sub: -1.8, punch: -1.2, body: -0.4, vocal: 0.7, high: 0.9, airMul: 1.05, width: 0.02, warmMul: 0.65, driveMul: 0.8, subHarm: -0.03, wetMul: 1.02, limThresh: 0.3, makeupMul: 0.99 }
+    }
+  };
+  const PA_SYSTEM_ORDER = ['venue', 'la_k2', 'dbsl', 'meyer', 'clair', 'hall'];
+  const PA_SYSTEM_KEY = 'sonic_galaxy_pa_system_v1';
   // 旧会場キー（音楽専用ホール8会場＋それ以前のドーム/アリーナ等）→ 新会場キーへの安全な自動読替
   const LEGACY_VENUE_ALIASES = {
     // 旧・音楽専用8会場
@@ -951,6 +1034,9 @@
     // 🆕 2026-12-30 後半: ボーカル優先度(0=控えめ 1=標準 2=強め 3=最強) / 会場A/B聴き比べ / 自作セットリスト / 体感バイブの強さ
     vocalPriority: 1,
     venueAB: { a: 'k_arena_yokohama', b: 'elbphilharmonie', active: 'a' },
+    // 🔊 PAシステム（スピーカー）レイヤー (2026-12-30): 会場とは別に選ぶ PA の性格。既定は会場標準（追加の色付けなし）
+    paSystem: 'venue',
+    paPrev: 'venue',
     customSetlists: [],
     sbDraft: [],
     sbEncoreCount: 2,
@@ -1517,6 +1603,10 @@
     try {
       const ab = JSON.parse(localStorage.getItem(VENUE_AB_KEY) || 'null');
       if (ab && ab.a && ab.b) state.venueAB = { a: resolveVenueKey(ab.a), b: resolveVenueKey(ab.b), active: ab.active === 'b' ? 'b' : 'a' };
+    } catch (_) {}
+    try {
+      const pa = localStorage.getItem(PA_SYSTEM_KEY);
+      if (pa && PA_SYSTEMS[pa]) { state.paSystem = pa; state.paPrev = pa; }
     } catch (_) {}
     try { const cs = JSON.parse(localStorage.getItem(CUSTOM_SETLISTS_KEY) || 'null'); if (Array.isArray(cs)) state.customSetlists = cs; } catch (_) {}
     try { const hs = localStorage.getItem(HAPTIC_STRENGTH_KEY); if (hs !== null) state.hapticStrength = clamp(Math.round(Number(hs)) || 2, 1, 3); } catch (_) {}
@@ -2542,6 +2632,15 @@
         this.masterAnalyser.smoothingTimeConstant = 0.55;
         this.masterFreqData = new Float32Array(this.masterAnalyser.frequencyBinCount);
 
+        // 🎤 2026-12-30 (声が消える不具合の修正): 原音（入力）の帯域バランスを測るアナライザー。
+        // 出力（マスター）と同じ 4096 点で「低域(40-150Hz) − 声の帯域(1.2-4kHz)」の傾きを測り、DSP が
+        // 低域に傾けすぎた分だけをリミッター前で自動的に戻す（下の bassGovEQ / runLiveMaxAnalysis）。
+        this.inAnalyser = this.ctx.createAnalyser();
+        this.inAnalyser.fftSize = 4096;
+        this.inAnalyser.smoothingTimeConstant = 0.5;
+        this.inFreqData = new Float32Array(this.inAnalyser.frequencyBinCount);
+        this.inputGain.connect(this.inAnalyser);
+
         // Signal Routing
         this.sourceNode.connect(this.xfGainA);
         this.xfGainA.connect(this.inputGain);
@@ -2590,7 +2689,14 @@
         this.carPresEQ = this.ctx.createBiquadFilter(); this.carPresEQ.type = 'peaking'; this.carPresEQ.frequency.value = 3100; this.carPresEQ.Q.value = 0.8; this.carPresEQ.gain.value = 0;
         this.vocalEQ.connect(this.carMudEQ);
         this.carMudEQ.connect(this.carPresEQ);
-        this.carPresEQ.connect(this.highEQ);
+        // 🎤 2026-12-30 (声が消える不具合の修正): 低域バランス・ガバナー（ダイナミック Low Shelf）。
+        // 低域ブースト（迫力EQ・低域エンジン・倍音サブ）が重なると、マスターのコンプ/リミッターが低域の
+        // ピークに反応して全体を押し下げ、声の帯域（1〜4kHz）まで 5〜10dB 下がる曲があった。
+        // このシェルフは通常 0dB。原音と比べて低域が出すぎた分だけをリミッター前で自動的に削り、
+        // 「原音より低域が前に出る量」を一定（+3dB 程度）に保つ。迫力は許容内で最大限残る。
+        this.bassGovEQ = this.ctx.createBiquadFilter(); this.bassGovEQ.type = 'lowshelf'; this.bassGovEQ.frequency.value = 165; this.bassGovEQ.gain.value = 0;
+        this.carPresEQ.connect(this.bassGovEQ);
+        this.bassGovEQ.connect(this.highEQ);
         this.highEQ.connect(this.airFilter);
 
         // Parallel Warmth Blend
@@ -2790,6 +2896,14 @@
         // 120 ms release recovers between beats — it now only catches peaks instead of holding the level down.
         this.impactGuard.attack.value = 0.004;
         this.impactGuard.release.value = 0.18;
+        // 🎤 2026-12-30: 低域バランス・ガバナー用の計測点（リミッター前）。出力リミッターはピークを抑えるので、
+        // リミッター後のスペクトルで測ると「低域を抑え込んだ＝バランスが取れた」と誤認してしまう。
+        // リミッターに実際に入る信号（マスターコンプ＋ガード通過後）の傾きで判定する。
+        this.preLimAnalyser = this.ctx.createAnalyser();
+        this.preLimAnalyser.fftSize = 4096;
+        this.preLimAnalyser.smoothingTimeConstant = 0.5;
+        this.preLimFreqData = new Float32Array(this.preLimAnalyser.frequencyBinCount);
+        this.impactGuard.connect(this.preLimAnalyser);
         this.autoLevelGain.connect(this.loudnessTrim);
         this.loudnessTrim.connect(this.impactGuard);
         this.impactGuard.connect(this.outputLimiter);
@@ -3178,6 +3292,28 @@
       let makeup = clamp(preset.makeup || 1.0, 0.9, 1.22);
       let warmMix = preset.warmMix || 0;
       let warmDrive = preset.warmDrive || 0;
+
+      // 🔊 PAシステム（スピーカー）レイヤー (2026-12-30): 会場の残響・反射とは別に、PA ブランドごとの
+      // 性格（低域の締まり/量感・低中域のクリーンさ・高域の質感・ダイナミクス）を会場パラメータに上乗せする。
+      // 原音A/B（dspBypass）はこの関数の先頭で早期リターンするので適用されない。
+      const paPreset = (typeof PA_SYSTEMS !== 'undefined' && state.paSystem && PA_SYSTEMS[state.paSystem]) ? PA_SYSTEMS[state.paSystem] : null;
+      if (paPreset && paPreset.dsp) {
+        const pd = paPreset.dsp;
+        subGain = clamp(subGain + (pd.sub || 0), -3, 8.5);
+        punchGain = clamp(punchGain + (pd.punch || 0), 0, 8.0);
+        bodyGain = clamp(bodyGain + (pd.body || 0), -8, 4);
+        vocalGain = clamp(vocalGain + (pd.vocal || 0), -4, 5.5);
+        highGain = clamp(highGain + (pd.high || 0), -8, 8);
+        airFreq = clamp(airFreq * (pd.airMul || 1), 7200, 20000);
+        sideWidth = clamp(sideWidth + (pd.width || 0), 0.9, 1.18);
+        makeup = clamp(makeup * (pd.makeupMul || 1), 0.9, 1.22);
+        warmMix = clamp(warmMix * (pd.warmMul || 1), 0, 0.42);
+        warmDrive = clamp(warmDrive * (pd.driveMul || 1), 0, 1.5);
+        wet = clamp(wet * (pd.wetMul || 1), 0.04, 0.82);
+        limThresh = clamp(limThresh + (pd.limThresh || 0), -12, -1.5);
+        limRatio = clamp(limRatio * (pd.limRatioMul || 1), 2.2, 14);
+        if (subHarmGain > 0) subHarmGain = clamp(subHarmGain + (pd.subHarm || 0), 0, 0.30);
+      }
 
       // 🎼 SONG MATCH: per-song automatic tuning offsets (additive on top of venue + seat + LIVE MAX, never in A/B bypass)
       // Every offset is passed through fin(): a single NaN/Infinity from analysis would otherwise poison
@@ -3637,12 +3773,20 @@
 
           if (this.carMudEQ) this.carMudEQ.gain.setTargetAtTime(p.carMud || 0, t, tau);
           if (this.carPresEQ) this.carPresEQ.gain.setTargetAtTime(p.carPresence || 0, t, tau);
+          // 🎤 2026-12-30 (声が消える不具合の修正): 低域バランス・ガバナーが曲中に自動で下げた分を反映
+          if (this.bassGovEQ) this.bassGovEQ.gain.setTargetAtTime(-clamp(this._bassGovCut || 0, 0, 16), t, tau);
           this.makeupGain.gain.setTargetAtTime(p.makeup, t, tau);
 
           // 2026-12 loudness fix: loudness trim (restores perceived level) + safety output limiter (no >0dBFS clipping)
           if (this.loudnessTrim) this.loudnessTrim.gain.setTargetAtTime(p.loudnessTrim || 1.0, t, tau);
           if (this.outputLimiter) {
-            this.outputLimiter.threshold.setTargetAtTime(p.outLimiterThreshold != null ? p.outLimiterThreshold : -2.0, t, tau);
+            // 🎤 2026-12-30: リミッター後段のボーカルEQ(2kHz)・アタックEQ(3.2kHz)は上限 +10.5/+3.3dB まで上がる。
+            // 低域ガバナーでマスターコンプのリダクションが解けたぶん、その分のピークが後段の安全クリッパーに
+            // 当たりやすくなったため、ポストEQの持ち上げ量に応じてリミッターのしきい値を下げ、ヘッドルームを
+            // 先に確保する（クリップ＝歪みを増やさずに声の前に出る量はそのまま）。
+            const postBoostDb = ((p.impact && p.impact.attackBand) || 0) + ((p.impact && p.impact.vocalBand) || 0);
+            const postHeadroomDb = clamp((postBoostDb - 5) * 0.45, 0, 0.7);
+            this.outputLimiter.threshold.setTargetAtTime((p.outLimiterThreshold != null ? p.outLimiterThreshold : -2.0) - postHeadroomDb, t, tau);
             // 2026-12-30: wider soft knee + slightly slower attack/release → the last stage rounds off
             // peaks instead of flat-topping them (0.4 ms / knee 1 was adding its own edge to 強い・爆音).
             this.outputLimiter.knee.setTargetAtTime(2, t, tau);
@@ -3673,22 +3817,34 @@
           }
 
           // ---- LIVE MAX: sub-harmonic bass enhancer ----
-          if (this.subHarmGain) this.subHarmGain.gain.setTargetAtTime(p.subHarmGain || 0, t, tau);
+          if (this.subHarmGain) {
+            this._subHarmBase = p.subHarmGain || 0;
+            this.subHarmGain.gain.setTargetAtTime((p.subHarmGain || 0) * (this._bassGovTrim == null ? 1 : this._bassGovTrim), t, tau);
+          }
 
           // ---- 💥 IMPACT BOOST: parallel low-end engine + 55-185Hz harmonic exciter ----
           if (p.impact && this.impactLowGain) {
             // 曲中の低域オートガード（runLiveMaxAnalysis）が下げた分を掛けて復元する
             const ltrim = clamp(this._lowAutoTrim == null ? 1 : this._lowAutoTrim, 0.5, 1);
+            const gtrim = clamp(this._bassGovTrim == null ? 1 : this._bassGovTrim, 0.45, 1);
+            const ltrimEff = ltrim * gtrim;
             this._lowBaseGain = p.impact.lowGain || 0;
             this._excBaseGain = p.impact.excGain || 0;
-            this.impactLowGain.gain.setTargetAtTime((p.impact.lowGain || 0) * ltrim, t, tau);
+            this.impactLowGain.gain.setTargetAtTime((p.impact.lowGain || 0) * ltrimEff, t, tau);
             this.impactLowEQ.gain.setTargetAtTime(p.impact.lowDrive || 0, t, tau);
             this.impactLowMakeup.gain.setTargetAtTime(p.impact.lowMakeup || 1, t, tau);
-            this.impactExcGain.gain.setTargetAtTime((p.impact.excGain || 0) * ltrim, t, tau);
+            this.impactExcGain.gain.setTargetAtTime((p.impact.excGain || 0) * ltrimEff, t, tau);
+            this._lastLowTrimGain = ltrimEff;
             if (this.impactPunchEQ) this.impactPunchEQ.gain.setTargetAtTime(p.impact.punchBand || 0, t, tau);
             if (this.impactAttackEQ) this.impactAttackEQ.gain.setTargetAtTime(p.impact.attackBand || 0, t, tau);
             this._vocalBandBase = p.impact.vocalBand || 0;
             if (this.impactVocalEQ) this.impactVocalEQ.gain.setTargetAtTime(p.impact.vocalBand || 0, t, tau);
+            // 🐞 2026-12-30 修正（曲によって声が消える）: ここで実際のゲインを基準値に戻したのに、
+            // ドラム連動ボーカルリフトの「前回入れた値」(_lastVocalGain) を古いまま残していた。
+            // そのため次に計算した gV が古い値と一致して更新条件（差 > 0.1dB）を満たさず、リフトが
+            // 一切掛からない曲・順番（曲替え／設定変更のあと）ができていた。基準値を必ず同期する。
+            this._lastVocalGain = p.impact.vocalBand || 0;
+            this._lastVocalAt = null;
           }
 
           // ---- LIVE MAX: seat early reflections ----
@@ -3953,6 +4109,9 @@
           cleanEffective: !!(eff.cleanMode),
           lowGuard: eff.lowGuard != null ? eff.lowGuard : 1,
           lowAutoTrim: this._lowAutoTrim != null ? Number(this._lowAutoTrim.toFixed(3)) : 1,
+          bassGovCut: this._bassGovCut != null ? Number(this._bassGovCut.toFixed(2)) : 0,
+          bassGovTrim: this._bassGovTrim != null ? Number(this._bassGovTrim.toFixed(3)) : 1,
+          bassTilt: this.lastBassTilt != null ? this.lastBassTilt : null,
           impactPump: this.lastImpactPump != null ? this.lastImpactPump : null,
           impactSwellCount: this.impactSwellCount || 0,
           ambienceEnabled: !!state.ambienceEnabled,
@@ -3983,6 +4142,7 @@
             impactVocalEQ: this.impactVocalEQ ? Number(this.impactVocalEQ.gain.value.toFixed(2)) : null,
             carMudEQ: this.carMudEQ ? Number(this.carMudEQ.gain.value.toFixed(2)) : null,
             carPresEQ: this.carPresEQ ? Number(this.carPresEQ.gain.value.toFixed(2)) : null,
+            bassGovEQ: this.bassGovEQ ? Number(this.bassGovEQ.gain.value.toFixed(2)) : null,
             ambGain: this.ambGain ? Number(this.ambGain.gain.value.toFixed(4)) : null,
             wetGain: this.wetGain ? Number(this.wetGain.gain.value.toFixed(3)) : null,
             sideWidth: this.msWidth ? Number(this.msWidth.gain.value.toFixed(3)) : null
@@ -4059,6 +4219,9 @@
           exteriorPhase: state.exteriorState.phase,
           exteriorActive: !!state.exteriorState.active,
           outputProfile: state.outputProfile,
+          paSystem: state.paSystem,
+          paSystemLabel: (PA_SYSTEMS[state.paSystem] || PA_SYSTEMS.venue).name,
+          paDsp: (PA_SYSTEMS[state.paSystem] || PA_SYSTEMS.venue).dsp || {},
           reverbTrim: Number(state.reverbTrim) || 0,
           outputGuard: (eff.impact && eff.impact.outputGuard) || null,
           effWet: eff.wet,
@@ -4621,6 +4784,69 @@
           };
         } catch (_) {}
       }
+      // ---- 🎤 2026-12-30 (声が消える不具合の修正): 低域バランス・ガバナー ----
+      // 原音（入力）と出力の「低域(40-150Hz) − 声の帯域(1.2-4kHz)」の傾きを比べ、DSP が原音より低域へ
+      // 傾けすぎた分だけを、リミッター前の Low Shelf（bassGovEQ）で自動的に戻す。
+      // 低域ブースト（迫力EQ 64/78/122Hz + 低域エンジン + 倍音サブ）を重ねると、マスターのコンプ/リミッターが
+      // 低域のピークに張り付き、ブロードバンドなので声の帯域まで 5〜10dB 押し下げてしまう（実曲『最&強』等で
+      // 再現）。事後に声だけ持ち上げても歪みと引きつりが残るため、「原因側（低域の出しすぎ）」を抑える。
+      // 原音より低域が前に出る許容分（強い/爆音は +3dB）は残すので、迫力は落ちない。
+      if (this.inAnalyser && this.inFreqData && this.preLimAnalyser && this.preLimFreqData && this.ctx && this.dspReady && !state.dspBypass) {
+        try {
+          const nowG = performance.now();
+          if (this._lastGovAt == null || nowG - this._lastGovAt > 200) {
+            this._lastGovAt = nowG;
+            this.inAnalyser.getFloatFrequencyData(this.inFreqData);
+            this.preLimAnalyser.getFloatFrequencyData(this.preLimFreqData);
+            const binG = this.ctx.sampleRate / 4096;
+            const avgPowDb = (arr, f0, f1) => {
+              const a = Math.max(1, Math.floor(f0 / binG)), b = Math.min(arr.length - 1, Math.ceil(f1 / binG));
+              let s = 0, n = 0;
+              for (let i = a; i <= b; i++) { const v = arr[i]; if (isFinite(v) && v > -125) { s += Math.pow(10, v / 10); n++; } }
+              return n ? 10 * Math.log10(Math.max(1e-12, s / n)) : -120;
+            };
+            const inTilt = avgPowDb(this.inFreqData, 40, 150) - avgPowDb(this.inFreqData, 1200, 4000);
+            const outTilt = avgPowDb(this.preLimFreqData, 40, 150) - avgPowDb(this.preLimFreqData, 1200, 4000);
+            // 無音・極小音量のときは測らない（比が暴れる）
+            const inLowP = avgPowDb(this.inFreqData, 40, 4000);
+            if (isFinite(inTilt) && isFinite(outTilt) && inLowP > -75) {
+              const imG = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
+              const boostG = !!state.impactBoostEnabled && imG && imG.key !== 'natural';
+              // 🔊 PAシステムの低域性格（サブ/パンチの加算）は許容幅に反映する：d&b/Cohesion のような
+              // 「低域で押す PA」を選んだときは、その分だけ低域が前に出ることを許す（声は守ったまま）。
+              const paNow = (typeof PA_SYSTEMS !== 'undefined' && PA_SYSTEMS[state.paSystem]) ? PA_SYSTEMS[state.paSystem].dsp || {} : {};
+              const paBass = (paNow.sub || 0) + (paNow.punch || 0);
+              // リミッター後段のボーカルEQ/アタックEQ（声の帯域を +5〜+10dB 持ち上げる）は、この計測点
+              // （リミッター前）には含まれない。その分だけ「低域が前に出てよい幅」を広げておかないと、
+              // ガバナーが声の持ち上げと二重に低域を削りすぎる（実測: 最&強の低域シェアが原音より 3dB 下がった）。
+              const postVocalDb = ((this._vocalBandBase || 0) + (imG && imG.attackAdd ? imG.attackAdd : 0));
+              const allow = (boostG ? 3.0 : 1.5) + clamp(paBass * 0.45, -1.5, 1.5) + clamp(postVocalDb * 0.55, 0, 5.5);   // 原音より低域が前に出てよい許容幅（dB）
+              const tilt = outTilt - inTilt;
+              const excess = clamp(tilt - allow, -6, 18);
+              const prevCut = this._bassGovCut || 0;
+              let nextCut = prevCut;
+              if (excess > 0.4) nextCut = prevCut + Math.min(excess, 6) * 0.20;      // 攻め: 素早く下げる
+              // 戻し: 低域が足りない分だけ速く戻す（比例制御）。固定 0.035/200ms だと、低域の強い曲のあとに
+              // 低域の薄い曲へ移ったとき前の曲のカットが 1 分近く残り、その曲の低域まで削ってしまった（実測: ドライフラワー）。
+              else if (excess < -0.6) nextCut = prevCut - Math.min(prevCut, 0.03 + (-excess - 0.6) * 0.30);
+              nextCut = clamp(nextCut, 0, 16);
+              this.lastBassTilt = Number(tilt.toFixed(2));
+              this.lastBassGovIn = Number(inTilt.toFixed(2));
+              this.lastBassGovOut = Number(outTilt.toFixed(2));
+              const trimG = clamp(1 - nextCut / 26, 0.45, 1);
+              this._bassGovCut = nextCut;
+              this._bassGovTrim = trimG;
+              if (Math.abs(nextCut - prevCut) > 0.004) {
+                const ttG = this.ctx.currentTime;
+                if (this.bassGovEQ) this.bassGovEQ.gain.setTargetAtTime(-nextCut, ttG, 0.22);
+                // 低域エンジン・倍音サブも同じ割合で控える（歪み源も同時に減る。低域ゲインの書き込みは
+                // 下の「曲中の低域オートガード」に一本化し、_bassGovTrim を掛け合わせる）
+                if (this.subHarmGain) this.subHarmGain.gain.setTargetAtTime((this._subHarmBase || 0) * trimG, ttG, 0.2);
+              }
+            }
+          }
+        } catch (_) {}
+      }
       // ---- Output level / clipping telemetry (post safety limiter, measured on the processed master tap) ----
       if (this.masterAnalyser) {
         try {
@@ -4716,13 +4942,17 @@
           }
           const prevT = this._lowAutoTrim == null ? 1 : this._lowAutoTrim;
           this._lowAutoTrim = trimTarget < prevT ? prevT + (trimTarget - prevT) * 0.22 : prevT + (trimTarget - prevT) * 0.035;
+          // 🎤 2026-12-30: 低域バランス・ガバナー（_bassGovTrim）と掛け合わせて1か所で書き込む
+          //（2つのループが同じノードに別々の値を書くと取り合いになって段差・ポンピングの原因になる）
+          const gTrimL = clamp(this._bassGovTrim == null ? 1 : this._bassGovTrim, 0.45, 1);
+          const trimEff = this._lowAutoTrim * gTrimL;
           const nowL = performance.now();
           if ((this._lastLowTrimAt == null || nowL - this._lastLowTrimAt > 220) &&
-              (this._lastLowTrimGain == null || Math.abs(this._lowAutoTrim - this._lastLowTrimGain) > 0.02)) {
+              (this._lastLowTrimGain == null || Math.abs(trimEff - this._lastLowTrimGain) > 0.02)) {
             const tt = this.ctx.currentTime;
-            this.impactLowGain.gain.setTargetAtTime((this._lowBaseGain || 0) * this._lowAutoTrim, tt, 0.16);
-            if (this.impactExcGain) this.impactExcGain.gain.setTargetAtTime((this._excBaseGain || 0) * this._lowAutoTrim, tt, 0.16);
-            this._lastLowTrimGain = this._lowAutoTrim;
+            this.impactLowGain.gain.setTargetAtTime((this._lowBaseGain || 0) * trimEff, tt, 0.16);
+            if (this.impactExcGain) this.impactExcGain.gain.setTargetAtTime((this._excBaseGain || 0) * trimEff, tt, 0.16);
+            this._lastLowTrimGain = trimEff;
             this._lastLowTrimAt = nowL;
           }
         } catch (_) {}
@@ -12269,6 +12499,9 @@
   //  - その分を punchAdd / punchBandAdd（100〜160Hz の「ドン」）と post-limiter の attackAdd（3.2 kHz の
   //    アタックの鋭さ）へ再配分。attackAdd はリミッター後段なのでゲインリダクションを増やさずに効く。
   //  - hapticMul は低域バイブ（体に響く感じ）の倍率。
+  // 🎤 2026-12-30 (声が消える不具合の修正): 64Hz punchEQ / 78Hz subEQ / 122Hz impactPunchEQ の加算を重ねた合計が
+  // +20〜+26dB 相当になり、マスターコンプが常時 −14dB 張り付いて声の帯域まで押し下げていた（実曲『最&強』で再現）。
+  // 加算を約25%減らし、残りは曲中ガバナー（bassGovEQ）が原音との傾きで自動調整する。低域の量感は許容内で最大限残す。
   var IMPACT_TIERS = {
     natural: {
       key: 'natural', label: '自然', icon: '🌿', desc: '従来の音（ブーストなし）',
@@ -12280,7 +12513,7 @@
     },
     strong: {
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
-      subAdd: 3.8, punchAdd: 5.8, punchBandAdd: 6.4, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.22,
+      subAdd: 2.9, punchAdd: 4.4, punchBandAdd: 4.8, attackAdd: 2.5, vocalAdd: 3.6, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.14, lowGain: 0.62, lowDrive: 2.2, lowMakeup: 1.22,
       warmMixAdd: 0.0, warmDriveMul: 0.8, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32,
       makeupMul: 1.06, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -2.0,
       wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.16,
@@ -12288,7 +12521,7 @@
     },
     insane: {
       key: 'insane', label: '爆音', icon: '💥', desc: '限界まで押し込む爆音モード。低域の密度とアタックで迫力を出し、LIVE会場と重ねても割れない設計',
-      subAdd: 6.2, punchAdd: 9.4, punchBandAdd: 10.4, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.32,
+      subAdd: 4.0, punchAdd: 6.6, punchBandAdd: 6.8, attackAdd: 3.3, vocalAdd: 4.2, mudCut: 3.4, hapticMul: 1.25, harmMul: 1.6, excGain: 0.18, lowGain: 0.86, lowDrive: 3.0, lowMakeup: 1.32,
       warmMixAdd: 0.0, warmDriveMul: 0.7, wetMul: 2.0, earlyMul: 2.4, slapMul: 2.4, widthMul: 1.62,
       makeupMul: 1.12, trimMul: 1.75, limThreshAdd: -0.5, limRatioMul: 0.65, outLim: -2.0,
       wetCap: 0.60, earlyCap: 0.24, slapCap: 0.26, widthCap: 1.40, guardThresh: -2.6, guardRatio: 5, lowPumpMax: 1.20,
@@ -12296,7 +12529,7 @@
     },
     car: {
       key: 'car', label: '車載', icon: '🚗', desc: '車内スピーカー向け：こもる低域を補正し、走行ノイズに負けない中高域と100〜160Hzの「ドン」を強調',
-      subAdd: 1.5, punchAdd: 6.0, punchBandAdd: 6.5, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.14,
+      subAdd: 1.2, punchAdd: 3.8, punchBandAdd: 4.2, attackAdd: 2.2, vocalAdd: 3.4, mudCut: 1.8, hapticMul: 1.1, harmMul: 1.0, excGain: 0.22, lowGain: 0.50, lowDrive: 2.4, lowMakeup: 1.14,
       warmMixAdd: 0.02, warmDriveMul: 0.95, wetMul: 0.9, earlyMul: 0.9, slapMul: 0.8, widthMul: 0.92,
       makeupMul: 1.08, trimMul: 1.0, limThreshAdd: -0.8, limRatioMul: 0.8, outLim: -2.0,
       wetCap: 0.46, earlyCap: 0.18, slapCap: 0.18, widthCap: 1.05, guardThresh: -2.4, guardRatio: 4.5, lowPumpMax: 1.12,
@@ -15566,6 +15799,66 @@
     if (!silent) { vibrate(10); showToast(`🎤 ボーカル優先度：${VOCAL_PRIORITY_LABELS[vocalPriorityLevel()]}`); }
   }
 
+  // ---- 🔊 PAシステム（スピーカー）レイヤー (2026-12-30): 会場とは別に PA の性格を選ぶ・聴き比べる ----
+  function paName(key) { const p = PA_SYSTEMS[key] || PA_SYSTEMS.venue; return p.name; }
+  function savePaSystem() { try { localStorage.setItem(PA_SYSTEM_KEY, state.paSystem); } catch (_) {} }
+  function paAltKey() {
+    const cur = state.paSystem;
+    return (state.paPrev && state.paPrev !== cur && PA_SYSTEMS[state.paPrev]) ? state.paPrev
+      : (PA_SYSTEM_ORDER.find((k) => k !== cur) || 'venue');
+  }
+  function renderPaSystemUI() {
+    const cur = PA_SYSTEMS[state.paSystem] ? state.paSystem : 'venue';
+    const grid = document.getElementById('paSystemGrid');
+    if (grid) {
+      grid.innerHTML = PA_SYSTEM_ORDER.map((k) => {
+        const p = PA_SYSTEMS[k];
+        const on = k === cur;
+        return `<button type="button" class="pa-btn${on ? ' active' : ''}" data-pa="${k}" role="radio" aria-checked="${on ? 'true' : 'false'}"><span class="p-icon">${p.icon}</span><span class="p-name">${escapeHtml(p.name)}</span><span class="p-sub">${escapeHtml(p.sub || '')}</span></button>`;
+      }).join('');
+    }
+    const now = document.getElementById('paNowLabel');
+    if (now) now.textContent = `現在：${paName(cur)}`;
+    const spec = document.getElementById('paSystemSpec');
+    const p = PA_SYSTEMS[cur] || PA_SYSTEMS.venue;
+    if (spec) {
+      const d = p.dsp || {};
+      const keys = Object.keys(d);
+      const dspTxt = keys.length ? keys.map((k) => `${k} ${d[k] > 0 ? '+' : ''}${d[k]}`).join(' / ') : '追加補正なし';
+      const src = (p.sources || []).map((s) => `<a href="${s.url}" target="_blank" rel="noopener">${escapeHtml(s.label)}</a>`).join('');
+      spec.innerHTML = `<div class="pa-desc"><b>${escapeHtml(p.brand || '')}</b> — ${escapeHtml(p.desc || '')}</div>`
+        + `<div style="margin-top:4px"><b>公開仕様:</b> ${escapeHtml(p.facts || '')}</div>`
+        + `<div style="margin-top:4px"><b>モデル:</b> ${escapeHtml(p.modelNote || '')}</div>`
+        + `<div class="pa-dsp" style="margin-top:4px">DSP: ${escapeHtml(dspTxt)}</div>`
+        + (src ? `<div class="pa-src">${src}</div>` : '');
+    }
+    const flip = document.getElementById('paABFlipBtn');
+    if (flip) flip.textContent = `🔁 ${paName(paAltKey())} と即切替`;
+  }
+  function setPaSystem(key, silent = false) {
+    if (!PA_SYSTEMS[key]) return;
+    const prev = state.paSystem;
+    if (prev && prev !== key) state.paPrev = prev;
+    state.paSystem = key;
+    savePaSystem();
+    if (state.dspBypass && !silent) state.dspBypass = false;
+    try { audioEngine.applyAcousticSettings(); } catch (_) {}
+    try { audioEngine.publishDebugState(); } catch (_) {}
+    renderPaSystemUI();
+    try { syncAcousticControlUI(); } catch (_) {}
+    if (!silent) { vibrate(12); showToast(`🔊 PAシステム：${PA_SYSTEMS[key].name}`); }
+  }
+  function initPaSystem() {
+    const grid = document.getElementById('paSystemGrid');
+    if (grid) grid.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pa]');
+      if (b) setPaSystem(b.dataset.pa, false);
+    });
+    const flip = document.getElementById('paABFlipBtn');
+    if (flip) flip.addEventListener('click', () => setPaSystem(paAltKey(), false));
+    renderPaSystemUI();
+  }
+
   // ---- 🔁 会場聴き比べ（A/B即切替）: 再生を止めずに同じ位置のまま会場だけを切り替える ----
   function venueShortName(key) {
     const v = VENUES[resolveVenueKey(key)];
@@ -15848,6 +16141,7 @@
     }
     syncVocalPriorityUI();
     initVenueAB();
+    try { initPaSystem(); } catch (_) {}
     initSetlistBuilder();
     initHapticExtras();
     initCleanModeUI();

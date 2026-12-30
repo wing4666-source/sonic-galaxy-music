@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261230d" />
+  <link rel="stylesheet" href="styles.css?v=20261230e" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -734,6 +734,17 @@
             </button>
           </div>
 
+          <!-- 🔊 PAシステム（スピーカー）選択 (2026-12-30): 会場の残響とは別に、PAブランドごとの音響特性を選ぶ -->
+          <div class="pa-section" id="paSystemSection">
+            <div class="pa-head">
+              <span class="pa-title">🔊 PAシステム（スピーカー）</span>
+              <span id="paNowLabel" class="pa-now">会場標準PA</span>
+              <button type="button" id="paABFlipBtn" class="pa-flip">🔁 PA A/B 即切替</button>
+            </div>
+            <div class="pa-grid" id="paSystemGrid" role="radiogroup" aria-label="PAシステム"></div>
+            <div id="paSystemSpec" class="pa-spec" aria-live="polite"></div>
+          </div>
+
           <!-- 🔁 会場聴き比べ（A/B即切替）: 再生を止めず、同じ位置のまま会場の音響だけを切り替える -->
           <div class="venue-ab-bar" id="venueABBar">
             <div class="vab-head">
@@ -1213,7 +1224,7 @@
     <div id="driveViz" class="drive-viz paused" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div id="driveNote" class="drive-note">大きなボタンで運転中でもワンタップ。迫力は 🚗車載 → 強い → 爆音 → 自然 と切替できます。</div>
   </div>
-  <script src="favorites-data.js?v=20261230d"></script>
-  <script src="app.js?v=20261230d"></script>
+  <script src="favorites-data.js?v=20261230e"></script>
+  <script src="app.js?v=20261230e"></script>
 </body>
 </html>
