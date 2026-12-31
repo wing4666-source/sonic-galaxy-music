@@ -6010,7 +6010,8 @@
         out.hiRes = !!out.lossless && ((out.sampleRate || 0) >= 88200 || (out.bitDepth || 0) > 16);
         const srTxt = out.sampleRate ? `${rnd(out.sampleRate / 1000, out.sampleRate % 1000 === 0 ? 0 : 1)}kHz` : '';
         const bdTxt = out.bitDepth ? `${out.bitDepth}bit` : '';
-        out.label = [out.codecLabel, bdTxt ? `${bdTxt}/${srTxt}` : srTxt, out.lossless ? 'ロスレス' : '', out.hiRes ? 'ハイレゾ' : ''].filter(Boolean).join(' ');
+        // ハイレゾはロスレスを含意するので表記は「コーデック 24bit/192kHz ハイレゾ」に短縮（行内で切れない幅に収める）
+        out.label = [out.codecLabel, bdTxt ? `${bdTxt}/${srTxt}` : srTxt, out.hiRes ? 'ハイレゾ' : (out.lossless ? 'ロスレス' : '')].filter(Boolean).join(' ');
       } catch (_) {}
       return out;
     }
@@ -8036,7 +8037,7 @@
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${badge}${fmtBadge}<span>${escapeHtml(subBits)}</span></div>
+            <div class="track-row-sub${fmtBadge ? ' has-fmt' : ''}">${badge}${fmtBadge}<span>${escapeHtml(subBits)}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-local-play="${escapeHtml(t.id)}" title="フル再生">▶</button>
@@ -9095,7 +9096,7 @@
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}${ytTag}${fmtTag}<span>${subMeta}</span></div>
+            <div class="track-row-sub${fmtTag ? ' has-fmt' : ''}">${dot}${ytTag}${fmtTag}<span>${subMeta}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-action="play" title="${isLocal ? 'フル再生' : '試聴'}">▶</button>

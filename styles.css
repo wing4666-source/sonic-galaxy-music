@@ -4644,3 +4644,11 @@ body.drive-open { overflow: hidden; }
   .world-engine-row { gap: 6px; }
   .world-device-select { flex-basis: 100%; }
 }
+.track-row-sub.has-fmt {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  overflow: visible;
+  white-space: normal;
+}
+.track-row-sub.has-fmt .badge-format { flex: 0 1 auto; max-width: 100%; white-space: normal; line-height: 1.35; text-align: left; }
+.track-row-sub.has-fmt > span { flex: 1 1 100%; }
