@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&family=Outfit:wght@500;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261231b" />
+  <link rel="stylesheet" href="styles.css?v=20261231c" />
 </head>
 <body>
   <div class="cosmic-bg" aria-hidden="true">
@@ -449,6 +449,21 @@
             <button type="button" id="lmAutoLevelBtn" class="toggle-pill active" aria-pressed="true" title="小さい曲を中心に音量をそろえます（大きい曲は下げません・最大+1.4dB）">📈 自動音量最適化 ON</button>
             <button type="button" id="lmSongAutoBtn" class="toggle-pill active" aria-pressed="true" title="曲ごとに音を解析してEQ・低域・空気感・残響・リミッターを自動調整">🎼 曲別オートチューン ON</button>
           </div>
+          <div class="lm-section-label">🌍 世界一基準エンジン（2026-12-31）</div>
+          <div class="live-max-toggles">
+            <button type="button" id="lmHiResBtn" class="toggle-pill active" aria-pressed="true" title="FLAC/WAV/ALAC/AIFF の 24bit/192kHz 音源をリサンプリングせずネイティブ再生し、ビット深度・サンプルレート・ロスレスを表示">💎 ハイレゾ・ロスレス再生 ON</button>
+            <button type="button" id="lmSpatial3dBtn" class="toggle-pill active" aria-pressed="true" title="HRTF・頭外定位・クロスフィード・高さ方向の反射で、イヤホンでも360度に音が広がる空間オーディオ">🌐 360°空間オーディオ ON</button>
+            <button type="button" id="lmDeviceEqBtn" class="toggle-pill active" aria-pressed="true" title="Soundcore Liberty 4 Pro など機種別の周波数特性に合わせた補正EQを自動適用（未登録機種は簡易判定）">🎯 機種別補正EQ ON</button>
+            <button type="button" id="lmLoudnessBtn" class="toggle-pill active" aria-pressed="true" title="LUFS準拠で曲ごとのラウドネスを測定し、小さい曲も迫力が出て大きい曲も歪まないよう自動調整（既存の音量調整と二重加算しません）">📊 LUFSラウドネス正規化 ON</button>
+            <button type="button" id="lmBassExtBtn" class="toggle-pill active" aria-pressed="true" title="倍音付加とサブ帯域のクリーンな拡張で、小型イヤホンでも低い音を歪みなく体感">🔊 歪みなし低域拡張 ON</button>
+            <button type="button" id="lmLinearPhaseBtn" class="toggle-pill active" aria-pressed="true" title="リニアフェーズFIRとオーバーサンプリングで解像感を上げ、位相歪みと歪みを減らす">📐 リニアフェーズEQ＋OS ON</button>
+            <button type="button" id="lmOutLimitBtn" class="toggle-pill active" aria-pressed="true" title="端末の出力限界を自動検出し、歪まない範囲でヘッドルームを自動調整">🛡️ 出力限界 自動ヘッドルーム ON</button>
+          </div>
+          <div class="world-engine-row">
+            <label class="world-device-label" for="deviceProfileSelect">🎯 機種プロファイル</label>
+            <select id="deviceProfileSelect" class="world-device-select" aria-label="機種別補正EQのプロファイル"></select>
+          </div>
+          <div id="worldEngineReadout" class="world-engine-readout">🌍 世界一基準エンジン：待機中</div>
           <div id="lmSongProfile" class="lm-song-profile">🎼 曲を再生すると、その曲に合わせて音質を自動で調整します</div>
           <div class="lm-section-label">🔥 LIVE演出・体験</div>
           <div class="live-max-toggles">
@@ -775,8 +790,9 @@
               </div>
               <div class="seat-selector" id="seatPositionGroup" role="group" aria-label="座席ポジション選択">
                 <button type="button" class="seat-btn" data-seat="front">🔥 最前列</button>
-                <button type="button" class="seat-btn active" data-seat="center">🎛️ 中央席</button>
-                <button type="button" class="seat-btn" data-seat="back">🔭 後方席</button>
+                <button type="button" class="seat-btn active" data-seat="center">🎛️ アリーナ</button>
+                <button type="button" class="seat-btn" data-seat="back">🔭 スタンド</button>
+                <button type="button" class="seat-btn" data-seat="foh">🎚️ FOH</button>
               </div>
             </div>
 
@@ -1224,7 +1240,7 @@
     <div id="driveViz" class="drive-viz paused" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div id="driveNote" class="drive-note">大きなボタンで運転中でもワンタップ。迫力は 🚗車載 → 強い → 爆音 → 自然 と切替できます。</div>
   </div>
-  <script src="favorites-data.js?v=20261231b"></script>
-  <script src="app.js?v=20261231b"></script>
+  <script src="favorites-data.js?v=20261231c"></script>
+  <script src="app.js?v=20261231c"></script>
 </body>
 </html>

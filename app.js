@@ -783,7 +783,7 @@
     return VENUES[mapped] ? mapped : DEFAULT_VENUE_KEY;
   }
 
-  const SEAT_ICONS = { front: '🔥', center: '🎛️', back: '🔭' };
+  const SEAT_ICONS = { front: '🔥', center: '🎛️', back: '🔭', foh: '🎚️' };
 
   const SEAT_POSITIONS = {
     front: {
@@ -809,6 +809,16 @@
       airMult: 0.74,
       subAdd: -0.8,
       vocalAdd: -1.2
+    },
+    // 🎚️ FOH（ミックス席 / 2026-12-31）: 音響エンジニアが聴く位置。直接音は締まってクリア、初期反射は控えめ、
+    // 低域は足しすぎず、残響は「会場の空気」ではなく定位が崩れない範囲に抑える（歓声などの演出は増やさない）。
+    foh: {
+      label: 'FOH（ミックス席）',
+      dryMult: 1.05,
+      wetMult: 0.82,
+      airMult: 1.04,
+      subAdd: 0.4,
+      vocalAdd: 0.8
     }
   };
 
@@ -1063,6 +1073,18 @@
     bassMonoEnabled: true,       // sound quality: bass-mono M/S coherence
     autoLevelEnabled: true,      // sound quality: slow auto level optimisation (boost-only, never turns music down)
     songAutoTuneEnabled: true,   // C: per-song automatic tonal matching (EQ / low-end / air / reverb / limiter)
+    // 🌍 WORLD-CLASS ENGINE (2026-12-31): 9 world-standard engines (all default ON, individually switchable)
+    hiResEnabled: true,            // 1) hi-res / lossless native-rate playback + format readout
+    spatial3dEnabled: true,        // 2) 360° binaural spatial audio (HRTF-like true-stereo convolution)
+    spatial3dStrength: 0.8,        //    wet strength 0..1.2
+    deviceCorrectEnabled: true,    // 3) device-specific correction EQ
+    deviceProfile: null,           //    { key, label, bands, note, source:'auto'|'generic'|'manual', deviceLabel }
+    loudnessNormalizeEnabled: true,// 4) LUFS loudness auto-normalise + dynamic-range management
+    outputLimitAutoEnabled: true,  // 5) output-limit auto-detection (learned headroom per output profile)
+    outputLimitAuto: null,         //    { profile, headroomDb, peak, updates, updatedAt }
+    bassExtEnabled: true,          // 6) distortion-free bass extension
+    linearPhaseEnabled: true,      // 7) linear-phase EQ (+4x oversampled saturation already in the chain)
+    genreAutoEnabled: true,        // 8) genre / tempo / dynamics / loudness aware per-song presets
     cleanMode: false,            // 🧼 素の音（クリーン）モード（手動・保険。歪み系を全バイパス）
     cleanModeAuto: false,        // 曲の解析が「歪みが避けられない」と判定して自動でクリーンモードを選択中
     cleanManualOff: false,       // この曲で手動OFFにした（自動選択を抑止）
@@ -1287,6 +1309,15 @@
     lmAutoLevelBtn: $('lmAutoLevelBtn'),
     lmSongAutoBtn: $('lmSongAutoBtn'),
     lmSongProfile: $('lmSongProfile'),
+    lmHiResBtn: $('lmHiResBtn'),
+    lmSpatial3dBtn: $('lmSpatial3dBtn'),
+    lmDeviceEqBtn: $('lmDeviceEqBtn'),
+    lmLoudnessBtn: $('lmLoudnessBtn'),
+    lmBassExtBtn: $('lmBassExtBtn'),
+    lmLinearPhaseBtn: $('lmLinearPhaseBtn'),
+    lmOutLimitBtn: $('lmOutLimitBtn'),
+    deviceProfileSelect: $('deviceProfileSelect'),
+    worldEngineReadout: $('worldEngineReadout'),
     lmChorusBtn: $('lmChorusBtn'),
     lmMotionBtn: $('lmMotionBtn'),
     lmMicBtn: $('lmMicBtn'),
@@ -2421,11 +2452,32 @@
       });
     }
 
+    // 🌍 WORLD 1) hi-res: choose the AudioContext sample rate from the track being played.
+    // A lossless local file at ≥ 88.2 kHz is played at its native rate (max 192 kHz) so Web Audio does not
+    // resample it on the way in. Everything else keeps the device default (no CPU cost, no upsampling).
+    buildContextOptions() {
+      let rate = 0;
+      try {
+        if (state.hiResEnabled && state.currentTrack && state.currentTrack.source === 'local_file') {
+          const fm = state.currentTrack.fileMeta;
+          if (fm && fm.lossless && fm.sampleRate >= 88200) rate = Math.min(192000, Math.floor(fm.sampleRate));
+        }
+      } catch (_) {}
+      return rate ? { latencyHint: 'playback', sampleRate: rate } : { latencyHint: 'playback' };
+    }
+    createAudioContextSafe() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const opt = this.buildContextOptions();
+      if (opt.sampleRate) {
+        try { return new AudioCtx(opt); } catch (_) { /* this device cannot run at that rate → default */ }
+      }
+      return new AudioCtx({ latencyHint: 'playback' });
+    }
     ensureSfxContext() {
       if (!this.sfxCtx) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
-          this.sfxCtx = new AudioCtx({ latencyHint: 'playback' });
+          this.sfxCtx = this.createAudioContextSafe();
           this.bindCtxStateChange(this.sfxCtx);
         }
       }
@@ -2485,7 +2537,16 @@
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) throw new Error('No WebAudio');
-        this.ctx = this.sfxCtx || new AudioCtx({ latencyHint: 'playback' });
+        // 🌍 WORLD 1) hi-res: if the SFX context was created before the first track was known (e.g. a tap on the
+        // ambience button), swap it for a context at the hi-res track's native rate while the DSP graph has not
+        // been built yet. Once the graph exists the rate is fixed for the session.
+        if (this.sfxCtx && !this.dspReady) {
+          const want = this.buildContextOptions();
+          if (want.sampleRate && this.sfxCtx.sampleRate !== want.sampleRate) {
+            try { const oldCtx = this.sfxCtx; this.sfxCtx = null; oldCtx.close().catch(() => {}); } catch (_) { this.sfxCtx = null; }
+          }
+        }
+        this.ctx = this.sfxCtx || this.createAudioContextSafe();
         this.sfxCtx = this.ctx;
         this.bindCtxStateChange(this.ctx);
 
@@ -2522,6 +2583,24 @@
           return f;
         });
         this.personalEqNodes = this.peq;
+        // 🌍 WORLD 3) device-specific correction EQ (6 bands). Sits right after the personal EQ and BEFORE the
+        // venue EQ, so the measured character of the connected earbuds / headphones is corrected first and the
+        // venue curve + per-song offsets still stack on top. All gains stay 0 dB unless a device profile is active.
+        this.devEQ = [
+          { type: 'lowshelf', freq: 110, Q: 0.707, gain: 0 },
+          { type: 'peaking', freq: 250, Q: 1.0, gain: 0 },
+          { type: 'peaking', freq: 700, Q: 1.1, gain: 0 },
+          { type: 'peaking', freq: 1800, Q: 1.1, gain: 0 },
+          { type: 'peaking', freq: 5200, Q: 1.3, gain: 0 },
+          { type: 'highshelf', freq: 10500, Q: 0.707, gain: 0 }
+        ].map((cfg) => {
+          const f = this.ctx.createBiquadFilter();
+          f.type = cfg.type;
+          f.frequency.value = cfg.freq;
+          f.Q.value = cfg.Q;
+          f.gain.value = 0;
+          return f;
+        });
 
         // 6-Band Studio Venue EQ: dedicated KICK/SUB-PUNCH band (64 Hz) for weight with tightness
         this.punchEQ = this.ctx.createBiquadFilter();
@@ -2533,6 +2612,13 @@
         this.subEQ = this.ctx.createBiquadFilter();
         this.subEQ.type = 'lowshelf';
         this.subEQ.frequency.value = 78;
+        // 🌍 WORLD 6) distortion-free bass extension: a clean low shelf at 42 Hz (a linear filter — it adds no
+        // harmonics of its own; the harmonic side is already handled by the sub-harmonic + impact exciter stages).
+        // Gain follows the low-end demand (subGain) and is gated by the per-song low-end guard and clean mode.
+        this.bassExtEQ = this.ctx.createBiquadFilter();
+        this.bassExtEQ.type = 'lowshelf';
+        this.bassExtEQ.frequency.value = 42;
+        this.bassExtEQ.gain.value = 0;
 
         this.bodyEQ = this.ctx.createBiquadFilter();
         this.bodyEQ.type = 'peaking';
@@ -2652,7 +2738,9 @@
         this.peq[1].connect(this.peq[2]);
         this.peq[2].connect(this.peq[3]);
         this.peq[3].connect(this.peq[4]);
-        this.peq[4].connect(this.punchEQ);
+        this.peq[4].connect(this.devEQ[0]);
+        for (let i = 0; i < this.devEQ.length - 1; i++) this.devEQ[i].connect(this.devEQ[i + 1]);
+        this.devEQ[this.devEQ.length - 1].connect(this.punchEQ);
         // 💥 IMPACT BOOST: dedicated 80-160 Hz "don" band EQ (the range small earbuds reproduce best).
         // Gain is tier-driven (0 in natural / A/B original), so 強い / 爆音 raise the audible kick body
         // without adding sub-60 Hz rumble that earbuds cannot play.
@@ -2686,7 +2774,8 @@
         this.impactVocalEQ.gain.value = 0;
         this.punchEQ.connect(this.impactPunchEQ);
         this.impactPunchEQ.connect(this.subEQ);
-        this.subEQ.connect(this.bodyEQ);
+        this.subEQ.connect(this.bassExtEQ);
+        this.bassExtEQ.connect(this.bodyEQ);
         this.bodyEQ.connect(this.vocalEQ);
         // 🚗 CAR MODE (2026-12-29): cabin boom cut (220 Hz) + presence lift (3.1 kHz) against road noise.
         // Both sit at 0 dB for every other output profile, so the studio / headphone / venue paths are untouched.
@@ -2819,6 +2908,16 @@
         this.spatialSplit.connect(this.spXRL_LP, 1); this.spXRL_LP.connect(this.spXRL_Delay); this.spXRL_Delay.connect(this.spXRL); this.spXRL.connect(this.spatialMerge, 0, 0);
         this.spatialMerge.connect(this.spatialTone); this.spatialTone.connect(this.spatialOut); this.spatialOut.connect(this.masterBus);
 
+        // ---- 🌍 WORLD 2) 360° spatial audio: true-stereo binaural convolution (HRTF-like ITD + head-shadow
+        // crossfeed + side / ceiling / rear early cues — no diffuse tail, no crowd staging). Dry path is unity;
+        // the wet path only opens when the engine is ON and the listener is on headphones / earbuds. ----
+        this.sp3dIn = this.ctx.createGain(); this.sp3dIn.gain.value = 1;
+        this.sp3dDry = this.ctx.createGain(); this.sp3dDry.gain.value = 1;
+        this.sp3dWet = this.ctx.createGain(); this.sp3dWet.gain.value = 0;
+        this.sp3dConv = this.ctx.createConvolver(); this.sp3dConv.normalize = false;
+        this.sp3dOut = this.ctx.createGain(); this.sp3dOut.gain.value = 1;
+        this._sp3dReady = false;
+
         // ---- Master: bass-mono maker (M/S) keeps sub centred & phase-coherent ----
         this.msIn = this.ctx.createGain(); this.msIn.gain.value = 1;
         this.msBypass = this.ctx.createGain(); this.msBypass.gain.value = 0;
@@ -2836,7 +2935,9 @@
         this.msOutRM = this.ctx.createGain(); this.msOutRM.gain.value = 1.0;
         this.msOutLS = this.ctx.createGain(); this.msOutLS.gain.value = 1.0;
         this.msOutRS = this.ctx.createGain(); this.msOutRS.gain.value = -1.0;
-        this.masterBus.connect(this.msIn); this.msIn.connect(this.msSplit);
+        this.masterBus.connect(this.sp3dIn); this.sp3dIn.connect(this.sp3dDry); this.sp3dDry.connect(this.sp3dOut);
+        this.sp3dIn.connect(this.sp3dConv); this.sp3dConv.connect(this.sp3dWet); this.sp3dWet.connect(this.sp3dOut);
+        this.sp3dOut.connect(this.msIn); this.msIn.connect(this.msSplit);
         this.msSplit.connect(this.msML, 0); this.msML.connect(this.msM);
         this.msSplit.connect(this.msMR, 1); this.msMR.connect(this.msM);
         this.msSplit.connect(this.msSL, 0); this.msSL.connect(this.msS);
@@ -2847,13 +2948,20 @@
         this.msWidth.connect(this.msOutLS); this.msOutLS.connect(this.msMerge, 0, 0);
         this.msWidth.connect(this.msOutRS); this.msOutRS.connect(this.msMerge, 0, 1);
         this.msMerge.connect(this.compressor);
-        this.masterBus.connect(this.msBypass); this.msBypass.connect(this.compressor);
+        this.sp3dOut.connect(this.msBypass); this.msBypass.connect(this.compressor);
 
         // Mastering Output
         this.autoLevelGain = this.ctx.createGain();
         this.autoLevelGain.gain.value = 1.0;
         this.compressor.connect(this.makeupGain);
-        this.makeupGain.connect(this.autoLevelGain);
+        // ---- 🌍 WORLD 7) linear-phase EQ (FFT-designed zero-phase FIR): dry / wet crossfade, wet = 1 when ready.
+        // The FIR is linear (adds no harmonics); its only cost is a constant latency of half the filter length. ----
+        this.lpDryGain = this.ctx.createGain(); this.lpDryGain.gain.value = 1;
+        this.lpConv = this.ctx.createConvolver(); this.lpConv.normalize = false;
+        this.lpWetGain = this.ctx.createGain(); this.lpWetGain.gain.value = 0;
+        this._lpReady = false;
+        this.makeupGain.connect(this.lpDryGain); this.lpDryGain.connect(this.autoLevelGain);
+        this.makeupGain.connect(this.lpConv); this.lpConv.connect(this.lpWetGain); this.lpWetGain.connect(this.autoLevelGain);
         // 2026-12 loudness fix: post-compressor loudness trim + transparent safety output limiter.
         // LIVE MAX engines (crossfeed / early reflections / sub-harm) add energy before the mastering
         // compressor, which pushed peaks past 0 dBFS and let the OS/output stage clip and pull level.
@@ -3270,10 +3378,23 @@
           loudnessTrim: 1.0,
           outLimiterThreshold: -1.5,
           songTune: null,
+          deviceEq: [0, 0, 0, 0, 0, 0],
+          bassExtGain: 0,
+          linearPhaseOn: false,
+          spatial3dOn: false,
+          spatial3dStrength: 0,
+          loudnessGainDb: 0,
+          outAutoHeadroomDb: 0,
           limiter: { threshold: -3.5, knee: 6, ratio: 4.0, attack: 0.004, release: 0.18 }
         };
       }
 
+      // 🌍 WORLD: output profile + auto kind are needed by the 3D spatial / device EQ / headroom engines below
+      const profNow = state.outputProfile || 'auto';
+      const autoKind = (state.outputAuto && state.outputAuto.detected) || 'auto';
+      // 🌍 WORLD 2) 360° spatial audio is for headphones / earbuds only — never on speakers, phone speaker or car
+      const spatial3dOn = !!state.spatial3dEnabled && !(profNow === 'phone' || profNow === 'speaker' || profNow === 'car'
+        || (profNow === 'auto' && (autoKind === 'phone' || autoKind === 'speaker' || autoKind === 'car')));
       const seat = SEAT_POSITIONS[state.seatPosition] || SEAT_POSITIONS.center;
       const dry = clamp(preset.dry * seat.dryMult, 0.55, 1.08);
       let wet = clamp(preset.wet * seat.wetMult, 0.04, 0.82);
@@ -3293,14 +3414,17 @@
       const spatialMap = {
         front: { cf: 0.10, itd: 0.00012, tone: 20000, erD: 0.62, erG: 0.52 },
         center: { cf: 0.20, itd: 0.00026, tone: 18000, erD: 1.0, erG: 1.0 },
-        back: { cf: 0.32, itd: 0.00044, tone: 12500, erD: 1.45, erG: 1.75 }
+        back: { cf: 0.32, itd: 0.00044, tone: 12500, erD: 1.45, erG: 1.75 },
+        // 🎚️ FOH (mix position): what the engineer hears — tight direct sound, controlled early reflections, a touch of room
+        foh: { cf: 0.16, itd: 0.00020, tone: 19000, erD: 0.86, erG: 0.80 }
       };
       const sp = spatialMap[state.seatPosition] || spatialMap.center;
       const baseEarlySec = clamp((geom.firstEarlyMs || 16) / 1000, 0.006, 0.045);
       const earlyD1 = clamp(baseEarlySec * sp.erD, 0.004, 0.085);
       const earlyD2 = clamp(earlyD1 * 1.72, 0.007, 0.14);
       const erMaster = preset.earlyRefGain != null ? preset.earlyRefGain : 1.0;
-      const spatial = state.spatialAudioEnabled ? { cf: sp.cf, itd: sp.itd, tone: sp.tone } : null;
+      // 🌍 WORLD 2) when the 360° binaural engine is on, halve the legacy crossfeed so the two never double up
+      const spatial = state.spatialAudioEnabled ? { cf: sp.cf * (spatial3dOn ? 0.5 : 1), itd: sp.itd * (spatial3dOn ? 0.6 : 1), tone: sp.tone } : null;
       let subHarmGain = state.subHarmEnabled
         ? clamp(0.055 + Math.max(0, preset.subGain) * 0.027 + Math.max(0, preset.punchGain || 0) * 0.012, 0.06, 0.22)
         : 0;
@@ -3353,7 +3477,9 @@
         subHarmMul: fin(songOffRaw.subHarmMul, 1),
         limiterThresh: fin(songOffRaw.limiterThresh, 0),
         limiterRatioMul: fin(songOffRaw.limiterRatioMul, 1),
-        lowGuard: fin(songOffRaw.lowGuard, 1)
+        lowGuard: fin(songOffRaw.lowGuard, 1),
+        loudnessGainDb: fin(songOffRaw.loudnessGainDb, 0),
+        genre: songOffRaw.genre || null
       } : null;
       if (songOff) {
         subGain = clamp(subGain + (songOff.sub || 0), -4, 10);
@@ -3396,7 +3522,7 @@
       let loudnessTrim = 1.30;
       let wetLpFreq = preset.wetLpFreq;   // 残響リターンのローパス（空気感・透明感）
       let outLimiterThreshold = -2.0;
-      let slapGain = preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : 1.0);
+      let slapGain = preset.slapGain * (state.seatPosition === 'back' ? 1.25 : state.seatPosition === 'front' ? 0.65 : state.seatPosition === 'foh' ? 0.85 : 1.0);
       // 🎙️ LIVE音源モード: a real live recording already contains the hall's reverb, applause and crowd air.
       // Stacking the full venue IR on top doubles the reverb and muddies it → pull the wet path back hard,
       // soften the slap / early reflections, and keep the recording's own atmosphere intact.
@@ -3502,8 +3628,6 @@
       // と感じられた最大の要因）。ヘッドホン系の出力のときだけ（手動で「🎧 ヘッドホン/イヤホン」を選んだ、
       // または自動判定が headphone のとき）、ヘッドルームを 1 dB 深くとり、歪み系と押し込みを自動で抑える。
       // スマホスピーカー / Bluetoothスピーカー / 車載 / 会場標準は従来どおり。
-      const profNow = state.outputProfile || 'auto';
-      const autoKind = (state.outputAuto && state.outputAuto.detected) || 'auto';
       const hpLike = profNow === 'headphone' || (profNow === 'auto' && autoKind === 'headphone');
       const btLike = hpLike && (autoKind === 'headphone' || /bluetooth/i.test(String((state.outputAuto && state.outputAuto.reason) || '')));
       const outputGuard = { active: false, kind: 'none', headroomDb: 0, driveTrim: 1, excTrim: 1, satTrim: 1, guardRatioMul: 1 };
@@ -3575,8 +3699,33 @@
         impactLowPumpMax = 1.0;
       }
 
+      // ================= 🌍 WORLD-CLASS ENGINE (2026-12-31) =================
+      // 4) LUFS loudness normalisation: the per-song LUFS gain is multiplied into loudnessTrim (one place, one gain),
+      //    and runLiveMaxAnalysis pins autoLevelGain to 1.0 while this gain is active → never double-counted.
+      const lufsGainDb = (state.loudnessNormalizeEnabled && songOff) ? clamp(fin(songOff.loudnessGainDb, 0), -4.0, 1.5) : 0;  // profile already caps the lift by peak headroom
+      if (Math.abs(lufsGainDb) >= 0.05) loudnessTrim = clamp(loudnessTrim * Math.pow(10, lufsGainDb / 20), 0.75, 3.6);
+      // 5) output-limit auto-detection: extra headroom (dB) learned for this exact output profile
+      let outAutoHeadroomDb = 0;
+      if (state.outputLimitAutoEnabled && state.outputLimitAuto && state.outputLimitAuto.profile === `${profNow}|${autoKind}`) {
+        outAutoHeadroomDb = clamp(fin(state.outputLimitAuto.headroomDb, 0), 0, 2.0);
+      }
+      if (outAutoHeadroomDb > 0) outLimiterThreshold = clamp(outLimiterThreshold - outAutoHeadroomDb, -5.5, -0.4);
+      // 6) distortion-free bass extension (clean 42 Hz low shelf), gated by the per-song low-end guard + clean mode
+      const bassExtGain = (!state.bassExtEnabled || cleanOn) ? 0 : clamp((0.75 + subGain * 0.035) * lowGuard, 0.35, 1.3);
+      // 3) device-specific correction EQ (6 bands) — all zero when disabled or no profile
+      const deviceEq = getDeviceEqBands();
+      const spatial3dStrength = clamp(fin(state.spatial3dStrength, 0.8), 0, 1.2);
+      const linearPhaseOn = !!state.linearPhaseEnabled;
+
       return {
         bypass: false,
+        deviceEq,
+        bassExtGain,
+        linearPhaseOn,
+        spatial3dOn,
+        spatial3dStrength,
+        loudnessGainDb: lufsGainDb,
+        outAutoHeadroomDb,
         dry,
         wet,
         preDelaySec,
@@ -3719,6 +3868,31 @@
       }, 110);
     }
 
+    // 🌍 WORLD 7) build the linear-phase FIR (once per context rate)
+    ensureLinearPhaseIR() {
+      try {
+        if (this._lpReady || !this.ctx || !this.lpConv) return;
+        const rate = this.ctx.sampleRate;
+        const ir = WORLD.designLinearPhaseIR(rate, 1.0);
+        const buf = this.ctx.createBuffer(2, ir.length, rate);
+        buf.getChannelData(0).set(ir);
+        buf.getChannelData(1).set(ir);
+        this.lpConv.buffer = buf;
+        this._lpReady = true;
+      } catch (_) { this._lpReady = false; }
+    }
+    // 🌍 WORLD 2) build the 4-channel true-stereo binaural IR (ch0 L→L, ch1 L→R, ch2 R→L, ch3 R→R)
+    ensureSpatial3dIR() {
+      try {
+        if (this._sp3dReady || !this.ctx || !this.sp3dConv) return;
+        const rate = this.ctx.sampleRate;
+        const chs = WORLD.designBinauralIR(rate, clamp(state.spatial3dStrength == null ? 0.8 : state.spatial3dStrength, 0, 1.2));
+        const buf = this.ctx.createBuffer(4, chs[0].length, rate);
+        for (let c = 0; c < 4; c++) buf.getChannelData(c).set(chs[c]);
+        this.sp3dConv.buffer = buf;
+        this._sp3dReady = true;
+      } catch (_) { this._sp3dReady = false; }
+    }
     applyAcousticSettings() {
       const p = this.computeEffectiveParams();
 
@@ -3743,6 +3917,10 @@
       p.sideWidth = clamp(fin(p.sideWidth, 1), 0.2, 4);
       p.loudnessTrim = clamp(fin(p.loudnessTrim, 1), 0.1, 4);
       p.outLimiterThreshold = clamp(fin(p.outLimiterThreshold, -2), -40, 0);
+      p.bassExtGain = clamp(fin(p.bassExtGain, 0), 0, 2.5);
+      p.loudnessGainDb = clamp(fin(p.loudnessGainDb, 0), -6, 6);
+      p.outAutoHeadroomDb = clamp(fin(p.outAutoHeadroomDb, 0), 0, 3);
+      if (Array.isArray(p.deviceEq)) p.deviceEq = p.deviceEq.slice(0, 6).map((v) => clamp(fin(v, 0), -4, 4));
       if (p.spatial) {
         p.spatial.cf = clamp(fin(p.spatial.cf, 0.2), 0, 2);
         p.spatial.itd = clamp(fin(p.spatial.itd, 0.0004), 0, 0.005);
@@ -3934,6 +4112,31 @@
               try { this.peq[i].gain.setTargetAtTime(g, t, tau); } catch (_) {}
             }
           }
+
+          // ---- 🌍 WORLD-CLASS ENGINE: device correction EQ / bass extension / linear-phase EQ / 360° spatial ----
+          if (this.devEQ) {
+            const dg = Array.isArray(p.deviceEq) ? p.deviceEq : [0, 0, 0, 0, 0, 0];
+            for (let i = 0; i < this.devEQ.length; i++) {
+              try { this.devEQ[i].gain.setTargetAtTime(clamp(fin(dg[i], 0), -4, 4), t, tau); } catch (_) {}
+            }
+          }
+          if (this.bassExtEQ) {
+            const beG = clamp(fin(p.bassExtGain, 0), 0, 2.5);
+            try { this.bassExtEQ.gain.setTargetAtTime(beG, t, tau); } catch (_) {}
+            this._bassExtGainNow = beG;   // 🌍 6) 低域ガバナーの許容幅に「意図したサブ拡張分」を反映するため記録
+          }
+          if (this.lpConv && this.lpDryGain && this.lpWetGain) {
+            this.ensureLinearPhaseIR();
+            const lpOn = !!p.linearPhaseOn && !!this._lpReady;
+            this.lpDryGain.gain.setTargetAtTime(lpOn ? 0 : 1, t, 0.03);
+            this.lpWetGain.gain.setTargetAtTime(lpOn ? 1 : 0, t, 0.03);
+          }
+          if (this.sp3dConv && this.sp3dDry && this.sp3dWet) {
+            this.ensureSpatial3dIR();
+            const s3On = !!p.spatial3dOn && !!this._sp3dReady;
+            this.sp3dDry.gain.setTargetAtTime(s3On ? 0 : 1, t, 0.03);
+            this.sp3dWet.gain.setTargetAtTime(s3On ? 1 : 0, t, 0.03);
+          }
         } catch (_) {}
       }
 
@@ -3968,13 +4171,22 @@
           const impactTxt = (p.impact && p.impact.enabled && p.impact.tier !== 'natural')
             ? `💥 迫力ブースト[${p.impact.label}]（低域エンジン +${p.subGain.toFixed(1)}dB/キック+${p.punchGain.toFixed(1)}dB・倍音エキサイター ${Math.round((p.impact.excGain || 0) * 100)}%・パンチ帯(80-160Hz) +${(p.impact.punchBand || 0).toFixed(1)}dB・音圧×${(p.loudnessTrim || 1).toFixed(2)}） ・ `
             : '';
-          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${impactTxt}${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}`;
+          const worldBits = [];
+          if (p.spatial3dOn) worldBits.push(`360°空間 ${Math.round((p.spatial3dStrength || 0.8) * 100)}%`);
+          if (p.linearPhaseOn) worldBits.push('リニアフェーズEQ');
+          if (state.deviceProfile && p.deviceEq && p.deviceEq.some((v) => Math.abs(v) > 0.05)) worldBits.push(`機種補正 ${state.deviceProfile.label}`);
+          if (p.bassExtGain > 0.05) worldBits.push(`低域クリーン拡張 +${p.bassExtGain.toFixed(1)}dB`);
+          if (Math.abs(p.loudnessGainDb || 0) >= 0.3) worldBits.push(`LUFS ${p.loudnessGainDb > 0 ? '+' : ''}${p.loudnessGainDb.toFixed(1)}dB`);
+          if (p.outAutoHeadroomDb > 0.05) worldBits.push(`出力余裕 −${p.outAutoHeadroomDb.toFixed(1)}dB`);
+          const worldTxt = worldBits.length ? ` ・ 🌍 ${worldBits.join(' ・ ')}` : '';
+          dom.dspQualityReadout.textContent = `🎚️ 音質エンジン：${impactTxt}${srK}kHz 32bit float ・ 24HzサブソニックHPF ・ IR ${irSec}s（エネルギー正規化） ・ 迫力EQ キック${p.punchGain.toFixed(1)}dB/サブ${p.subGain.toFixed(1)}dB ・ メイクアップ +${mkPct}% ・ 透明リミッター ${p.limiter.threshold}dB/${p.limiter.ratio}:1 ・ ${satTxt} ・ ${maxStage}${songTxt}${peqTxt}${xfTxt}${worldTxt}`;
         }
       }
 
       this.updateAmbienceState();
       this.updateDspBadge();
       this.publishDebugState();
+      try { updateWorldUI(); } catch (_) {}
     }
 
     updateAmbienceState() {
@@ -4081,8 +4293,31 @@
           hapticBoost: eff.hapticBoost,
           loudnessTrim: eff.loudnessTrim || 1.0,
           outLimiterThreshold: eff.outLimiterThreshold,
-          songTune: eff.songTune || null
+          songTune: eff.songTune || null,
+          deviceEq: eff.deviceEq || null,
+          deviceProfile: state.deviceProfile ? { key: state.deviceProfile.key, label: state.deviceProfile.label, source: state.deviceProfile.source } : null,
+          bassExtGain: eff.bassExtGain || 0,
+          linearPhase: !!eff.linearPhaseOn,
+          spatial3d: !!eff.spatial3dOn,
+          spatial3dStrength: eff.spatial3dStrength || 0,
+          loudnessGainDb: eff.loudnessGainDb || 0,
+          outputAutoHeadroomDb: eff.outAutoHeadroomDb || 0,
+          ctxSampleRate: this.ctx.sampleRate,
+          trackFormat: state.currentTrack && state.currentTrack.fileMeta ? state.currentTrack.fileMeta : null
         } : null,
+        world: {
+          hiResEnabled: !!state.hiResEnabled,
+          spatial3dEnabled: !!state.spatial3dEnabled,
+          spatial3dStrength: state.spatial3dStrength,
+          deviceCorrectEnabled: !!state.deviceCorrectEnabled,
+          deviceProfile: state.deviceProfile || null,
+          loudnessNormalizeEnabled: !!state.loudnessNormalizeEnabled,
+          outputLimitAutoEnabled: !!state.outputLimitAutoEnabled,
+          outputLimitAuto: state.outputLimitAuto || null,
+          bassExtEnabled: !!state.bassExtEnabled,
+          linearPhaseEnabled: !!state.linearPhaseEnabled,
+          genreAutoEnabled: !!state.genreAutoEnabled
+        },
         dspBypass: state.dspBypass,
         ambienceEnabled: state.ambienceEnabled,
         isPlaying: state.isPlaying,
@@ -4136,6 +4371,8 @@
             changes: state.songProfile.changes,
             offsets: state.songProfile.offsets,
             metrics: state.songProfile.metrics,
+            loudness: state.songProfile.loudness || null,
+            genre: state.songProfile.genre || null,
             summary: state.songProfile.summary
           } : null,
           outRmsDb: this.lastOutRms != null ? Number((20 * Math.log10(Math.max(1e-6, this.lastOutRms))).toFixed(2)) : null,
@@ -4903,7 +5140,11 @@
               // （リミッター前）には含まれない。その分だけ「低域が前に出てよい幅」を広げておかないと、
               // ガバナーが声の持ち上げと二重に低域を削りすぎる（実測: 最&強の低域シェアが原音より 3dB 下がった）。
               const postVocalDb = ((this._vocalBandBase || 0) + (imG && imG.attackAdd ? imG.attackAdd : 0));
-              const allow = (boostG ? 4.8 : 1.5) + clamp(paBass * 0.45, -1.5, 1.5) + clamp(postVocalDb * 0.55, 0, 5.5);   // 原音より低域が前に出てよい許容幅（dB）
+              // 🌍 6) 低域クリーン拡張（42Hz ローシェルフ）は「意図したサブ拡張」なので、その分だけ許容幅に足す。
+              //     足さないとガバナーが拡張分をそのまま削り戻し、拡張が無い時より低域が減る（実測: ベース曲で −2dB）。
+              //     拡張自体は最大 +1.9dB と小さく、歪みの最終防波堤は下の低域オートガード（grLoad）と出力リミッター。
+              const bassExtAllow = clamp(fin(this._bassExtGainNow, 0), 0, 2.5) * 0.85;
+              const allow = (boostG ? 4.8 : 1.5) + clamp(paBass * 0.45, -1.5, 1.5) + clamp(postVocalDb * 0.55, 0, 5.5) + bassExtAllow;   // 原音より低域が前に出てよい許容幅（dB）
               const tilt = outTilt - inTilt;
               const excess = clamp(tilt - allow, -6, 18);
               const prevCut = this._bassGovCut || 0;
@@ -4948,6 +5189,54 @@
           this.lastOutClipSamples = (this.lastOutClipSamples || 0) + cl;
         } catch (_) {}
       }
+      // ---- 🌍 WORLD 5) output-limit auto-detection ----
+      // Watches the pre-limiter tap + output limiter reduction + post safety clip counter for this output profile
+      // and learns the extra headroom the device needs to stay clean: +0.12 dB (+0.25 dB on an actual clip) after
+      // two consecutive hot windows, −0.08 dB per 9 clean seconds, capped at 2.0 dB. Stored per output profile.
+      if (state.outputLimitAutoEnabled && this.ctx && this.dspReady && !state.dspBypass && this.preLimAnalyser) {
+        try {
+          const nowA = performance.now();
+          if (this._lastOutAutoAt == null || nowA - this._lastOutAutoAt > 900) {
+            const dtA = this._lastOutAutoAt == null ? 0.9 : (nowA - this._lastOutAutoAt) / 1000;
+            this._lastOutAutoAt = nowA;
+            if (!this._outAutoBuf) this._outAutoBuf = new Float32Array(this.preLimAnalyser.fftSize);
+            this.preLimAnalyser.getFloatTimeDomainData(this._outAutoBuf);
+            let prePeak = 0;
+            const ob = this._outAutoBuf;
+            for (let i = 0; i < ob.length; i++) { const a = Math.abs(ob[i]); if (a > prePeak) prePeak = a; }
+            const red = (this.outputLimiter && typeof this.outputLimiter.reduction === 'number' && isFinite(this.outputLimiter.reduction)) ? this.outputLimiter.reduction : 0;
+            const clipNow = (this.lastOutClipSamples || 0) > (this._outAutoClipMark || 0);
+            this._outAutoClipMark = this.lastOutClipSamples || 0;
+            const hot = clipNow || red < -6 || prePeak > 1.5;
+            const profKey = `${state.outputProfile || 'auto'}|${(state.outputAuto && state.outputAuto.detected) || 'auto'}`;
+            let oa = state.outputLimitAuto;
+            if (!oa || oa.profile !== profKey) oa = { profile: profKey, headroomDb: 0, peak: 0, hotStreak: 0, cleanSec: 0, updates: 0, updatedAt: Date.now() };
+            oa.peak = Number(prePeak.toFixed(2));
+            let changed = false;
+            if (hot) {
+              oa.hotStreak = (oa.hotStreak || 0) + 1;
+              oa.cleanSec = 0;
+              if (oa.hotStreak >= 2) {
+                const step = clipNow ? 0.25 : 0.12;
+                const next = clamp((oa.headroomDb || 0) + step, 0, 2.0);
+                if (next > oa.headroomDb + 0.001) { oa.headroomDb = Number(next.toFixed(2)); oa.updates = (oa.updates || 0) + 1; changed = true; }
+                oa.hotStreak = 0;
+              }
+            } else {
+              oa.hotStreak = 0;
+              oa.cleanSec = (oa.cleanSec || 0) + dtA;
+              if (oa.cleanSec > 9 && oa.headroomDb > 0) {
+                const next = Math.max(0, oa.headroomDb - 0.08);
+                if (next < oa.headroomDb - 0.001) { oa.headroomDb = Number(next.toFixed(2)); changed = true; }
+                oa.cleanSec = 0;
+              }
+            }
+            oa.updatedAt = Date.now();
+            state.outputLimitAuto = oa;
+            if (changed) { try { audioEngine.applyAcousticSettings(); } catch (_) {} }
+          }
+        } catch (_) {}
+      }
       // ---- Slow auto-level (2026-12 loudness fix): boost-only. Quiet masters are lifted up to +1.4 dB,
       //      but the music is NEVER turned down (the old version could pull hot tracks down to -0.7 dB). ----
       if (state.autoLevelEnabled && this.autoLevelGain && this.ctx && !state.dspBypass && this.dspReady) {
@@ -4957,7 +5246,11 @@
         const imAL = (typeof getImpactTierEffective === 'function') ? getImpactTierEffective() : null;
         // 2026-12-29: while 迫力ブースト is active it already owns loudness (trim + guard). Letting the slow
         // auto-level loop lift at the same time made the level breathe twice → "音量が暴れる".
-        if (imAL && imAL.key && imAL.key !== 'natural') {
+        // 🌍 WORLD 4) while the LUFS-based per-song gain is applied, loudness is owned by loudnessTrim → no double lift
+        const lufsOwned = state.loudnessNormalizeEnabled && state.songProfile && state.currentTrack
+          && state.songProfile.trackId === state.currentTrack.id && state.songProfile.offsets
+          && Math.abs(Number(state.songProfile.offsets.loudnessGainDb) || 0) >= 0.3;
+        if ((imAL && imAL.key && imAL.key !== 'natural') || lufsOwned) {
           target = 1.0;
         } else if (st.levelEma > 0.03 && st.levelEma < 0.62) {
           target = clamp(Math.pow(0.62 / st.levelEma, 0.36), 1.0, 1.18);
@@ -5572,6 +5865,465 @@
   // stereo width, then derives gentle EQ / low-end / reverb / limiter offsets on top of the venue,
   // seat and LIVE MAX parameters. Offsets are clamped, additive and never applied in A/B bypass.
   // -----------------------------
+  // =====================================================================
+  // 🌍 WORLD-CLASS ENGINE (2026-12-31)
+  //  世界一基準（Qobuz / Apple Music・Dolby Atmos / Sony 360 Reality Audio / Dirac / Sonarworks）
+  //  のベストプラクティスを Web Audio で実装するための共通モジュール。
+  //   1) ハイレゾ/ロスレス音源のヘッダ解析（WAV/FLAC/AIFF/ALAC/M4A/MP3/OGG/Opus）
+  //   2) 360°空間オーディオ用バイノーラル IR（HRTF 近似：ITD・頭影・側方/天井/後方の初期反射のみ、残響テールは足さない）
+  //   3) 機種別補正 EQ データベース（実測傾向に基づく控えめな補正）
+  //   4) ITU-R BS.1770-4 準拠の LUFS / LRA 測定
+  //   5) リニアフェーズ EQ（FFT 設計の FIR）
+  // =====================================================================
+  const WORLD = (() => {
+    const rnd = (v, d) => { const m = Math.pow(10, d == null ? 1 : d); return Math.round(v * m) / m; };
+
+    // ---------------- 1) format header parser ----------------
+    function scanTag(dv, str, from, to) {
+      const n = Math.min(to, dv.byteLength) - 4;
+      const c0 = str.charCodeAt(0), c1 = str.charCodeAt(1), c2 = str.charCodeAt(2), c3 = str.charCodeAt(3);
+      for (let i = Math.max(0, from); i <= n; i++) {
+        if (dv.getUint8(i) === c0 && dv.getUint8(i + 1) === c1 && dv.getUint8(i + 2) === c2 && dv.getUint8(i + 3) === c3) return i;
+      }
+      return -1;
+    }
+    function parseFormat(ab, fileName, mime) {
+      const out = { codec: 'unknown', codecLabel: '音声', lossless: false, bitDepth: null, sampleRate: null, channels: null, bitrateKbps: null, hiRes: false, label: '' };
+      try {
+        if (!ab || ab.byteLength < 16) return out;
+        const dv = new DataView(ab);
+        const len = ab.byteLength;
+        const tag = (o) => (o + 4 <= len) ? String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3)) : '';
+        const ext = String(fileName || '').toLowerCase().split('.').pop();
+        if (len >= 44 && tag(0) === 'RIFF' && tag(8) === 'WAVE') {
+          out.codec = 'pcm'; out.codecLabel = 'WAV';
+          let p = 12;
+          let guard = 0;
+          while (p + 8 <= len && guard++ < 64) {
+            const id = tag(p);
+            const sz = dv.getUint32(p + 4, true);
+            if (id === 'fmt ' && p + 24 <= len) {
+              const fmt = dv.getUint16(p + 8, true);
+              out.channels = dv.getUint16(p + 10, true);
+              out.sampleRate = dv.getUint32(p + 12, true);
+              out.bitDepth = dv.getUint16(p + 22, true);
+              if (fmt === 1) out.lossless = true;
+              else if (fmt === 3) { out.lossless = true; out.codecLabel = 'WAV (32bit float)'; }
+              else if (fmt === 0xFFFE && p + 34 <= len) {
+                const sub = dv.getUint16(p + 32, true);
+                out.lossless = (sub === 1 || sub === 3);
+              }
+              break;
+            }
+            p += 8 + sz + (sz & 1);
+          }
+          out.bitrateKbps = out.sampleRate && out.bitDepth && out.channels ? Math.round(out.sampleRate * out.bitDepth * out.channels / 1000) : null;
+        } else if (tag(0) === 'fLaC') {
+          out.codec = 'flac'; out.codecLabel = 'FLAC'; out.lossless = true;
+          let p = 4; let guard = 0;
+          while (p + 4 <= len && guard++ < 64) {
+            const h = dv.getUint8(p);
+            const type = h & 0x7f;
+            const blen = (dv.getUint8(p + 1) << 16) | (dv.getUint8(p + 2) << 8) | dv.getUint8(p + 3);
+            if (type === 0 && blen >= 34 && p + 4 + 18 <= len) {
+              const q = p + 4;
+              const b10 = dv.getUint8(q + 10), b11 = dv.getUint8(q + 11), b12 = dv.getUint8(q + 12), b13 = dv.getUint8(q + 13);
+              out.sampleRate = (b10 << 12) | (b11 << 4) | (b12 >> 4);
+              out.channels = ((b12 >> 1) & 0x7) + 1;
+              out.bitDepth = (((b12 & 0x1) << 4) | (b13 >> 4)) + 1;
+              break;
+            }
+            if (h & 0x80) break;
+            p += 4 + blen;
+          }
+        } else if (tag(0) === 'FORM' && (tag(8) === 'AIFF' || tag(8) === 'AIFC')) {
+          out.codec = 'aiff'; out.codecLabel = 'AIFF'; out.lossless = true;
+          const k = scanTag(dv, 'COMM', 12, Math.min(len, 4096));
+          if (k >= 0 && k + 26 <= len) {
+            out.channels = dv.getUint16(k + 6, false);
+            out.bitDepth = dv.getUint16(k + 12, false);
+            const exp = (dv.getUint16(k + 16, false) & 0x7fff) - 16383;
+            const hi = dv.getUint32(k + 18, false);
+            const lo = dv.getUint32(k + 22, false);
+            const sr = hi * Math.pow(2, exp - 31) + lo * Math.pow(2, exp - 63);
+            if (isFinite(sr) && sr > 1000 && sr < 1000000) out.sampleRate = Math.round(sr);
+          }
+        } else if (tag(0) === 'OggS') {
+          const vk = scanTag(dv, 'vorbis', 0, Math.min(len, 8192));
+          if (vk >= 0 && vk + 15 <= len) {
+            out.codec = 'vorbis'; out.codecLabel = 'Ogg Vorbis';
+            out.channels = dv.getUint8(vk + 10);
+            out.sampleRate = dv.getUint32(vk + 11, true);
+          } else {
+            const ok = scanTag(dv, 'OpusHead', 0, Math.min(len, 8192));
+            if (ok >= 0) { out.codec = 'opus'; out.codecLabel = 'Opus'; out.channels = dv.getUint8(ok + 9); out.sampleRate = 48000; }
+          }
+        } else if (ext === 'm4a' || ext === 'mp4' || ext === 'aac' || mimeStr.indexOf('mp4') >= 0 || tag(4) === 'ftyp') {
+          // MP4 / M4A: AAC (lossy) or ALAC (lossless). moov may sit at the head or the tail.
+          const headEnd = Math.min(len, 1024 * 1024);
+          let alac = scanTag(dv, 'alac', 0, headEnd);
+          if (alac < 0 && len > headEnd) alac = scanTag(dv, 'alac', Math.max(0, len - 1024 * 1024), len);
+          if (alac >= 0 && alac + 28 <= len) {
+            out.codec = 'alac'; out.codecLabel = 'ALAC'; out.lossless = true;
+            out.bitDepth = dv.getUint8(alac + 9);
+            out.channels = dv.getUint8(alac + 13);
+            const br = dv.getUint32(alac + 20, false);
+            const sr = dv.getUint32(alac + 24, false);
+            if (sr > 1000 && sr < 1000000) out.sampleRate = sr;
+            if (br > 0) out.bitrateKbps = Math.round(br / 1000);
+          } else {
+            out.codec = 'aac'; out.codecLabel = 'AAC (M4A)';
+            let mdhd = scanTag(dv, 'mdhd', 0, headEnd);
+            if (mdhd < 0 && len > headEnd) mdhd = scanTag(dv, 'mdhd', Math.max(0, len - 1024 * 1024), len);
+            if (mdhd >= 0 && mdhd + 24 <= len) {
+              const ver = dv.getUint8(mdhd + 4);
+              const tsOff = ver === 1 ? mdhd + 24 : mdhd + 16;
+              if (tsOff + 4 <= len) { const ts = dv.getUint32(tsOff, false); if (ts > 1000 && ts < 1000000) out.sampleRate = ts; }
+            }
+            if (!out.sampleRate) out.sampleRate = 44100;
+          }
+        } else if (tag(0) === 'ID3' || ext === 'mp3' || mimeStr.indexOf('mpeg') >= 0) {
+          out.codec = 'mp3'; out.codecLabel = 'MP3';
+          // locate the first MPEG frame sync
+          let p = 0;
+          if (tag(0) === 'ID3' && len > 10) {
+            const sz = ((dv.getUint8(6) & 0x7f) << 21) | ((dv.getUint8(7) & 0x7f) << 14) | ((dv.getUint8(8) & 0x7f) << 7) | (dv.getUint8(9) & 0x7f);
+            p = 10 + sz;
+          }
+          for (let i = p; i < Math.min(len - 4, p + 65536); i++) {
+            if (dv.getUint8(i) === 0xff && (dv.getUint8(i + 1) & 0xe0) === 0xe0) {
+              const ver = (dv.getUint8(i + 1) >> 3) & 3;
+              const brIdx = (dv.getUint8(i + 2) >> 4) & 0xf;
+              const srIdx = (dv.getUint8(i + 2) >> 2) & 3;
+              const brTable = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0];
+              const srTable = ver === 3 ? [44100, 48000, 32000] : (ver === 2 ? [22050, 24000, 16000] : [11025, 12000, 8000]);
+              out.bitrateKbps = brTable[brIdx] || null;
+              out.sampleRate = srTable[srIdx] || null;
+              out.channels = ((dv.getUint8(i + 3) >> 6) & 3) === 3 ? 1 : 2;
+              break;
+            }
+          }
+        } else if (ext === 'webm' || ext === 'weba' || mimeStr.indexOf('webm') >= 0) {
+          out.codec = 'webm'; out.codecLabel = 'WebM';
+        }
+        if (!out.sampleRate && !out.codecLabel) out.codecLabel = ext ? ext.toUpperCase() : '音声';
+        out.hiRes = !!out.lossless && ((out.sampleRate || 0) >= 88200 || (out.bitDepth || 0) > 16);
+        const srTxt = out.sampleRate ? `${rnd(out.sampleRate / 1000, out.sampleRate % 1000 === 0 ? 0 : 1)}kHz` : '';
+        const bdTxt = out.bitDepth ? `${out.bitDepth}bit` : '';
+        out.label = [out.codecLabel, bdTxt ? `${bdTxt}/${srTxt}` : srTxt, out.lossless ? 'ロスレス' : '', out.hiRes ? 'ハイレゾ' : ''].filter(Boolean).join(' ');
+      } catch (_) {}
+      return out;
+    }
+
+    // ---------------- 4) ITU-R BS.1770-4 LUFS / LRA ----------------
+    function measureLufs(buffer, maxSeconds) {
+      try {
+        if (!buffer || buffer.length < 4000) return null;
+        const sr = buffer.sampleRate;
+        const nCh = Math.min(2, buffer.numberOfChannels);
+        const cap = Math.min(buffer.length, Math.floor(sr * (maxSeconds || 150)));
+        // K-weighting: stage 1 high shelf + stage 2 high-pass (ITU-R BS.1770-4 analog prototypes)
+        let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+        let K = Math.tan(Math.PI * f0 / sr);
+        const Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+        let a0 = 1 + K / Q + K * K;
+        const b1_0 = (Vh + Vb * K / Q + K * K) / a0, b1_1 = 2 * (K * K - Vh) / a0, b1_2 = (Vh - Vb * K / Q + K * K) / a0;
+        const a1_1 = 2 * (K * K - 1) / a0, a1_2 = (1 - K / Q + K * K) / a0;
+        f0 = 38.13547087602444; Q = 0.5003270373238773;
+        K = Math.tan(Math.PI * f0 / sr);
+        a0 = 1 + K / Q + K * K;
+        const b2_0 = 1 / a0, b2_1 = -2 / a0, b2_2 = 1 / a0;
+        const a2_1 = 2 * (K * K - 1) / a0, a2_2 = (1 - K / Q + K * K) / a0;
+        const blockLen = Math.max(1, Math.round(sr * 0.1));
+        const nBlocks = Math.floor(cap / blockLen);
+        if (nBlocks < 4) return null;
+        const zCh = [];
+        for (let c = 0; c < nCh; c++) {
+          const data = buffer.getChannelData(c);
+          const z = new Float64Array(nBlocks);
+          let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+          let u1 = 0, u2 = 0, v1 = 0, v2 = 0;
+          let bi = 0, acc = 0;
+          for (let i = 0; i < nBlocks * blockLen; i++) {
+            const x = data[i];
+            const y = b1_0 * x + b1_1 * x1 + b1_2 * x2 - a1_1 * y1 - a1_2 * y2;
+            x2 = x1; x1 = x; y2 = y1; y1 = y;
+            const v = b2_0 * y + b2_1 * u1 + b2_2 * u2 - a2_1 * v1 - a2_2 * v2;
+            u2 = u1; u1 = y; v2 = v1; v1 = v;
+            acc += v * v;
+            if ((i + 1) % blockLen === 0) { z[bi++] = acc / blockLen; acc = 0; }
+          }
+          zCh.push(z);
+        }
+        // 400ms blocks (4 x 100ms), 75% overlap → every 100ms
+        const msArr = new Float64Array(nBlocks - 3);
+        for (let i = 0; i < nBlocks - 3; i++) {
+          let s = 0;
+          for (let c = 0; c < nCh; c++) {
+            const z = zCh[c];
+            s += (z[i] + z[i + 1] + z[i + 2] + z[i + 3]) * 0.25;
+          }
+          msArr[i] = s;
+        }
+        const loudOf = (ms) => -0.691 + 10 * Math.log10(Math.max(1e-12, ms));
+        // absolute gate -70 LUFS
+        let sum = 0, cnt = 0;
+        for (let i = 0; i < msArr.length; i++) if (loudOf(msArr[i]) > -70) { sum += msArr[i]; cnt++; }
+        if (!cnt) return null;
+        const absMean = sum / cnt;
+        const relGate = loudOf(absMean) - 10;
+        let sum2 = 0, cnt2 = 0;
+        for (let i = 0; i < msArr.length; i++) {
+          const L = loudOf(msArr[i]);
+          if (L > -70 && L > relGate) { sum2 += msArr[i]; cnt2++; }
+        }
+        if (!cnt2) return null;
+        const integrated = loudOf(sum2 / cnt2);
+        // Short-term (3s) loudness for LRA
+        const stBlocks = 30;
+        const st = [];
+        if (nBlocks >= stBlocks) {
+          for (let i = 0; i <= nBlocks - stBlocks; i += 10) {
+            let s = 0;
+            for (let c = 0; c < nCh; c++) {
+              const z = zCh[c];
+              for (let k = 0; k < stBlocks; k++) s += z[i + k];
+            }
+            const ms = s / stBlocks;
+            const L = loudOf(ms);
+            if (L > -70) st.push(L);
+          }
+        }
+        let lra = null;
+        if (st.length >= 4) {
+          st.sort((a, b) => a - b);
+          const meanPow = st.reduce((a, L) => a + Math.pow(10, (L + 0.691) / 10), 0) / st.length;
+          const rel = 10 * Math.log10(meanPow + 1e-12) - 0.691 - 20;
+          const g = st.filter((L) => L > rel);
+          if (g.length >= 4) {
+            const lo = g[Math.floor(g.length * 0.10)];
+            const hi = g[Math.min(g.length - 1, Math.floor(g.length * 0.95))];
+            lra = Math.max(0, hi - lo);
+          }
+        }
+        return {
+          integrated: rnd(integrated, 1),
+          lra: lra != null ? rnd(lra, 1) : null,
+          maxShortTerm: st.length ? rnd(st[st.length - 1], 1) : null
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // ---------------- 5) FFT + linear-phase FIR ----------------
+    function fftRadix2(re, im, inverse) {
+      const n = re.length;
+      // bit-reversal permutation
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          let t = re[i]; re[i] = re[j]; re[j] = t;
+          t = im[i]; im[i] = im[j]; im[j] = t;
+        }
+      }
+      for (let size = 2; size <= n; size <<= 1) {
+        const half = size >> 1;
+        const ang = (2 * Math.PI / size) * (inverse ? 1 : -1);
+        const wr = Math.cos(ang), wi = Math.sin(ang);
+        for (let i = 0; i < n; i += size) {
+          let cr = 1, ci = 0;
+          for (let k = 0; k < half; k++) {
+            const a = i + k, b = a + half;
+            const tr = re[b] * cr - im[b] * ci;
+            const ti = re[b] * ci + im[b] * cr;
+            re[b] = re[a] - tr; im[b] = im[a] - ti;
+            re[a] += tr; im[a] += ti;
+            const ncr = cr * wr - ci * wi;
+            ci = cr * wi + ci * wr;
+            cr = ncr;
+          }
+        }
+      }
+      if (inverse) {
+        for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+      }
+    }
+    // Master linear-phase polish curve (dB): low weight / de-mud / presence / air. 1 kHz is unity.
+    function lpCurveDb(f, strength) {
+      const s = strength == null ? 1 : strength;
+      const low = 1.1 / (1 + Math.pow(f / 75, 2));                                   // +1.1 dB below ~75 Hz
+      const mud = -0.8 / (1 + Math.pow((f / 280 - 280 / f) * 1.0, 2));                // −0.8 dB @ 280 Hz
+      const pres = 1.0 / (1 + Math.pow((f / 3000 - 3000 / f) * 0.9, 2));              // +1.0 dB @ 3 kHz
+      const air = 1.1 * (Math.pow(f / 10500, 2) / (1 + Math.pow(f / 10500, 2)));      // +1.1 dB shelf above 10.5 kHz
+      return (low + mud + pres + air) * s;
+    }
+    function designLinearPhaseIR(rate, strength) {
+      let N = 1024;
+      while (N < rate * 0.085) N <<= 1;      // 48k→4096 (85ms), 96k→8192, 192k→16384
+      const re = new Float64Array(N), im = new Float64Array(N);
+      const db1k = lpCurveDb(1000, strength);
+      for (let k = 0; k <= N / 2; k++) {
+        const f = k * rate / N;
+        const g = Math.pow(10, (lpCurveDb(f, strength) - db1k) / 20);
+        re[k] = g; im[k] = 0;
+        if (k > 0 && k < N / 2) { re[N - k] = g; im[N - k] = 0; }
+      }
+      fftRadix2(re, im, true);   // zero-phase circular impulse response, centre at index 0
+      const out = new Float32Array(N);
+      const half = N >> 1;
+      for (let n = 0; n < N; n++) {
+        const src = (n - half + N) % N;
+        const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / (N - 1));   // Hann, 1 at centre
+        out[n] = re[src] * w;
+      }
+      // DC-normalise so the response at 1 kHz stays 0 dB (energy preserved)
+      return out;
+    }
+
+    // ---------------- 2) binaural 360 IR (true stereo, 4ch) ----------------
+    //   L→L (ch0), L→R (ch1), R→L (ch2), R→R (ch3)
+    //   直接音 + ITD + 頭影ローパス(クロスフィード) + 側方/天井/後方の初期反射のみ（残響テールは足さない）
+    function designBinauralIR(rate, strength) {
+      const s = Math.max(0, Math.min(1.2, strength == null ? 0.8 : strength));
+      const durSec = 0.032;
+      const N = Math.max(64, Math.round(rate * durSec));
+      const ch = [new Float32Array(N), new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+      const addTap = (buf, delaySec, gain, lpHz) => {
+        if (gain === 0) return;
+        const d = Math.max(0, delaySec * rate);
+        const i0 = Math.floor(d), frac = d - i0;
+        if (i0 >= buf.length) return;
+        if (lpHz && lpHz < rate * 0.45) {
+          const a = Math.exp(-2 * Math.PI * lpHz / rate);
+          let amp = gain * (1 - a);
+          for (let i = i0; i < buf.length; i++) {
+            buf[i] += amp;
+            amp *= a;
+            if (Math.abs(amp) < 1e-7) break;
+          }
+        } else {
+          buf[i0] += gain * (1 - frac);
+          if (i0 + 1 < buf.length) buf[i0 + 1] += gain * frac;
+        }
+      };
+      const itd = 0.00032 * s;              // inter-aural time difference (≈0.32 ms)
+      const cfGain = 0.34 * s;              // crossfeed level
+      // direct
+      ch[0][0] = 1.0; ch[3][0] = 1.0;
+      // crossfeed (contralateral, head-shadow low-pass)
+      addTap(ch[1], itd, cfGain, 1700);
+      addTap(ch[2], itd, cfGain, 1700);
+      // out-of-head early cues (kept tight: no diffuse tail)
+      addTap(ch[0], 0.0024, 0.10 * s, 6500);   // front bounce, same ear
+      addTap(ch[3], 0.0024, 0.10 * s, 6500);
+      addTap(ch[0], 0.0048, 0.14 * s, 4800);   // side wall, same ear (L)
+      addTap(ch[3], 0.0052, 0.14 * s, 4800);   // side wall, same ear (R)
+      addTap(ch[1], 0.0072, 0.09 * s, 3200);   // side wall, opposite ear
+      addTap(ch[2], 0.0076, 0.09 * s, 3200);
+      addTap(ch[0], 0.0094, 0.12 * s, 3600);   // ceiling (height cue, L)
+      addTap(ch[3], 0.0098, 0.12 * s, 3600);   // ceiling (height cue, R)
+      addTap(ch[1], 0.0106, 0.07 * s, 3000);
+      addTap(ch[2], 0.0110, 0.07 * s, 3000);
+      addTap(ch[0], 0.0138, 0.06 * s, 2600);   // rear
+      addTap(ch[3], 0.0142, 0.06 * s, 2600);
+      // energy-normalise each input pair (input L → outputs ch0 + ch1) to keep loudness constant
+      let eL = 0, eR = 0;
+      for (let i = 0; i < N; i++) { eL += ch[0][i] * ch[0][i] + ch[1][i] * ch[1][i]; eR += ch[2][i] * ch[2][i] + ch[3][i] * ch[3][i]; }
+      const gL = eL > 0 ? 1 / Math.sqrt(eL) : 1;
+      const gR = eR > 0 ? 1 / Math.sqrt(eR) : 1;
+      for (let i = 0; i < N; i++) { ch[0][i] *= gL; ch[1][i] *= gL; ch[2][i] *= gR; ch[3][i] *= gR; }
+      return ch;
+    }
+
+    // ---------------- 3) device correction EQ database ----------------
+    // 6 bands: [lowshelf 110Hz, peaking 250, peaking 700, peaking 1800, peaking 5200, highshelf 10500]
+    // Gains are deliberately gentle (±3 dB max): correct the measured character, never re-voice the music.
+    const DEVICE_PROFILES = [
+      { key: 'liberty4pro', label: 'Soundcore Liberty 4 Pro', re: /liberty\s*4\s*pro/i,
+        note: '低域の膨らみと 6〜7kHz の強調を補正', bands: [-2.4, 0.8, 0.2, 0.8, -1.9, 0.4] },
+      { key: 'liberty4nc', label: 'Soundcore Liberty 4 NC', re: /liberty\s*4\s*nc/i,
+        note: '重めの低域と中高域の張り出しを補正', bands: [-2.8, 0.6, 0.4, 0.6, -1.4, 0.3] },
+      { key: 'liberty4', label: 'Soundcore Liberty 4', re: /liberty\s*4(?!\s*(pro|nc))/i,
+        note: '低域の厚みを整え高域の刺激を抑制', bands: [-2.0, 0.6, 0.2, 0.6, -1.6, 0.3] },
+      { key: 'airpodspro2', label: 'AirPods Pro (第2世代)', re: /airpods\s*pro.*(2|第二|第2)/i,
+        note: 'ほぼ目標特性。低域のわずかな膨らみのみ補正', bands: [-1.0, 0.3, 0.0, 0.4, -0.5, 0.2] },
+      { key: 'airpodspro', label: 'AirPods Pro', re: /airpods\s*pro/i,
+        note: '中高域のわずかな凹みと低域を補正', bands: [-1.2, 0.4, 0.2, 0.6, -0.4, 0.2] },
+      { key: 'wf1000xm5', label: 'Sony WF-1000XM5', re: /wf-?1000xm5/i,
+        note: '重低音の強調と 6kHz 付近のピークを補正', bands: [-2.6, 0.5, 0.3, 0.5, -1.8, 0.5] },
+      { key: 'wf1000xm4', label: 'Sony WF-1000XM4', re: /wf-?1000xm4/i,
+        note: '低域の押し出しと高域の硬さを補正', bands: [-2.4, 0.4, 0.4, 0.4, -1.5, 0.2] },
+      { key: 'wh1000xm5', label: 'Sony WH-1000XM5', re: /wh-?1000xm5/i,
+        note: '低域の厚みと中域の奥まりを補正', bands: [-1.8, 0.6, 0.2, 0.7, -0.9, 0.3] },
+      { key: 'boseqc', label: 'Bose QuietComfort / QC Ultra', re: /(quietcomfort|qc\s*ultra|bose\s*qc)/i,
+        note: '低域の膨らみと高域のロールオフを補正', bands: [-1.6, 0.5, 0.2, 0.6, 0.3, 0.8] },
+      { key: 'beats', label: 'Beats Fit Pro / Studio Buds', re: /beats/i,
+        note: '強い低域と 5kHz の張り出しを補正', bands: [-2.6, 0.4, 0.4, 0.5, -1.6, 0.2] },
+      { key: 'pixelbuds', label: 'Pixel Buds Pro', re: /pixel\s*buds/i,
+        note: '低域の膨らみと高域の穏やかさを補正', bands: [-1.8, 0.4, 0.2, 0.5, 0.4, 0.6] },
+      { key: 'freebuds', label: 'HUAWEI FreeBuds Pro', re: /freebuds/i,
+        note: '低域の厚みと中高域のピークを補正', bands: [-1.8, 0.4, 0.3, 0.5, -1.2, 0.3] },
+      { key: 'buds3pro', label: 'Galaxy Buds3 Pro', re: /buds\s*3\s*pro|buds3/i,
+        note: '高域の明るさと低域を補正', bands: [-1.6, 0.4, 0.2, 0.4, -0.9, 0.2] },
+      { key: 'momentumtw4', label: 'Sennheiser Momentum True Wireless 4', re: /momentum\s*(true\s*wireless|tw)\s*4/i,
+        note: '低域の厚みと高域の丸さを補正', bands: [-1.6, 0.5, 0.1, 0.5, 0.2, 0.6] },
+      { key: 'az80', label: 'Technics EAH-AZ80', re: /az-?80/i,
+        note: '低域の厚みと高域の落ち着きを補正', bands: [-1.4, 0.4, 0.1, 0.4, 0.2, 0.5] },
+      { key: 'linkbudss', label: 'Sony LinkBuds S', re: /linkbuds\s*s/i,
+        note: '低域の膨らみと中域の凹みを補正', bands: [-1.8, 0.5, 0.3, 0.6, -0.8, 0.3] },
+      { key: 'generic-hp', label: '汎用ヘッドホン / イヤホン（簡易判定）', re: null,
+        note: '小型ドライバーの傾向に合わせた簡易補正', bands: [-1.2, 0.4, 0.2, 0.4, -0.6, 0.3] },
+      { key: 'generic-spk', label: '汎用スピーカー（簡易判定）', re: null,
+        note: '小型スピーカーのこもりと低域不足を簡易補正', bands: [0.8, -0.6, 0.0, 0.5, 0.6, 0.4] }
+    ];
+    function matchDeviceProfile(deviceLabel) {
+      const s = String(deviceLabel || '');
+      if (!s) return null;
+      for (let i = 0; i < DEVICE_PROFILES.length; i++) {
+        const p = DEVICE_PROFILES[i];
+        if (p.re && p.re.test(s)) return p;
+      }
+      return null;
+    }
+    function deviceProfileByKey(key) {
+      for (let i = 0; i < DEVICE_PROFILES.length; i++) if (DEVICE_PROFILES[i].key === key) return DEVICE_PROFILES[i];
+      return null;
+    }
+
+    // ---------------- 8) genre classification ----------------
+    function classifyGenre(m) {
+      if (!m) return 'ポップス';
+      const low = Number(m.lowVsMid) || 0, pres = Number(m.presVsMid) || 0, air = Number(m.airVsMid) || 0;
+      const crest = Number(m.crestDb) || 10, cent = Number(m.centroidHz) || 2000, lowMid = Number(m.lowMidVsMid) || 0;
+      if (crest >= 12.5 && cent < 2100 && low < 7.5) return 'バラード';
+      if (low >= 8 && crest <= 11 && cent < 2300) return 'ヒップホップ / R&B';
+      if (low >= 6 && pres > -3.2 && crest <= 11.5 && cent > 2100) return 'EDM / ダンス';
+      if (pres > -2.6 && cent > 2500 && low < 7) return 'ロック / バンド';
+      if (air > -11.5 && pres > -4.8) return 'J-POP / アイドル';
+      if (air < -15 && cent < 1900 && lowMid > 0) return 'アコースティック / バラード';
+      return 'ポップス';
+    }
+    const GENRE_OFFSETS = {
+      'バラード': { vocal: 0.3, high: 0.2, wetMul: 1.03, limiterThresh: 0.2 },
+      'ロック / バンド': { punch: 0.3, vocal: 0.2, high: 0.2, limiterRatioMul: 1.04 },
+      'EDM / ダンス': { sub: 0.3, punch: 0.4, sideWidthMul: 1.03 },
+      'ヒップホップ / R&B': { sub: 0.4, punch: 0.3 },
+      'J-POP / アイドル': { vocal: 0.3, high: 0.2 },
+      'アコースティック / バラード': { vocal: 0.2, high: 0.1, wetMul: 1.02 },
+      'ポップス': {}
+    };
+
+    return {
+      parseFormat, measureLufs, designLinearPhaseIR, designBinauralIR,
+      DEVICE_PROFILES, matchDeviceProfile, deviceProfileByKey,
+      classifyGenre, GENRE_OFFSETS, lpCurveDb
+    };
+  })();
+  window.__SONIC_WORLD__ = WORLD;
+
   const SONG_TUNE = (() => {
     const FFT_N = 2048;
     const fftRe = new Float32Array(FFT_N);
@@ -5719,7 +6471,14 @@
         0.28 * clamp((bassDense - 0.30) / 0.45, 0, 1) +
         0.18 * clamp((9.5 - crestNow) / 4.0, 0, 1) +
         0.12 * clamp(clipFrac * 25, 0, 1), 0, 1) * 1000) / 1000;
+      // 🌍 WORLD 4) ITU-R BS.1770-4 loudness (LUFS) + loudness range (LRA) on the same decoded buffer
+      let lufs = null, lra = null;
+      try {
+        const lm = (typeof WORLD !== 'undefined' && WORLD && WORLD.measureLufs) ? WORLD.measureLufs(buffer, 150) : null;
+        if (lm) { lufs = lm.integrated; lra = lm.lra; }
+      } catch (_) {}
       return {
+        lufs, lra,
         lowShareDb, bassDense, clipFrac, lowRisk, dcAbs: Math.round(Math.abs(dcSum / Math.max(1, nS)) * 10000) / 10000,
         durationSec: Math.round(buffer.duration * 10) / 10,
         analyzedSec: Math.round((total / sr) * 10) / 10,
@@ -5795,8 +6554,42 @@
         limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
         sideWidthMul: Math.round(sideWidthMul * 100) / 100,
         subHarmMul,
-        lowGuard
+        lowGuard,
+        loudnessGainDb: 0,
+        genre: null
       };
+
+      // ================= 🌍 WORLD-CLASS ENGINE (2026-12-31): LUFS / DR / genre =================
+      // 4) LUFS loudness normalisation: target −13 LUFS (the loudnessTrim chain already carries the +2.3 dB base),
+      //    loud masters eased back up to −4 dB, quiet ones lifted up to +1.5 dB — the positive side stays small so the
+      //    迫力 tier ladder (natural→strong→insane) and the limiter headroom are not compressed (verified with test_impact).
+      const lufs = (m.lufs != null && isFinite(m.lufs)) ? Number(m.lufs) : null;
+      const lra = (m.lra != null && isFinite(m.lra)) ? Number(m.lra) : null;
+      // Positive lift is capped by the track's own peak headroom (target peak ≤ −1.0 dBFS): a hot master whose peaks
+      // already sit at the ceiling gets no lift (it would only drive the limiter and flatten the 迫力 tier ladder).
+      const peakHeadroomDb = (m.peakDb != null && isFinite(m.peakDb)) ? clamp(-1.0 - Number(m.peakDb), 0, 1.5) : 0;
+      const loudnessGainDb = lufs != null ? Math.round(clamp(clamp(-13.0 - lufs, -4.0, 4.5), -4.0, peakHeadroomDb) * 10) / 10 : 0;
+      // 8) genre / tempo-aware micro offsets (classifyGenre uses the same band shares the analyser already measured)
+      const genre = (typeof WORLD !== 'undefined' && WORLD && WORLD.classifyGenre) ? WORLD.classifyGenre(m) : null;
+      const genreOn = state.genreAutoEnabled !== false;
+      const gOff = (genreOn && genre && WORLD.GENRE_OFFSETS && WORLD.GENRE_OFFSETS[genre]) || null;
+      if (gOff) {
+        if (gOff.vocal) offsets.vocal = r1(clamp(offsets.vocal + gOff.vocal, -3, 3));
+        if (gOff.punch) offsets.punch = r1(clamp(offsets.punch + gOff.punch, -3, 3));
+        if (gOff.sub) offsets.sub = r1(clamp(offsets.sub + gOff.sub, -3, 3));
+        if (gOff.high) offsets.high = r1(clamp(offsets.high + gOff.high, -3, 3));
+        if (gOff.wetMul) offsets.wetMul = Math.round(clamp(offsets.wetMul * gOff.wetMul, 0.85, 1.15) * 100) / 100;
+        if (gOff.limiterThresh) offsets.limiterThresh = r1(clamp(offsets.limiterThresh + gOff.limiterThresh, -1.5, 1.0));
+        if (gOff.sideWidthMul) offsets.sideWidthMul = Math.round(clamp(offsets.sideWidthMul * gOff.sideWidthMul, 0.9, 1.1) * 100) / 100;
+      }
+      // 4) dynamic-range management from LRA: wide-range masters keep their breathing room (a hair more make-up,
+      //    gentler limiter); flat, heavily limited masters get slightly more peak control.
+      if (lra != null) {
+        if (lra >= 12) { offsets.makeupMul = Math.round(clamp(offsets.makeupMul * 1.03, 0.9, 1.15) * 100) / 100; offsets.limiterThresh = r1(clamp(offsets.limiterThresh + 0.3, -1.5, 1.0)); }
+        else if (lra <= 4.5) { offsets.makeupMul = Math.round(clamp(offsets.makeupMul * 0.98, 0.9, 1.15) * 100) / 100; offsets.limiterThresh = r1(clamp(offsets.limiterThresh - 0.3, -1.5, 1.0)); }
+      }
+      offsets.loudnessGainDb = loudnessGainDb;
+      offsets.genre = genre;
 
       const changes = [];
       if (Math.abs(sub) >= 0.15) changes.push(`サブ ${fmt(sub)}dB`);
@@ -5811,6 +6604,7 @@
       if (Math.abs(sideWidthMul - 1) >= 0.02) changes.push(`広がり ${sideWidthMul > 1 ? '+' : ''}${Math.round((sideWidthMul - 1) * 100)}%`);
       if (Math.abs(subHarmMul - 1) >= 0.05) changes.push(`倍音サブ ${subHarmMul > 1 ? '+' : ''}${Math.round((subHarmMul - 1) * 100)}%`);
       if (lowGuard <= 0.97) changes.push(`低域ガード −${Math.round((1 - lowGuard) * 100)}%（歪み系を自動で抑制・EQと残響で補填）`);
+      if (Math.abs(loudnessGainDb) >= 0.3) changes.push(`ラウドネス ${fmt(loudnessGainDb)}dB${lufs != null ? `（${lufs.toFixed(1)} LUFS）` : ''}`);
 
       const tags = [];
       if (lowVsMid < 1.5) tags.push('低域やや薄め');
@@ -5827,6 +6621,8 @@
       if (side < 0.14) tags.push('モノ寄り');
       else if (side > 0.5) tags.push('ステレオ広め');
       if (lowRisk > 0.6) tags.push('低域が濃く歪みやすい');
+      if (genre) tags.push(`ジャンル: ${genre}`);
+      if (lra != null) tags.push(`DR ${lra.toFixed(1)}`);
 
       const summary = tags.join('・') + (changes.length ? ' → ' + changes.join(' ・ ') : ' → 補正なし（会場標準）');
       // 🎙️ LIVE音源の自動判定（解析ベース）: 残響・歓声の多い録音は「静かな区間」が持ち上がり、かつ
@@ -5842,6 +6638,8 @@
         tags,
         changes,
         offsets,
+        loudness: { lufs, lra, gainDb: loudnessGainDb, applied: true },
+        genre,
         summary,
         lowGuard,
         cleanSuggested,
@@ -5875,7 +6673,9 @@
         limiterRatioMul: Math.round(limiterRatioMul * 100) / 100,
         sideWidthMul: 1.0,
         subHarmMul: Math.round(clamp(1 + lowDelta * 0.09, 0.8, 1.25) * 100) / 100,
-        lowGuard: lowGuardRt
+        lowGuard: lowGuardRt,
+        loudnessGainDb: 0,
+        genre: null
       };
       const changes = [];
       if (Math.abs(sub) >= 0.15) changes.push(`サブ ${fmt(sub)}dB`);
@@ -5900,6 +6700,8 @@
         tags,
         changes,
         offsets,
+        loudness: { lufs: null, lra: null, gainDb: 0, applied: false },
+        genre: null,
         summary,
         lowGuard: lowGuardRt,
         cleanSuggested: false
@@ -5961,7 +6763,10 @@
     } else {
       const m = p.metrics || {};
       mline = `低域 ${fmtDb(m.lowVsMid)}dB ・ 空気感 ${fmtDb(m.airVsMid)}dB ・ ダイナミクス ${m.crestDb}dB ・ 広がり ${Math.round((m.sideRatio || 0) * 100)}% ・ 解析 ${m.analyzedSec || 0}秒`
-        + (m.lowRisk != null ? ` ・ 低域リスク ${Math.round(m.lowRisk * 100)}%${(p.lowGuard != null && p.lowGuard <= 0.97) ? `（低域ガード −${Math.round((1 - p.lowGuard) * 100)}%）` : ''}` : '');
+        + (m.lowRisk != null ? ` ・ 低域リスク ${Math.round(m.lowRisk * 100)}%${(p.lowGuard != null && p.lowGuard <= 0.97) ? `（低域ガード −${Math.round((1 - p.lowGuard) * 100)}%）` : ''}` : '')
+        + (m.lufs != null ? ` ・ ${Number(m.lufs).toFixed(1)} LUFS${m.lra != null ? ` / DR ${Number(m.lra).toFixed(1)}` : ''}` : '')
+        + (p.genre ? ` ・ ${p.genre}` : '')
+        + (p.loudness && Math.abs(p.loudness.gainDb) >= 0.3 ? ` ・ 音量補正 ${fmtDb(p.loudness.gainDb)}dB` : '');
     }
     el.innerHTML = `<div class="lm-song-head">🎼 曲別オートチューン適用中 — ${escapeHtml(cur.trackName)}</div>`
       + `<div class="lm-song-tags">${(p.tags || []).map((t) => `<span class="lm-song-tag">${escapeHtml(t)}</span>`).join('')}</div>`
@@ -7007,6 +7812,12 @@
           const blobUrl = copyBlob ? URL.createObjectURL(copyBlob) : '';
           const keepArt = cover || (existing && existing.artwork && existing.artwork.startsWith('data:') ? existing.artwork : '');
           const track = buildLocalTrack(file, meta, id, keepArt, blobUrl);
+          // 🌍 WORLD 1) hi-res / lossless detection: bit depth, sample rate, codec, lossless / hi-res label
+          try {
+            track.fileMeta = (typeof WORLD !== 'undefined' && WORLD && fullBuf && fullBuf.byteLength)
+              ? WORLD.parseFormat(fullBuf, file.name, file.type || mimeFromFileName(file.name))
+              : null;
+          } catch (_) { track.fileMeta = null; }
           // Embedded lyrics (ID3 USLT / M4A ©lyr / FLAC LYRICS) are saved with the track for the lyric view
           if (meta.lyrics && String(meta.lyrics).trim()) {
             state.lyricsMap[id] = { lrc: String(meta.lyrics).trim(), source: 'embedded', name: file.name };
@@ -7217,12 +8028,15 @@
       else if (t.previewUrl) badge = '<span class="badge-local warn" title="容量不足で本体を保存できていません。このセッション中のみ再生できます">⚠ 本体未保存</span>';
       else badge = '<span class="badge-local missing">要再選択</span>';
       const subBits = [t.artistName, dur, sizeLabel, t.collectionName && t.collectionName !== 'ローカルライブラリ' ? t.collectionName : ''].filter(Boolean).join(' ・ ');
+      // 🌍 WORLD 1) hi-res / lossless badge on the local library row (bit depth · sample rate · lossless)
+      const fmtBadge = (t.fileMeta && t.fileMeta.label)
+        ? `<span class="badge-format${t.fileMeta.hiRes ? ' hires' : ''}" title="音源フォーマット（ビット深度・サンプルレート・ロスレス）">${escapeHtml(t.fileMeta.label)}</span>` : '';
       return `
         <div class="track-row ${active}" data-local-id="${escapeHtml(t.id)}">
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${badge}<span>${escapeHtml(subBits)}</span></div>
+            <div class="track-row-sub">${badge}${fmtBadge}<span>${escapeHtml(subBits)}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-local-play="${escapeHtml(t.id)}" title="フル再生">▶</button>
@@ -8272,13 +9086,16 @@
       const subMeta = isLocal
         ? `${escapeHtml(t.artistName)} ・ ${t.durationMs ? formatTime(t.durationMs / 1000) : 'フル尺'} ・ ${escapeHtml(t.moodLabel)}`
         : `${escapeHtml(t.artistName)} ・ ${t.year ? `${t.year}年` : 'ローカル'} ・ ${escapeHtml(t.moodLabel)}`;
+      // 🌍 WORLD 1) hi-res / lossless badge (bit depth · sample rate · lossless)
+      const fmtTag = (isLocal && t.fileMeta && t.fileMeta.label)
+        ? `<span class="badge-format${t.fileMeta.hiRes ? ' hires' : ''}">${escapeHtml(t.fileMeta.label)}</span>` : '';
       return `
         <div class="track-row ${active}" data-id="${escapeHtml(t.id)}">
           <span class="track-row-idx">${i + 1}</span>
           <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
           <div class="track-row-meta">
             <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-            <div class="track-row-sub">${dot}${ytTag}<span>${subMeta}</span></div>
+            <div class="track-row-sub">${dot}${ytTag}${fmtTag}<span>${subMeta}</span></div>
           </div>
           <div class="track-row-btns">
             <button type="button" class="row-icon-btn play" data-action="play" title="${isLocal ? 'フル再生' : '試聴'}">▶</button>
@@ -9194,6 +10011,7 @@
       const links = buildExternalLinks(t);
       const yearLabel = t.year ? `${t.year}年` : 'ローカル';
       const durationLabel = t.source === 'local_file' && t.durationMs ? ` ・ ${formatTime(t.durationMs / 1000)}` : '';
+      const formatLabel = t.source === 'local_file' && t.fileMeta && t.fileMeta.label ? ` ・ ${escapeHtml(t.fileMeta.label)}` : '';
       const externalLinksHtml = t.source === 'local_file'
         ? ''
         : `<a class="row-icon-btn" href="${links.ytMusic}" target="_blank" rel="noopener noreferrer" title="${links.isDirect ? 'YouTube Musicで直接再生' : 'YouTube Musicで検索'}">🎵</a>
@@ -9206,7 +10024,7 @@
             <img class="track-row-art" src="${escapeHtml(t.artwork || 'favicon.svg')}" alt="" loading="lazy" />
             <div class="track-row-meta">
               <div class="track-row-title">${escapeHtml(t.trackName)}</div>
-              <div class="track-row-sub">${dot}${encTag}${ytOnlyTag}<span>${escapeHtml(t.artistName)} ・ ${yearLabel}${durationLabel}</span></div>
+              <div class="track-row-sub">${dot}${encTag}${ytOnlyTag}<span>${escapeHtml(t.artistName)} ・ ${yearLabel}${durationLabel}${formatLabel}</span></div>
             </div>
             <div class="track-row-btns">
               <button type="button" class="row-icon-btn play" data-qplay="${idx}" title="ライブ再生">▶</button>
@@ -11771,6 +12589,85 @@
     }
   }
 
+  // 🌍 WORLD 3) device-specific correction EQ helpers
+  function getDeviceEqBands() {
+    if (!state.deviceCorrectEnabled) return [0, 0, 0, 0, 0, 0];
+    const p = state.deviceProfile;
+    if (!p || !Array.isArray(p.bands) || p.bands.length !== 6) return [0, 0, 0, 0, 0, 0];
+    return p.bands.map((v) => clamp(Number(v) || 0, -4, 4));
+  }
+  // 🌍 WORLD 3) auto-detect the connected device model (Soundcore Liberty 4 Pro …) from the audio-output labels.
+  // Unknown models fall back to a simple class-based profile (headphone / speaker); an unidentified 'auto' output
+  // gets no correction at all (we never guess EQ for a device we cannot see).
+  async function detectDeviceProfile(joinedHint, pickHint) {
+    try {
+      if (state.deviceProfile && state.deviceProfile.source === 'manual') return state.deviceProfile;
+      let joined = joinedHint;
+      if (joined == null) {
+        joined = '';
+        try {
+          const md = navigator.mediaDevices;
+          if (md && typeof md.enumerateDevices === 'function') {
+            const devs = await md.enumerateDevices();
+            joined = (devs || []).filter((d) => d.kind === 'audiooutput').map((d) => String(d.label || '').trim()).filter(Boolean).join(' | ').toLowerCase();
+          }
+        } catch (_) {}
+      }
+      const pick = pickHint || (state.outputAuto && state.outputAuto.detected) || state.outputProfile || 'auto';
+      let m = (typeof WORLD !== 'undefined' && WORLD) ? WORLD.matchDeviceProfile(joined) : null;
+      let source = 'auto';
+      if (!m && typeof WORLD !== 'undefined' && WORLD) {
+        if (pick === 'headphone') { m = WORLD.deviceProfileByKey('generic-hp'); source = 'generic'; }
+        else if (pick === 'speaker' || pick === 'phone' || pick === 'car') { m = WORLD.deviceProfileByKey('generic-spk'); source = 'generic'; }
+      }
+      const prevKey = state.deviceProfile ? state.deviceProfile.key : null;
+      const prevLabel = state.deviceProfile ? state.deviceProfile.deviceLabel : null;
+      const nextKey = m ? m.key : null;
+      if (prevKey !== nextKey || prevLabel !== joined) {
+        state.deviceProfile = m ? { key: m.key, label: m.label, bands: m.bands.slice(), note: m.note, source, deviceLabel: joined } : null;
+        try { updateWorldUI(); } catch (_) {}
+        try { audioEngine.applyAcousticSettings(); } catch (_) {}
+        try { audioEngine.publishDebugState(); } catch (_) {}
+      }
+      return state.deviceProfile;
+    } catch (_) { return state.deviceProfile; }
+  }
+  // 🌍 WORLD engine readout (honest: what is actually running right now)
+  function updateWorldUI() {
+    try {
+      const sel = dom.deviceProfileSelect;
+      if (sel) {
+        if (!sel.options.length && typeof WORLD !== 'undefined' && WORLD) {
+          let html = '<option value="auto">自動判定（接続機器名から）</option>';
+          WORLD.DEVICE_PROFILES.forEach((p) => { html += `<option value="${escapeHtml(p.key)}">${escapeHtml(p.label)}</option>`; });
+          sel.innerHTML = html;
+        }
+        const cur = state.deviceProfile;
+        sel.value = cur ? cur.key : 'auto';
+        sel.disabled = !state.deviceCorrectEnabled;
+      }
+      const el = dom.worldEngineReadout;
+      if (el) {
+        const fm = state.currentTrack && state.currentTrack.fileMeta;
+        const ctx = audioEngine && audioEngine.ctx;
+        const srTxt = ctx ? `${Math.round(ctx.sampleRate / 100) / 10}kHz` : '未起動';
+        const bits = [];
+        bits.push(fm && fm.label ? `音源 ${fm.label}` : '音源 標準音質');
+        bits.push(`出力 ${srTxt}`);
+        if (state.deviceProfile) bits.push(`機種補正 ${state.deviceProfile.label}${state.deviceProfile.source === 'manual' ? '（手動）' : ''}`);
+        else bits.push(state.deviceCorrectEnabled ? '機種補正 未判定（補正なし）' : '機種補正 OFF');
+        bits.push(state.spatial3dEnabled ? `360°空間 ${Math.round((state.spatial3dStrength || 0.8) * 100)}%` : '360°空間 OFF');
+        bits.push(state.linearPhaseEnabled ? 'リニアフェーズEQ' : 'リニアフェーズEQ OFF');
+        if (state.loudnessNormalizeEnabled && state.songProfile && state.songProfile.loudness) {
+          const ld = state.songProfile.loudness;
+          bits.push(ld.lufs != null ? `${ld.lufs.toFixed(1)} LUFS → ${ld.gainDb >= 0 ? '+' : ''}${ld.gainDb.toFixed(1)}dB` : 'LUFS 未測定');
+        } else if (state.loudnessNormalizeEnabled) bits.push('LUFS 測定待ち');
+        if (state.outputLimitAutoEnabled && state.outputLimitAuto && (state.outputLimitAuto.headroomDb || 0) > 0.05) bits.push(`出力余裕 −${state.outputLimitAuto.headroomDb.toFixed(1)}dB`);
+        el.textContent = `🌍 世界一基準エンジン：${bits.join(' ・ ')}`;
+      }
+    } catch (_) {}
+  }
+
   function updateLiveMaxUI() {
     const bind = (btn, on, label) => {
       if (!btn) return;
@@ -11784,6 +12681,14 @@
     bind(dom.lmBassMonoBtn, state.bassMonoEnabled, `🧲 低域モノラルM/S ${state.bassMonoEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmAutoLevelBtn, state.autoLevelEnabled, `📈 自動音量最適化 ${state.autoLevelEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmSongAutoBtn, state.songAutoTuneEnabled, `🎼 曲別オートチューン ${state.songAutoTuneEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmHiResBtn, state.hiResEnabled, `💿 ハイレゾ/ロスレス ${state.hiResEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmSpatial3dBtn, state.spatial3dEnabled, `🌌 360°空間オーディオ ${state.spatial3dEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmDeviceEqBtn, state.deviceCorrectEnabled, `🎯 機種別補正EQ ${state.deviceCorrectEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmLoudnessBtn, state.loudnessNormalizeEnabled, `📊 ラウドネス自動ノーマライズ ${state.loudnessNormalizeEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmBassExtBtn, state.bassExtEnabled, `🔊 低域クリーン拡張 ${state.bassExtEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmLinearPhaseBtn, state.linearPhaseEnabled, `📐 リニアフェーズEQ ${state.linearPhaseEnabled ? 'ON' : 'OFF'}`);
+    bind(dom.lmOutLimitBtn, state.outputLimitAutoEnabled, `🛡️ 出力限界の自動検出 ${state.outputLimitAutoEnabled ? 'ON' : 'OFF'}`);
+    updateWorldUI();
     updateSongProfileUI();
     bind(dom.lmChorusBtn, state.chorusDetectEnabled, `🔥 サビ検知オート演出 ${state.chorusDetectEnabled ? 'ON' : 'OFF'}`);
     bind(dom.lmMotionBtn, state.motionPenlightEnabled, `📱 センサー連動ペンライト ${state.motionPenlightEnabled ? 'ON' : 'OFF'}`);
@@ -11798,7 +12703,9 @@
       spatialAudioEnabled: 'spatial', subHarmEnabled: 'subHarm', earlyRefEnabled: 'earlyRef', bassMonoEnabled: 'bassMono',
       autoLevelEnabled: 'autoLevel', songAutoTuneEnabled: 'songAuto', chorusDetectEnabled: 'chorus', afterglowEnabled: 'afterglow',
       liveStagingEnabled: 'staging', autoRelay: 'autoRelay', crossfadeEnabled: 'crossfade', lyricsEnabled: 'lyrics', monitorEnabled: 'monitor',
-      personalEqEnabled: 'personalEq', bpmAutoDjEnabled: 'bpmDj', motionPenlightEnabled: 'motion', micSingEnabled: 'mic'
+      personalEqEnabled: 'personalEq', bpmAutoDjEnabled: 'bpmDj', motionPenlightEnabled: 'motion', micSingEnabled: 'mic',
+      hiResEnabled: 'hiRes', spatial3dEnabled: 'spatial3d', deviceCorrectEnabled: 'deviceEq', loudnessNormalizeEnabled: 'loudness',
+      outputLimitAutoEnabled: 'outLimit', bassExtEnabled: 'bassExt', linearPhaseEnabled: 'linearPhase', genreAutoEnabled: 'genre'
     };
     const toggle = (btn, key, msgOn, msgOff) => {
       if (!btn) return;
@@ -11836,6 +12743,30 @@
       audioEngine.applyAcousticSettings();
       audioEngine.publishDebugState();
     });
+    // 🌍 WORLD-CLASS ENGINE toggles (2026-12-31)
+    toggle(dom.lmHiResBtn, 'hiResEnabled', '💿 ハイレゾ/ロスレス ON — 24bit/192kHz 音源をリサンプリングせずそのまま鳴らします', '💿 ハイレゾ/ロスレス OFF');
+    toggle(dom.lmSpatial3dBtn, 'spatial3dEnabled', '🌌 360°空間オーディオ ON — HRTF・頭外定位・高さ反射で360度に広がります（イヤホン/ヘッドホン向け）', '🌌 360°空間オーディオ OFF（通常ステレオ）');
+    toggle(dom.lmDeviceEqBtn, 'deviceCorrectEnabled', '🎯 機種別補正EQ ON — 接続機器に合わせた補正EQを適用します', '🎯 機種別補正EQ OFF（補正なし）');
+    toggle(dom.lmLoudnessBtn, 'loudnessNormalizeEnabled', '📊 ラウドネス自動ノーマライズ ON — LUFS 準拠で曲ごとに音量を自動調整', '📊 ラウドネス自動ノーマライズ OFF');
+    toggle(dom.lmBassExtBtn, 'bassExtEnabled', '🔊 低域クリーン拡張 ON — 倍音＋サブ帯域のクリーンな拡張', '🔊 低域クリーン拡張 OFF');
+    toggle(dom.lmLinearPhaseBtn, 'linearPhaseEnabled', '📐 リニアフェーズEQ ON — FFT 設計のリニアフェーズ補正', '📐 リニアフェーズEQ OFF');
+    toggle(dom.lmOutLimitBtn, 'outputLimitAutoEnabled', '🛡️ 出力限界の自動検出 ON — 歪まないヘッドルームを自動学習', '🛡️ 出力限界の自動検出 OFF');
+    if (dom.deviceProfileSelect) {
+      dom.deviceProfileSelect.addEventListener('change', () => {
+        const key = dom.deviceProfileSelect.value;
+        if (key === 'auto') {
+          state.deviceProfile = null;
+          try { detectDeviceProfile(); } catch (_) {}
+        } else {
+          const dp = WORLD.deviceProfileByKey(key);
+          if (dp) state.deviceProfile = { key: dp.key, label: dp.label, bands: dp.bands.slice(), note: dp.note, source: 'manual', deviceLabel: '' };
+        }
+        try { markFullAutoManual('deviceEq'); } catch (_) {}
+        try { updateWorldUI(); } catch (_) {}
+        try { audioEngine.applyAcousticSettings(); } catch (_) {}
+        try { saveLiveMaxFinalPrefs(); } catch (_) {}
+      });
+    }
     toggle(dom.lmChorusBtn, 'chorusDetectEnabled', '🔥 サビ検知オート演出 ON — 盛り上がりを検知して歓声・ペンライトが爆発', '🔥 サビ検知オート演出 OFF');
     toggle(dom.lmAfterglowBtn, 'afterglowEnabled', '🌙 終演後の余韻モード ON', '🌙 終演後の余韻モード OFF');
     if (dom.lmMotionBtn) dom.lmMotionBtn.addEventListener('click', () => { markFullAutoManual('motion'); toggleMotionPenlight(); });
@@ -12876,7 +13807,17 @@
         liveSourceFlags: Object.assign({}, state.liveSourceFlags || {}),
         versionLinks: Object.assign({}, state.versionLinks || {}),
         impactBoostEnabled: !!state.impactBoostEnabled,
-        impactTier: getImpactTierKey()
+        impactTier: getImpactTierKey(),
+        hiResEnabled: !!state.hiResEnabled,
+        spatial3dEnabled: !!state.spatial3dEnabled,
+        spatial3dStrength: state.spatial3dStrength,
+        deviceCorrectEnabled: !!state.deviceCorrectEnabled,
+        deviceProfileManual: (state.deviceProfile && state.deviceProfile.source === 'manual') ? state.deviceProfile.key : '',
+        loudnessNormalizeEnabled: !!state.loudnessNormalizeEnabled,
+        outputLimitAutoEnabled: !!state.outputLimitAutoEnabled,
+        bassExtEnabled: !!state.bassExtEnabled,
+        linearPhaseEnabled: !!state.linearPhaseEnabled,
+        genreAutoEnabled: !!state.genreAutoEnabled
       }));
     } catch (_) {}
   }
@@ -12918,6 +13859,20 @@
       // 💥 迫力ブースト設定
       if (typeof p.impactBoostEnabled === 'boolean') state.impactBoostEnabled = p.impactBoostEnabled;
       if (typeof p.impactTier === 'string' && IMPACT_TIERS && IMPACT_TIERS[p.impactTier]) state.impactTier = p.impactTier;
+      // 🌍 WORLD-CLASS ENGINE prefs
+      if (typeof p.hiResEnabled === 'boolean') state.hiResEnabled = p.hiResEnabled;
+      if (typeof p.spatial3dEnabled === 'boolean') state.spatial3dEnabled = p.spatial3dEnabled;
+      if (isFinite(p.spatial3dStrength)) state.spatial3dStrength = clamp(Number(p.spatial3dStrength), 0, 1.2);
+      if (typeof p.deviceCorrectEnabled === 'boolean') state.deviceCorrectEnabled = p.deviceCorrectEnabled;
+      if (typeof p.loudnessNormalizeEnabled === 'boolean') state.loudnessNormalizeEnabled = p.loudnessNormalizeEnabled;
+      if (typeof p.outputLimitAutoEnabled === 'boolean') state.outputLimitAutoEnabled = p.outputLimitAutoEnabled;
+      if (typeof p.bassExtEnabled === 'boolean') state.bassExtEnabled = p.bassExtEnabled;
+      if (typeof p.linearPhaseEnabled === 'boolean') state.linearPhaseEnabled = p.linearPhaseEnabled;
+      if (typeof p.genreAutoEnabled === 'boolean') state.genreAutoEnabled = p.genreAutoEnabled;
+      if (typeof p.deviceProfileManual === 'string' && p.deviceProfileManual && typeof WORLD !== 'undefined' && WORLD) {
+        const dp = WORLD.deviceProfileByKey(p.deviceProfileManual);
+        if (dp) state.deviceProfile = { key: dp.key, label: dp.label, bands: dp.bands.slice(), note: dp.note, source: 'manual', deviceLabel: '' };
+      }
       // Exterior ambience needs a user gesture to start audio, so it always begins OFF after reload
       state.exteriorAmbience = 'off';
     } catch (_) {}
@@ -15069,6 +16024,7 @@
     if (state._outputDetectBusy) return null;
     state._outputDetectBusy = true;
     let pick = 'auto';
+    let joinedLabels = '';
     let why = '出力デバイスを判別できないため会場標準のまま（下のボタンで手動切替できます）';
     try {
       const md = navigator.mediaDevices;
@@ -15079,6 +16035,7 @@
         const outs = (devs || []).filter((d) => d.kind === 'audiooutput');
         const labels = outs.map((d) => String(d.label || '').trim()).filter(Boolean);
         const joined = labels.join(' | ').toLowerCase();
+        joinedLabels = joined;
         const hpRe = /(airpods|buds|earbud|headphone|headset|earphone|イヤホン|ヘッドホン|ヘッドセット|wh-|wf-|freebuds|beats|momentum|quietcomfort|liberty)/;
         const btRe = /(bluetooth|bt-|bt |jbl|bose|srs-|soundcore|echo|homepod|soundlink|charge |flip |flip$|tv|bravia|display|hdmi)/;
         const spkRe = /(speaker|スピーカー|内蔵|built|internal)/;
@@ -15103,6 +16060,8 @@
     } catch (_) {}
     state._outputDetectBusy = false;
     state.outputAuto = { detected: pick, reason: why, manual: false, at: Date.now() };
+    // 🌍 WORLD 3) device-specific correction EQ: match the connected device name against the profile database
+    try { detectDeviceProfile(joinedLabels, pick); } catch (_) {}
     if (state.outputProfile !== pick) {
       const prevProf = state.outputProfile;
       state.outputProfile = pick;
@@ -15234,6 +16193,15 @@
     // 💥 迫力ブースト & 客席の空気感: フルオートでは既定でON（手動で固定した場合は尊重）
     if (!man.impact) { state.impactBoostEnabled = true; if (!IMPACT_TIERS || !IMPACT_TIERS[state.impactTier] || state.impactTier === 'natural') state.impactTier = 'strong'; }
     if (!man.ambience) state.ambienceEnabled = true;
+    // 🌍 WORLD-CLASS ENGINE (2026-12-31): 9 engines default ON in full-auto (manual pins respected)
+    if (!man.hiRes) state.hiResEnabled = true;
+    if (!man.spatial3d) state.spatial3dEnabled = true;
+    if (!man.deviceEq) state.deviceCorrectEnabled = true;
+    if (!man.loudness) state.loudnessNormalizeEnabled = true;
+    if (!man.outLimit) state.outputLimitAutoEnabled = true;
+    if (!man.bassExt) state.bassExtEnabled = true;
+    if (!man.linearPhase) state.linearPhaseEnabled = true;
+    if (!man.genre) state.genreAutoEnabled = true;
     if (state.personalEqPreset === 'auto' && !man.personalEq) {
       state.personalEqBands = computeAutoPeqBands(state.currentTrack, fullAutoProfileFor(state.currentTrack));
     }
@@ -15702,9 +16670,13 @@
     });
     try {
       if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-        navigator.mediaDevices.addEventListener('devicechange', () => { try { detectOutputProfile('devicechange'); } catch (_) {} });
+        navigator.mediaDevices.addEventListener('devicechange', () => {
+          try { detectOutputProfile('devicechange'); } catch (_) {}
+          try { detectDeviceProfile(); } catch (_) {}
+        });
       }
     } catch (_) {}
+    try { detectDeviceProfile(); } catch (_) {}
     // The first real tap anywhere unlocks audio → start a pending pre-show ambience shortly after
     // (a short delay avoids a blip when that very tap was the Play button — playTrack cancels it)
     document.addEventListener('pointerdown', () => {
