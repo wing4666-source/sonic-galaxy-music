@@ -2680,7 +2680,9 @@
         this.impactVocalEQ = this.ctx.createBiquadFilter();
         this.impactVocalEQ.type = 'peaking';
         this.impactVocalEQ.frequency.value = 2000;
-        this.impactVocalEQ.Q.value = 0.9;
+        // 2026-12-31: Q 0.9 → 1.1。2 kHz の声のピークはそのまま、1 kHz 付近への漏れ（+1.5dB）を
+        // 約 1.2dB まで減らし、ポストリミッターのソフトクリッパーに入る 1kHz 成分を抑える。
+        this.impactVocalEQ.Q.value = 1.1;
         this.impactVocalEQ.gain.value = 0;
         this.punchEQ.connect(this.impactPunchEQ);
         this.impactPunchEQ.connect(this.subEQ);
@@ -2880,6 +2882,21 @@
           this.outputSafety.curve = curve;
           this.outputSafety.oversample = '4x';
         }
+        // 🛡️ 2026-12-31: 4x オーバーサンプリングの補間フィルタは、クリッパーの天井 0.89 FS を
+        // 1 サンプルだけ ~1.02 FS まで持ち上げる（リンギング）。Bluetooth のデコーダは 1.0 FS 超で
+        // 即ハードクリップするので、その“はみ出し”だけを潰す最終天井（リニア通過 + 0.95 以上を
+        // 0.985 FS へなだらかに丸める）を後段に置く。通常のサンプルには一切触らない。
+        this.outputSafetyCeil = this.ctx.createWaveShaper();
+        {
+          const N2 = 2049, c2 = new Float32Array(N2), K = 0.95, R = 0.035;
+          for (let i = 0; i < N2; i++) {
+            const x = (i / (N2 - 1)) * 2 - 1;           // -1..1 のサンプル値（これを超える入力は端に張り付く）
+            const a = Math.abs(x), sgn = x < 0 ? -1 : 1;
+            c2[i] = sgn * (a <= K ? a : K + R * Math.tanh((a - K) / R));
+          }
+          this.outputSafetyCeil.curve = c2;
+          this.outputSafetyCeil.oversample = 'none';
+        }
         // 🧼 2026-12-30 素の音（クリーン）モード用のリニア・バイパス。ソフトクリッパーと並列に置き、通常は
         // safetyWet=1 / safetyDry=0、クリーン時は safetyWet=0 / safetyDry=2.0 へクロスフェードする
         // （カーブを差し替えないので切替時のポップ音が出ない）。outputSafetyIn(0.5) の分を 2.0 で戻す。
@@ -2914,7 +2931,8 @@
         this.impactAttackEQ.connect(this.impactVocalEQ);
         this.impactVocalEQ.connect(this.outputSafetyIn);
         this.outputSafetyIn.connect(this.outputSafety);
-        this.outputSafety.connect(this.safetyWetGain);
+        this.outputSafety.connect(this.outputSafetyCeil);
+        this.outputSafetyCeil.connect(this.safetyWetGain);
         this.safetyWetGain.connect(this.processedOutputGain);
         this.outputSafetyIn.connect(this.safetyDryGain);
         this.safetyDryGain.connect(this.processedOutputGain);
@@ -3504,7 +3522,46 @@
         outputGuard.satTrim = 0.70;
         outputGuard.guardRatioMul = 0.65;
       }
+      // 🚗 車載スピーカー用ガード (2026-12-31): 車載プロファイルは 100〜160Hz +4dB / 3.1kHz +3.5dB /
+      // 高域 +2.5dB を持ち上げるぶん、マスターが出力リミッターとソフトクリッパー（0.78 FS から曲げる）に
+      // 常時ぶつかりやすい。実機の車内では連続的な歪み（ブチブチ・粒立ちの荒れ）として聞こえるため、
+      // 音色（こもり補正・明瞭度）はそのままに、天井へ叩き込む“押し込み量”だけを自動で下げて余裕を作る。
+      const carLike = profNow === 'car' || (profNow === 'auto' && autoKind === 'car');
+      if (impactOn && carLike && im.key && im.key !== 'natural' && !outputGuard.active) {
+        outLimiterThreshold = clamp(outLimiterThreshold - 0.9, -3, -0.4);   // クリッパー前の余裕を +0.9 dB
+        impactExcGain = clamp(impactExcGain * 0.62, 0, 0.62);                // 高域の倍音（耳に刺さる成分）を抑制
+        warmMix = clamp(warmMix * 0.65, 0, 0.42);                             // PA サチュレーションを抑制
+        impactGuardRatio = clamp(impactGuardRatio * 0.68, 1, 20);             // ガードは大きなピークだけ拾う
+        impactGuardThresh = clamp(impactGuardThresh + 0.7, -12, 0);
+        loudnessTrim = clamp(loudnessTrim * 0.89, 1.0, 3.0);                  // 押し込みを少し戻す（音量は天井で保たれる）
+        outputGuard.active = true;
+        outputGuard.kind = 'car';
+        outputGuard.headroomDb = 0.9;
+        outputGuard.driveTrim = 0.89;
+        outputGuard.excTrim = 0.62;
+        outputGuard.satTrim = 0.70;
+        outputGuard.guardRatioMul = 0.68;
+      }
 
+      // 📱 スピーカー系（スマホ / Bluetooth スピーカー / 自動判定のスピーカー）も同じ理屈で、
+      // 内蔵アンプと小型ユニットは 0.9dB 近い余裕がないと歪む。車載より控えめ（-0.6dB）の余裕だけ足し、
+      // 音色（こもり補正・明瞭度・声の押し出し）は触らない。
+      const spkLike = !outputGuard.active && (profNow === 'phone' || profNow === 'speaker'
+        || (profNow === 'auto' && autoKind !== 'headphone' && autoKind !== 'car'));
+      if (impactOn && spkLike && im.key && im.key !== 'natural') {
+        outLimiterThreshold = clamp(outLimiterThreshold - 0.35, -3, -0.4);  // 天井はわずかだけ下げる（音量優先）
+        impactExcGain = clamp(impactExcGain * 0.82, 0, 0.62);
+        warmMix = clamp(warmMix * 0.82, 0, 0.42);
+        // ガード（impactGuard）の閾値・比率は触らない：爆音の押し込みと音量差を保つため
+        // loudnessTrim は触らない（強度間の音量差・声の前に出る感じをそのまま保つ）
+        outputGuard.active = true;
+        outputGuard.kind = 'speaker';
+        outputGuard.headroomDb = 0.35;
+        outputGuard.driveTrim = 1.0;
+        outputGuard.excTrim = 0.82;
+        outputGuard.satTrim = 0.82;
+        outputGuard.guardRatioMul = 1.0;
+      }
       // 🧼 素の音（クリーン）モード: 歪み系（暖色サチュレーション・倍音サブ・低域エンジン・エキサイター・
       // ソフトクリッパー）を全バイパスする「保険」。会場のEQ・残響・定位・音量バランス・リミッターは残す。
       // 通常は手動OFF（state.cleanMode=false）で、曲の解析が「歪みが避けられない」と判定した時だけ
@@ -4759,6 +4816,15 @@
 
     // LIVE MAX real-time analysis: slow auto-level optimisation + chorus / peak detection.
     // Runs on the real post-DSP spectrum (analyser is after the mastering chain).
+    // 🎤 2026-12-31: 曲が変わったら声帯域ゲートの計測を持ち越さない（前の曲の比率・リフトで
+    // 次の曲の頭が持ち上がってしまうのを防ぐ）。実曲は次の 200ms 計測でゲートが開き、
+    // リフトは 0.3 秒ほどで元の量まで戻る。
+    resetVocalGate() {
+      this._inVocalRatio = -120;
+      this._vocalLiftEma = 0;
+      this._lastVocalGain = null;
+    }
+
     runLiveMaxAnalysis(sum, peak, bins) {
       const now = performance.now();
       if (now - (this._lastLiveMaxAt || 0) < 70) return;
@@ -4821,7 +4887,8 @@
             try {
               const inVocalP = avgPowDb(this.inFreqData, 1200, 4000);
               const inAllP = avgPowDb(this.inFreqData, 40, 8000);
-              if (isFinite(inVocalP) && isFinite(inAllP) && inAllP > -80) this._inVocalRatio = inVocalP - inAllP;
+              // 無音（inAllP が -80dB 未満）は「声なし」としてゲートを閉じる（前の値を残さない）。
+              if (isFinite(inVocalP) && isFinite(inAllP)) this._inVocalRatio = (inAllP > -80) ? (inVocalP - inAllP) : -120;
             } catch (_) {}
             // 無音・極小音量のときは測らない（比が暴れる）
             const inLowP = avgPowDb(this.inFreqData, 40, 4000);
@@ -4998,7 +5065,8 @@
           // 2026-12-31: 原音に声の帯域(1.2〜4kHz)がほとんど無い音（1kHzサイン波・ベース単体）では、
           // リフトは“存在しない声”を持ち上げて倍音歪みを増やすだけなので止める。
           // 実曲（声あり）は比率 -5dB 前後、サイン波は -40dB 前後と明確に分かれる。
-          const vRatioG = (typeof this._inVocalRatio === 'number' && isFinite(this._inVocalRatio)) ? this._inVocalRatio : 0;
+          const vRatioG = (typeof this._inVocalRatio === 'number' && isFinite(this._inVocalRatio)) ? this._inVocalRatio : -120;
+          // 未計測（NaN など）はゲートを閉じる側に倒す（以前は 0 扱い＝全開で、曲の頭だけリフトが暴れた）。
           const contentGate = clamp((vRatioG + 36) / 12, 0, 1);   // -36dB以下→0、-24dB以上→1
           const targetLift = boostOnV ? clamp((duck - (isNat ? 0.8 : 1.5)) * kLift, 0, maxLift) * contentGate : 0;
           const prevL = this._vocalLiftEma || 0;
@@ -5181,7 +5249,16 @@
             this.crowdWetOut.connect(ctx.destination);
           }
           if (this.crowdConv.buffer !== this.convolver.buffer) this.crowdConv.buffer = this.convolver.buffer;
-          this.crowdWetOut.gain.value = clamp((preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08) * crowdMul, 0.05, 2.9);
+          // 2026-12-31 クリック対策: 共有の歓声リバーブ戻しゲインを直接代入すると、残響が鳴っている最中に
+          // 値が変わった瞬間サンプル段差（プツッ）になる。setTargetAtTime で滑らかに追従させる。
+          const cwTarget = clamp((preset.crowdWet != null ? preset.crowdWet : preset.wet * 1.2 + 0.08) * crowdMul, 0.05, 2.9);
+          try {
+            const cwNow = ctx.currentTime;
+            if (this._crowdWetTarget == null || Math.abs(cwTarget - this._crowdWetTarget) > 0.01) {
+              this.crowdWetOut.gain.setTargetAtTime(cwTarget, cwNow, 0.06);
+              this._crowdWetTarget = cwTarget;
+            }
+          } catch (_) { this.crowdWetOut.gain.value = cwTarget; }
           node.connect(this.crowdConv);
         }
       } catch (_) {
@@ -7432,6 +7509,8 @@
     }
 
     state.currentTrack = track;
+    // 🎤 2026-12-31: 曲が変わったら声帯域ゲートをリセット（前の曲の比率・リフトを持ち越さない）。
+    try { if (audioEngine && typeof audioEngine.resetVocalGate === 'function') audioEngine.resetVocalGate(); } catch (_) {}
     state.selectedTrack = track;
     state.xfTriggered = false;
     // LIVE MAX: today's show log (afterglow recap)
@@ -12536,7 +12615,7 @@
       key: 'strong', label: '強い', icon: '🔥', desc: '低音・音圧・アタック・残響・歓声を明確に強化（おすすめ・既定）。歪みは抑えて割れない',
       subAdd: 2.9, punchAdd: 4.4, punchBandAdd: 7.0, attackAdd: 2.5, vocalAdd: 4.2, mudCut: 2.7, hapticMul: 1.15, harmMul: 1.3, excGain: 0.18, lowGain: 0.68, lowDrive: 2.2, lowMakeup: 1.22,
       warmMixAdd: 0.0, warmDriveMul: 0.55, wetMul: 1.55, earlyMul: 1.7, slapMul: 1.7, widthMul: 1.32, highAdd: 0.5, wetLpMul: 1.12,
-      makeupMul: 1.15, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -1.15,
+      makeupMul: 1.20, trimMul: 1.1, limThreshAdd: -0.3, limRatioMul: 0.7, outLim: -1.15,
       wetCap: 0.56, earlyCap: 0.20, slapCap: 0.22, widthCap: 1.33, guardThresh: -2.2, guardRatio: 4.5, lowPumpMax: 1.16,
       ambMul: 2.0, crowdMul: 1.9, flashMul: 1.25, chorusMul: 1.2
     },
@@ -14367,7 +14446,11 @@
       const _dbg = window.__SONIC_DSP_DEBUG__ || null;
       const og = (_dbg && _dbg.liveMaxFinal && _dbg.liveMaxFinal.outputGuard) || null;
       if (og && og.active) {
-        dom.lmOutputGuardNote.textContent = (og.kind === 'bluetooth-headphone' ? '🛡️ Bluetooth イヤホン/ヘッドホン用ガード ON' : '🛡️ ヘッドホン/イヤホン用ガード ON')
+        const _gLabel = og.kind === 'bluetooth-headphone' ? '🛡️ Bluetooth イヤホン/ヘッドホン用ガード ON'
+          : og.kind === 'car' ? '🛡️ 車載スピーカー用ガード ON（車内で歪まないよう押し込みを自動調整）'
+          : og.kind === 'speaker' ? '🛡️ スピーカー用ガード ON（スマホ内蔵・Bluetooth スピーカーの歪みを自動調整）'
+          : '🛡️ ヘッドホン/イヤホン用ガード ON';
+        dom.lmOutputGuardNote.textContent = _gLabel
           + `：ヘッドルーム +${og.headroomDb} dB・歪み系 ×${og.satTrim}・押し込み ×${og.driveTrim} で自動調整中`;
       } else {
         dom.lmOutputGuardNote.textContent = '🛡️ 出力先ガード：ヘッドホン／Bluetooth イヤホンを選ぶと、歪みと飛び出しを自動で抑えて割れにくくします';
